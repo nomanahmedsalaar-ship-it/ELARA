@@ -1,4 +1,5 @@
-﻿from elara.config import ElaraSettings
+﻿from elara.brain import BrainProvider
+from elara.config import ElaraSettings
 from elara.identity import ElaraIdentity
 from elara.logging import get_logger
 from elara.personality import ElaraPersonality
@@ -12,11 +13,13 @@ class ElaraCore:
         personality: ElaraPersonality | None = None,
         settings: ElaraSettings | None = None,
         state_manager: StateManager | None = None,
+        brain: BrainProvider | None = None,
     ) -> None:
         self.identity = identity or ElaraIdentity()
         self.personality = personality or ElaraPersonality()
         self.settings = settings or ElaraSettings.from_environment()
         self.state_manager = state_manager or StateManager()
+        self.brain = brain
         self.logger = get_logger("elara.core")
 
     @property
