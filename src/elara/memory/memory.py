@@ -1,4 +1,4 @@
-﻿from dataclasses import dataclass
+﻿from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 
@@ -6,7 +6,9 @@ from datetime import datetime, timezone
 class Memory:
     content: str
     memory_type: str = "long_term"
-    created_at: datetime = datetime.now(timezone.utc)
+    created_at: datetime = field(
+        default_factory=lambda: datetime.now(timezone.utc)
+    )
 
 
 class MemoryStore:
