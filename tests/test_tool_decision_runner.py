@@ -1,0 +1,79 @@
+from elara.tools import (
+    CalculatorTool,
+    ToolDecision,
+    ToolDecisionRunner,
+    ToolDecisionValidator,
+    ToolExecutor,
+    ToolRegistry,
+)
+
+
+def make_runner() -> ToolDecisionRunner:
+    registry = ToolRegistry()
+    registry.register(CalculatorTool())
+
+    validator = ToolDecisionValidator(registry)
+    executor = ToolExecutor(registry)
+
+    return ToolDecisionRunner(
+        validator=validator,
+        executor=executor,
+    )
+
+
+def test_runner_executes_valid_tool_decision():
+    runner = make_runner()
+
+    result = runner.run(
+        ToolDecision(
+            action="tool",
+            tool_name="calculator",
+            arguments={"expression": "8 * 5"},
+        )
+    )
+
+    assert result is not None
+    assert result.success is True
+    assert result.output == "40"
+
+
+def test_runner_rejects_unknown_tool():
+    runner = make_runner()
+
+    result = runner.run(
+        ToolDecision(
+            action="tool",
+            tool_name="unknown",
+            arguments={},
+        )
+    )
+
+    assert result is not None
+    assert result.success is False
+    assert result.error == "Unknown tool: unknown"
+
+
+def test_runner_rejects_invalid_arguments():
+    runner = make_runner()
+
+    result = runner.run(
+        ToolDecision(
+            action="tool",
+            tool_name="calculator",
+            arguments={"wrong": "value"},
+        )
+    )
+
+    assert result is not None
+    assert result.success is False
+    assert result.error == "Missing required argument: expression; Unknown argument: wrong"
+
+
+def test_runner_does_not_execute_response_decision():
+    runner = make_runner()
+
+    result = runner.run(
+        ToolDecision(action="response")
+    )
+
+    assert result is None

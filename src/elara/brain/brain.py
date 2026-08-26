@@ -1,10 +1,12 @@
-﻿from dataclasses import dataclass
+from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
 class BrainRequest:
     message: str
     memory_context: str = ""
+    tool_context: str = ""
+    tool_protocol: str = ""
 
 
 @dataclass(frozen=True)

@@ -1,0 +1,66 @@
+from dataclasses import dataclass
+
+from elara.brain import BrainProvider, BrainRequest, BrainResponse
+from elara.tools.decision_service import ToolDecisionService
+
+
+@dataclass(frozen=True)
+class ToolLoopResult:
+    response: BrainResponse
+    tool_calls: int = 0
+
+
+class ToolCallingLoop:
+    def __init__(
+        self,
+        brain: BrainProvider,
+        decision_service: ToolDecisionService,
+        max_tool_calls: int = 3,
+    ) -> None:
+        if max_tool_calls < 1:
+            raise ValueError("max_tool_calls must be at least 1")
+
+        self.brain = brain
+        self.decision_service = decision_service
+        self.max_tool_calls = max_tool_calls
+
+    def run(self, request: BrainRequest) -> ToolLoopResult:
+        response = self.brain.generate(request)
+        tool_calls = 0
+
+        while tool_calls < self.max_tool_calls:
+            decision = self.decision_service.adapter.parse(response)
+
+            if decision.is_response:
+                return ToolLoopResult(
+                    response=response,
+                    tool_calls=tool_calls,
+                )
+
+            result = self.decision_service.run_decision(decision)
+            tool_calls += 1
+
+            if result is None:
+                return ToolLoopResult(
+                    response=response,
+                    tool_calls=tool_calls,
+                )
+
+            follow_up = BrainRequest(
+                message=(
+                    "Tool result:\n"
+                    f"success={result.success}\n"
+                    f"output={result.output}\n"
+                    f"error={result.error or ''}"
+                ),
+                memory_context=request.memory_context,
+                tool_context=request.tool_context,
+                tool_protocol=request.tool_protocol,
+            )
+
+            response = self.brain.generate(follow_up)
+
+        return ToolLoopResult(
+            response=response,
+            tool_calls=tool_calls,
+        )

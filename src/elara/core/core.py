@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Any
 
 from elara.brain import BrainProvider, BrainRequest, BrainResponse
 from elara.config import ElaraSettings
@@ -8,6 +9,19 @@ from elara.memory import MemoryRetriever, MemoryStore
 from elara.memory.writer import MemoryWriter
 from elara.personality import ElaraPersonality
 from elara.state import StateManager
+from elara.tools import (
+    CalculatorTool,
+    OllamaDecisionAdapter,
+    ToolCatalog,
+    ToolDecision,
+    ToolDecisionRunner,
+    ToolDecisionService,
+    ToolDecisionValidator,
+    ToolExecutor,
+    ToolRegistry,
+    ToolResult,
+    ToolProtocol,
+)
 
 
 class ElaraCore:
@@ -21,6 +35,8 @@ class ElaraCore:
         memory: MemoryStore | None = None,
         memory_retriever: MemoryRetriever | None = None,
         memory_path: str | Path | None = None,
+        tool_registry: ToolRegistry | None = None,
+        tool_decision_service: ToolDecisionService | None = None,
     ) -> None:
         self.identity = identity or ElaraIdentity()
         self.personality = personality or ElaraPersonality()
@@ -38,7 +54,35 @@ class ElaraCore:
 
         self.memory_writer = MemoryWriter(self.memory)
 
+        self.tool_registry = (
+            tool_registry or self._create_default_tool_registry()
+        )
+        self.tool_catalog = ToolCatalog(self.tool_registry)
+        self.tool_protocol = ToolProtocol()
+        self.tool_executor = ToolExecutor(self.tool_registry)
+        self.tool_decision_validator = ToolDecisionValidator(
+            self.tool_registry
+        )
+        self.tool_decision_runner = ToolDecisionRunner(
+            validator=self.tool_decision_validator,
+            executor=self.tool_executor,
+        )
+
+        self.tool_decision_service = (
+            tool_decision_service
+            or ToolDecisionService(
+                adapter=OllamaDecisionAdapter(),
+                runner=self.tool_decision_runner,
+            )
+        )
+
         self.logger = get_logger("elara.core")
+
+    @staticmethod
+    def _create_default_tool_registry() -> ToolRegistry:
+        registry = ToolRegistry()
+        registry.register(CalculatorTool())
+        return registry
 
     @property
     def online(self) -> bool:
@@ -56,7 +100,6 @@ class ElaraCore:
         self.logger.info("Environment: %s", self.settings.environment)
 
         self.state_manager.set_online()
-
         self.logger.info("State: ONLINE")
         self.logger.info("ELARA ONLINE")
 
@@ -83,6 +126,47 @@ class ElaraCore:
             memory_type,
         )
 
+    def list_tools(self) -> list[dict[str, Any]]:
+        return self.tool_catalog.describe()
+
+    def execute_tool(
+        self,
+        tool_name: str,
+        arguments: dict[str, Any] | None = None,
+    ) -> ToolResult:
+        self.logger.info(
+            "Executing tool: %s",
+            tool_name,
+        )
+
+        return self.tool_executor.execute(
+            tool_name=tool_name,
+            arguments=arguments,
+        )
+
+    def run_tool_decision(
+        self,
+        decision: ToolDecision,
+    ) -> ToolResult | None:
+        self.logger.info(
+            "Running tool decision: action=%s tool=%s",
+            decision.action,
+            decision.tool_name,
+        )
+
+        return self.tool_decision_service.run_decision(decision)
+
+    def handle_brain_response(
+        self,
+        response: BrainResponse,
+    ) -> ToolResult | None:
+        self.logger.info(
+            "Handling brain response from provider=%s",
+            response.provider,
+        )
+
+        return self.tool_decision_service.handle(response)
+
     def process(self, message: str) -> BrainResponse:
         if not message.strip():
             raise ValueError("Message cannot be empty")
@@ -97,14 +181,27 @@ class ElaraCore:
             for memory in memories
         )
 
+        tool_context = "\n".join(
+            f"- {tool['name']}: {tool['description']}"
+            for tool in self.tool_catalog.describe()
+        )
+
         request = BrainRequest(
             message=message,
             memory_context=memory_context,
+            tool_context=tool_context,
+            tool_protocol=self.tool_protocol.build(tool_context),
         )
 
         self.logger.info(
-            "Processing message with %d relevant memories",
+            "Processing message with %d relevant memories and %d available tools",
             len(memories),
+            len(self.tool_catalog.schemas()),
         )
 
         return self.brain.generate(request)
+
+
+
+
+

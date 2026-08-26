@@ -13,15 +13,29 @@ class OllamaProvider(BrainProvider):
         if not self.settings.default_model:
             raise ValueError("No default model configured")
 
-        prompt = request.message
+        sections: list[str] = []
+
+        if request.tool_protocol:
+            sections.append(request.tool_protocol)
 
         if request.memory_context:
-            prompt = (
+            sections.append(
                 "Relevant memory:\n"
-                f"{request.memory_context}\n\n"
-                "User:\n"
-                f"{request.message}"
+                f"{request.memory_context}"
             )
+
+        if request.tool_context:
+            sections.append(
+                "Available tools:\n"
+                f"{request.tool_context}"
+            )
+
+        sections.append(
+            "User:\n"
+            f"{request.message}"
+        )
+
+        prompt = "\n\n".join(sections)
 
         payload = json.dumps(
             {
