@@ -1,5 +1,7 @@
-﻿from dataclasses import dataclass, field
+import json
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -12,14 +14,55 @@ class Memory:
 
 
 class MemoryStore:
-    def __init__(self) -> None:
+    def __init__(self, path: str | Path | None = None) -> None:
+        self.path = Path(path) if path is not None else None
         self._memories: list[Memory] = []
+
+        if self.path is not None:
+            self._load()
 
     def save(self, memory: Memory) -> None:
         self._memories.append(memory)
+        self._persist()
 
     def all(self) -> list[Memory]:
         return list(self._memories)
 
     def clear(self) -> None:
         self._memories.clear()
+        self._persist()
+
+    def _load(self) -> None:
+        if self.path is None or not self.path.exists():
+            return
+
+        data = json.loads(self.path.read_text(encoding="utf-8"))
+
+        self._memories = [
+            Memory(
+                content=item["content"],
+                memory_type=item.get("memory_type", "long_term"),
+                created_at=datetime.fromisoformat(item["created_at"]),
+            )
+            for item in data
+        ]
+
+    def _persist(self) -> None:
+        if self.path is None:
+            return
+
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+
+        data = [
+            {
+                "content": memory.content,
+                "memory_type": memory.memory_type,
+                "created_at": memory.created_at.isoformat(),
+            }
+            for memory in self._memories
+        ]
+
+        self.path.write_text(
+            json.dumps(data, indent=2),
+            encoding="utf-8",
+        )

@@ -1,8 +1,11 @@
-﻿from elara.brain import BrainProvider, BrainRequest, BrainResponse
+from pathlib import Path
+
+from elara.brain import BrainProvider, BrainRequest, BrainResponse
 from elara.config import ElaraSettings
 from elara.identity import ElaraIdentity
 from elara.logging import get_logger
-from elara.memory import Memory, MemoryRetriever, MemoryStore
+from elara.memory import MemoryRetriever, MemoryStore
+from elara.memory.writer import MemoryWriter
 from elara.personality import ElaraPersonality
 from elara.state import StateManager
 
@@ -17,14 +20,24 @@ class ElaraCore:
         brain: BrainProvider | None = None,
         memory: MemoryStore | None = None,
         memory_retriever: MemoryRetriever | None = None,
+        memory_path: str | Path | None = None,
     ) -> None:
         self.identity = identity or ElaraIdentity()
         self.personality = personality or ElaraPersonality()
         self.settings = settings or ElaraSettings.from_environment()
         self.state_manager = state_manager or StateManager()
         self.brain = brain
-        self.memory = memory or MemoryStore()
-        self.memory_retriever = memory_retriever or MemoryRetriever(self.memory)
+
+        self.memory = memory or MemoryStore(
+            path=memory_path or self.settings.memory_path
+        )
+
+        self.memory_retriever = (
+            memory_retriever or MemoryRetriever(self.memory)
+        )
+
+        self.memory_writer = MemoryWriter(self.memory)
+
         self.logger = get_logger("elara.core")
 
     @property
@@ -54,6 +67,21 @@ class ElaraCore:
 
         self.state_manager.set_offline()
         self.logger.info("ELARA OFFLINE")
+
+    def remember(
+        self,
+        content: str,
+        memory_type: str = "long_term",
+    ) -> None:
+        self.memory_writer.save(
+            content=content,
+            memory_type=memory_type,
+        )
+
+        self.logger.info(
+            "Memory saved: type=%s",
+            memory_type,
+        )
 
     def process(self, message: str) -> BrainResponse:
         if not message.strip():

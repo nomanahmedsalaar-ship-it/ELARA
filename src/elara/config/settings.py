@@ -1,4 +1,4 @@
-﻿from dataclasses import dataclass
+from dataclasses import dataclass
 import os
 
 
@@ -9,6 +9,7 @@ class ElaraSettings:
     log_level: str = "INFO"
     ollama_url: str = "http://127.0.0.1:11434"
     default_model: str = ""
+    memory_path: str = "data/memories.json"
 
     @classmethod
     def from_environment(cls) -> "ElaraSettings":
@@ -21,4 +22,8 @@ class ElaraSettings:
                 "http://127.0.0.1:11434",
             ),
             default_model=os.getenv("ELARA_DEFAULT_MODEL", ""),
+            memory_path=os.getenv(
+                "ELARA_MEMORY_PATH",
+                "data/memories.json",
+            ),
         )
