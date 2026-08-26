@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Any
 
-from elara.brain import BrainProvider, BrainRequest, BrainResponse
+from elara.brain import BrainProvider, BrainRequest, BrainResponse, ToolCallingLoop
 from elara.config import ElaraSettings
 from elara.identity import ElaraIdentity
 from elara.logging import get_logger
@@ -37,6 +37,7 @@ class ElaraCore:
         memory_path: str | Path | None = None,
         tool_registry: ToolRegistry | None = None,
         tool_decision_service: ToolDecisionService | None = None,
+        tool_loop: ToolCallingLoop | None = None,
     ) -> None:
         self.identity = identity or ElaraIdentity()
         self.personality = personality or ElaraPersonality()
@@ -75,6 +76,14 @@ class ElaraCore:
                 runner=self.tool_decision_runner,
             )
         )
+
+        if self.brain is not None:
+            self.tool_loop = tool_loop or ToolCallingLoop(
+                brain=self.brain,
+                decision_service=self.tool_decision_service,
+            )
+        else:
+            self.tool_loop = None
 
         self.logger = get_logger("elara.core")
 
@@ -199,9 +208,8 @@ class ElaraCore:
             len(self.tool_catalog.schemas()),
         )
 
-        return self.brain.generate(request)
+        if self.tool_loop is None:
+            return self.brain.generate(request)
 
-
-
-
-
+        loop_result = self.tool_loop.run(request)
+        return loop_result.response

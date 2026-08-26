@@ -29,7 +29,13 @@ class ToolCallingLoop:
         tool_calls = 0
 
         while tool_calls < self.max_tool_calls:
-            decision = self.decision_service.adapter.parse(response)
+            try:
+                decision = self.decision_service.adapter.parse(response)
+            except ValueError:
+                return ToolLoopResult(
+                    response=response,
+                    tool_calls=tool_calls,
+                )
 
             if decision.is_response:
                 return ToolLoopResult(
