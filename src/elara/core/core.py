@@ -1,8 +1,8 @@
-﻿from elara.brain import BrainProvider
+﻿from elara.brain import BrainProvider, BrainRequest, BrainResponse
 from elara.config import ElaraSettings
 from elara.identity import ElaraIdentity
 from elara.logging import get_logger
-from elara.memory import MemoryRetriever, MemoryStore
+from elara.memory import Memory, MemoryRetriever, MemoryStore
 from elara.personality import ElaraPersonality
 from elara.state import StateManager
 
@@ -54,3 +54,29 @@ class ElaraCore:
 
         self.state_manager.set_offline()
         self.logger.info("ELARA OFFLINE")
+
+    def process(self, message: str) -> BrainResponse:
+        if not message.strip():
+            raise ValueError("Message cannot be empty")
+
+        if self.brain is None:
+            raise RuntimeError("No brain provider configured")
+
+        memories = self.memory_retriever.search(message)
+
+        memory_context = "\n".join(
+            f"- {memory.content}"
+            for memory in memories
+        )
+
+        request = BrainRequest(
+            message=message,
+            memory_context=memory_context,
+        )
+
+        self.logger.info(
+            "Processing message with %d relevant memories",
+            len(memories),
+        )
+
+        return self.brain.generate(request)

@@ -4,6 +4,7 @@
 @dataclass(frozen=True)
 class BrainRequest:
     message: str
+    memory_context: str = ""
 
 
 @dataclass(frozen=True)
