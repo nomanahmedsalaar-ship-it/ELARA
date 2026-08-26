@@ -2,7 +2,7 @@
 from elara.config import ElaraSettings
 from elara.identity import ElaraIdentity
 from elara.logging import get_logger
-from elara.memory import MemoryStore
+from elara.memory import MemoryRetriever, MemoryStore
 from elara.personality import ElaraPersonality
 from elara.state import StateManager
 
@@ -16,6 +16,7 @@ class ElaraCore:
         state_manager: StateManager | None = None,
         brain: BrainProvider | None = None,
         memory: MemoryStore | None = None,
+        memory_retriever: MemoryRetriever | None = None,
     ) -> None:
         self.identity = identity or ElaraIdentity()
         self.personality = personality or ElaraPersonality()
@@ -23,6 +24,7 @@ class ElaraCore:
         self.state_manager = state_manager or StateManager()
         self.brain = brain
         self.memory = memory or MemoryStore()
+        self.memory_retriever = memory_retriever or MemoryRetriever(self.memory)
         self.logger = get_logger("elara.core")
 
     @property
