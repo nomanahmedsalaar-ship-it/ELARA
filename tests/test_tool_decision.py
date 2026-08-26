@@ -19,12 +19,13 @@ def test_parser_reads_response_decision():
     parser = ToolDecisionParser()
 
     decision = parser.parse(
-        '{"action":"response"}'
+        '{"action":"response","message":"Done"}'
     )
 
     assert decision.is_response is True
     assert decision.tool_name is None
     assert decision.arguments is None
+    assert decision.message == "Done"
 
 
 def test_parser_defaults_tool_arguments_to_empty_object():

@@ -2,6 +2,7 @@ from pathlib import Path
 from typing import Any
 
 from elara.brain import BrainProvider, BrainRequest, BrainResponse, ToolCallingLoop
+from elara.brain.response_normalizer import normalize_response
 from elara.config import ElaraSettings
 from elara.identity import ElaraIdentity
 from elara.logging import get_logger
@@ -212,4 +213,4 @@ class ElaraCore:
             return self.brain.generate(request)
 
         loop_result = self.tool_loop.run(request)
-        return loop_result.response
+        return normalize_response(loop_result.response)

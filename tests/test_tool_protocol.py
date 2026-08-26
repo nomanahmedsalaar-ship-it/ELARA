@@ -4,7 +4,7 @@ from elara.tools import ToolProtocol
 def test_protocol_contains_response_contract():
     protocol = ToolProtocol().instructions()
 
-    assert '{"action":"response"}' in protocol
+    assert '{"action":"response","message":"YOUR_FINAL_ANSWER"}' in protocol
 
 
 def test_protocol_contains_tool_contract():

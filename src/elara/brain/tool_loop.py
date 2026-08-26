@@ -54,10 +54,15 @@ class ToolCallingLoop:
 
             follow_up = BrainRequest(
                 message=(
+                    "Original user request:\n"
+                    f"{request.message}\n\n"
                     "Tool result:\n"
                     f"success={result.success}\n"
                     f"output={result.output}\n"
-                    f"error={result.error or ''}"
+                    f"error={result.error or ''}\n\n"
+                    "Use the tool result to answer the original user request. "
+                    "If another tool is required, request it. "
+                    "Otherwise return the final response decision."
                 ),
                 memory_context=request.memory_context,
                 tool_context=request.tool_context,

@@ -54,7 +54,7 @@ def test_service_handles_response_decision():
     service = make_service()
 
     response = BrainResponse(
-        content='{"action":"response"}',
+        content='{"action":"response","message":"Done"}',
         provider="ollama",
     )
 

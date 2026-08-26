@@ -171,3 +171,33 @@ def test_loop_rejects_invalid_max_tool_calls():
 
 
 
+
+def test_loop_passes_original_user_request_to_follow_up():
+    loop, brain = make_loop(
+        [
+            BrainResponse(
+                content=(
+                    '{"action":"tool",'
+                    '"tool":"calculator",'
+                    '"arguments":{"expression":"25 * 4"}}'
+                ),
+                provider="test",
+            ),
+            BrainResponse(
+                content='{"action":"response"}',
+                provider="test",
+            ),
+        ]
+    )
+
+    request = BrainRequest(
+        message="Calculate 25 * 4"
+    )
+
+    result = loop.run(request)
+
+    assert result.tool_calls == 1
+    assert len(brain.requests) == 2
+    assert "Calculate 25 * 4" in brain.requests[1].message
+    assert "Tool result:" in brain.requests[1].message
+    assert "100" in brain.requests[1].message

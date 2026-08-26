@@ -7,6 +7,7 @@ class ToolDecision:
     action: str
     tool_name: str | None = None
     arguments: dict[str, Any] | None = None
+    message: str | None = None
 
     @property
     def is_tool_call(self) -> bool:

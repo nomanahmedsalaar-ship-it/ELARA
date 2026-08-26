@@ -27,7 +27,7 @@ def test_ollama_adapter_parses_response():
     adapter = OllamaDecisionAdapter()
 
     response = BrainResponse(
-        content='{"action":"response"}',
+        content='{"action":"response","message":"Done"}',
         provider="ollama",
     )
 

@@ -30,7 +30,7 @@ def test_core_handles_brain_response_decision(tmp_path):
     )
 
     response = BrainResponse(
-        content='{"action":"response"}',
+        content='{"action":"response","message":"Done"}',
         provider="ollama",
     )
 

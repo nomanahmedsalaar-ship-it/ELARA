@@ -25,7 +25,17 @@ class ToolDecisionParser:
             )
 
         if action == "response":
-            return ToolDecision(action="response")
+            message = data.get("message")
+
+            if not isinstance(message, str) or not message.strip():
+                raise ValueError(
+                    "Response decision requires a non-empty message"
+                )
+
+            return ToolDecision(
+                action="response",
+                message=message.strip(),
+            )
 
         tool_name = data.get("tool")
 
