@@ -33,5 +33,36 @@ class ToolSchema:
         for name in arguments:
             if name not in parameter_map:
                 errors.append(f"Unknown argument: {name}")
+                continue
+
+            parameter = parameter_map[name]
+
+            if not self._matches_type(
+                arguments[name],
+                parameter.type,
+            ):
+                errors.append(
+                    f"Invalid type for argument: {name}; "
+                    f"expected {parameter.type}"
+                )
 
         return errors
+
+    @staticmethod
+    def _matches_type(value: Any, expected_type: str) -> bool:
+        if expected_type == "string":
+            return isinstance(value, str)
+
+        if expected_type == "integer":
+            return isinstance(value, int) and not isinstance(value, bool)
+
+        if expected_type == "number":
+            return (
+                isinstance(value, (int, float))
+                and not isinstance(value, bool)
+            )
+
+        if expected_type == "boolean":
+            return isinstance(value, bool)
+
+        return True
