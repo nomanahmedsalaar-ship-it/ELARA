@@ -286,6 +286,9 @@ class ElaraCore:
                     '- Return only a final response decision using exactly this JSON shape: '
                     '{"action":"response","message":"YOUR_FINAL_ANSWER"}'
                 ),
+                identity=self.identity,
+                personality=self.personality,
+                state=self.state_manager.state,
             )
 
             response = self.provider_router.generate(request)
@@ -327,6 +330,9 @@ class ElaraCore:
             memory_context=memory_context,
             tool_context=tool_context,
             tool_protocol=tool_protocol,
+            identity=self.identity,
+            personality=self.personality,
+            state=self.state_manager.state,
         )
 
         self.logger.info(
