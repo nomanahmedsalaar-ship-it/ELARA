@@ -1,9 +1,11 @@
-﻿from elara.execution.bridge import ExecutionBridge
+﻿from elara.execution.brain_planner import BrainExecutionPlanner
+from elara.execution.bridge import ExecutionBridge
 from elara.execution.executable import ExecutableOrchestrator
 from elara.execution.goal import ExecutionGoal
 from elara.execution.orchestrator import ExecutionOrchestrator
 from elara.execution.plan import ExecutionPlan, ExecutionStep
 from elara.execution.plan_validator import ExecutionPlanValidator
+from elara.execution.plan_parser import ExecutionPlanParser
 from elara.execution.planner import ExecutionPlanner
 from elara.execution.planning_service import ExecutionPlanningService
 from elara.execution.service import ExecutionResult, ExecutionService
@@ -11,6 +13,7 @@ from elara.execution.state import ExecutionState, ExecutionStatus
 from elara.execution.static_planner import StaticExecutionPlanner
 
 __all__ = [
+    "BrainExecutionPlanner",
     "ExecutionBridge",
     "ExecutableOrchestrator",
     "ExecutionGoal",
@@ -18,6 +21,7 @@ __all__ = [
     "ExecutionPlan",
     "ExecutionStep",
     "ExecutionPlanValidator",
+    "ExecutionPlanParser",
     "ExecutionPlanner",
     "StaticExecutionPlanner",
     "ExecutionPlanningService",

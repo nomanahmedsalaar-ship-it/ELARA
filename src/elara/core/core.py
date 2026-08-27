@@ -6,6 +6,7 @@ from elara.brain.response_normalizer import normalize_response
 from elara.config import ElaraSettings
 from elara.context import ContextEngine
 from elara.execution import (
+    BrainExecutionPlanner,
     ExecutionBridge,
     ExecutionGoal,
     ExecutionPlan,
@@ -128,7 +129,17 @@ class ElaraCore:
             execution_service
             or ExecutionService(self.execution_bridge)
         )
-        self.execution_planner = execution_planner
+
+        if execution_planner is not None:
+            self.execution_planner = execution_planner
+        elif self.brain is not None:
+            self.execution_planner = BrainExecutionPlanner(
+                brain=self.brain,
+                tool_catalog=self.tool_catalog,
+            )
+        else:
+            self.execution_planner = None
+
         self.execution_planning_service = None
         if self.execution_planner is not None:
             self.execution_planning_service = ExecutionPlanningService(

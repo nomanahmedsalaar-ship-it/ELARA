@@ -1,0 +1,87 @@
+from elara.brain import BrainProvider, BrainRequest
+from elara.execution.goal import ExecutionGoal
+from elara.execution.plan import ExecutionPlan
+from elara.execution.plan_parser import ExecutionPlanParser
+from elara.execution.planner import ExecutionPlanner
+from elara.tools.catalog import ToolCatalog
+
+
+class BrainExecutionPlanner(ExecutionPlanner):
+    def __init__(
+        self,
+        brain: BrainProvider,
+        tool_catalog: ToolCatalog,
+        parser: ExecutionPlanParser | None = None,
+    ) -> None:
+        self.brain = brain
+        self.tool_catalog = tool_catalog
+        self.parser = parser or ExecutionPlanParser()
+
+    def plan(self, goal: ExecutionGoal) -> ExecutionPlan:
+        tool_context = self._build_tool_context(
+            self.tool_catalog.describe()
+        )
+
+        request = BrainRequest(
+            message=(
+                "Create an execution plan for this goal:\n"
+                f"{goal.description}"
+            ),
+            tool_context=tool_context,
+            tool_protocol=self._build_protocol(),
+        )
+
+        response = self.brain.generate(request)
+
+        return self.parser.parse(
+            response.content,
+            goal,
+        )
+
+    @staticmethod
+    def _build_tool_context(
+        tools: list[dict],
+    ) -> str:
+        lines: list[str] = []
+
+        for tool in tools:
+            lines.append(
+                f"- {tool['name']}: {tool['description']}"
+            )
+
+            for parameter in tool.get("parameters", []):
+                required = (
+                    "required"
+                    if parameter.get("required", False)
+                    else "optional"
+                )
+
+                lines.append(
+                    f"  - {parameter['name']} "
+                    f"({parameter['type']}, {required}): "
+                    f"{parameter['description']}"
+                )
+
+        return "\n".join(lines)
+
+    @staticmethod
+    def _build_protocol() -> str:
+        return (
+            "You are ELARA's execution planning brain.\n"
+            "Create a plan that achieves the requested goal.\n\n"
+            "Return valid JSON only.\n"
+            "Do not use Markdown code fences.\n"
+            "Do not add explanations outside the JSON object.\n\n"
+            "The JSON must have exactly this top-level shape:\n"
+            '{"steps":[...]}\n\n'
+            "Each step must have:\n"
+            '- "id": unique step identifier\n'
+            '- "description": what the step does\n'
+            '- "tool": available tool name, or null when no tool is required\n'
+            '- "arguments": object containing tool arguments\n'
+            '- "depends_on": array of step ids this step depends on\n\n'
+            "Only use tools listed as available.\n"
+            "Do not invent tools.\n"
+            "Use dependencies when one step requires the result of another.\n"
+            "Keep the plan as small as possible."
+        )
