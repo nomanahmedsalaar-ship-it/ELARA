@@ -9,7 +9,7 @@ class RecordingBrain(BrainProvider):
     def generate(self, request):
         self.request = request
         return BrainResponse(
-            content="ok",
+            content='{"action":"response","message":"ok"}',
             provider="test",
         )
 
@@ -27,3 +27,6 @@ def test_core_passes_tool_context_to_brain(tmp_path):
     assert brain.request is not None
     assert "calculator" in brain.request.tool_context
     assert "basic arithmetic" in brain.request.tool_context
+    assert "expression" in brain.request.tool_context
+    assert "string" in brain.request.tool_context
+    assert "required" in brain.request.tool_context

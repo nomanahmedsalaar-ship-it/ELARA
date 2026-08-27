@@ -123,6 +123,34 @@ class ElaraCore:
         self.logger = get_logger("elara.core")
 
     @staticmethod
+    def _build_tool_context(
+        tools: list[dict[str, Any]],
+    ) -> str:
+        lines: list[str] = []
+
+        for tool in tools:
+            lines.append(
+                f"- {tool['name']}: {tool['description']}"
+            )
+
+            parameters = tool.get("parameters", [])
+
+            for parameter in parameters:
+                required = (
+                    "required"
+                    if parameter.get("required", False)
+                    else "optional"
+                )
+
+                lines.append(
+                    f"  - {parameter['name']} "
+                    f"({parameter['type']}, {required}): "
+                    f"{parameter['description']}"
+                )
+
+        return "\n".join(lines)
+
+    @staticmethod
     def _create_default_tool_registry() -> ToolRegistry:
         registry = ToolRegistry()
         registry.register(CalculatorTool())
@@ -225,9 +253,8 @@ class ElaraCore:
             for memory in memories
         )
 
-        tool_context = "\n".join(
-            f"- {tool['name']}: {tool['description']}"
-            for tool in self.tool_catalog.describe()
+        tool_context = self._build_tool_context(
+            self.tool_catalog.describe()
         )
 
         request = BrainRequest(
