@@ -15,6 +15,17 @@ class MemoryIntentDetector:
         "remember ",
     )
 
+    FACT_PREFIXES = (
+        "my name is ",
+        "i am ",
+        "i'm ",
+        "i live in ",
+        "i like ",
+        "i love ",
+        "i prefer ",
+        "my favorite ",
+    )
+
     def detect(self, message: str) -> MemoryIntent | None:
         normalized = message.strip()
 
@@ -26,6 +37,18 @@ class MemoryIntentDetector:
         for prefix in self.PREFIXES:
             if lowered.startswith(prefix):
                 content = normalized[len(prefix):].strip()
+
+                if not content:
+                    return None
+
+                return MemoryIntent(
+                    content=content,
+                    memory_type="semantic",
+                )
+
+        for prefix in self.FACT_PREFIXES:
+            if lowered.startswith(prefix):
+                content = normalized.strip()
 
                 if not content:
                     return None

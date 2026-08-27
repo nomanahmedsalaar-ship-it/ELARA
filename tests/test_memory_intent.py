@@ -25,6 +25,30 @@ def test_detects_please_remember_command():
     assert result.memory_type == "semantic"
 
 
+def test_detects_name_fact():
+    detector = MemoryIntentDetector()
+
+    result = detector.detect(
+        "My name is Noman."
+    )
+
+    assert result is not None
+    assert result.content == "My name is Noman."
+    assert result.memory_type == "semantic"
+
+
+def test_detects_preference_fact():
+    detector = MemoryIntentDetector()
+
+    result = detector.detect(
+        "I like gaming."
+    )
+
+    assert result is not None
+    assert result.content == "I like gaming."
+    assert result.memory_type == "semantic"
+
+
 def test_non_memory_message_returns_none():
     detector = MemoryIntentDetector()
 
