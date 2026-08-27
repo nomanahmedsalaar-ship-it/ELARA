@@ -114,3 +114,9 @@ def test_context_engine_builds_request_with_all_context():
     assert request.memory_context == "- memory"
     assert request.tool_context == "- calculator"
     assert request.tool_protocol == "Return JSON only."
+    assert "ELARA" in request.identity_context
+    assert "Noman" in request.identity_context
+    assert "Tone: calm" in request.personality_context
+    assert "Communication: clear" in request.personality_context
+    assert "Online: True" in request.state_context
+    assert "Mode: online" in request.state_context
