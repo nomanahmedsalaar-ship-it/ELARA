@@ -7,6 +7,7 @@ from elara.config import ElaraSettings
 from elara.identity import ElaraIdentity
 from elara.logging import get_logger
 from elara.memory import MemoryRetriever, MemoryStore
+from elara.memory.intent import MemoryIntentDetector
 from elara.memory.writer import MemoryWriter
 from elara.personality import ElaraPersonality
 from elara.providers import AIProviderRouter
@@ -86,6 +87,7 @@ class ElaraCore:
         )
 
         self.memory_writer = MemoryWriter(self.memory)
+        self.memory_intent_detector = MemoryIntentDetector()
 
         self.tool_registry = (
             tool_registry or self._create_default_tool_registry()
@@ -245,6 +247,14 @@ class ElaraCore:
 
         if not self.provider_router.default_provider:
             raise RuntimeError("No brain provider configured")
+
+        memory_intent = self.memory_intent_detector.detect(message)
+
+        if memory_intent is not None:
+            self.remember(
+                memory_intent.content,
+                memory_type="semantic",
+            )
 
         memories = self.memory_retriever.search(message)
 

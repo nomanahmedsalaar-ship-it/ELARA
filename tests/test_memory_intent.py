@@ -1,0 +1,33 @@
+from elara.memory.intent import MemoryIntentDetector
+
+
+def test_detects_remember_command():
+    detector = MemoryIntentDetector()
+
+    result = detector.detect(
+        "Remember that my favorite programming language is Python."
+    )
+
+    assert result is not None
+    assert result.content == "my favorite programming language is Python."
+    assert result.memory_type == "semantic"
+
+
+def test_detects_please_remember_command():
+    detector = MemoryIntentDetector()
+
+    result = detector.detect(
+        "Please remember that I am building ELARA."
+    )
+
+    assert result is not None
+    assert result.content == "I am building ELARA."
+    assert result.memory_type == "semantic"
+
+
+def test_non_memory_message_returns_none():
+    detector = MemoryIntentDetector()
+
+    assert detector.detect(
+        "What is my favorite programming language?"
+    ) is None
