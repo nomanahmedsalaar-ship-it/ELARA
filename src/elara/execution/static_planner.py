@@ -1,0 +1,14 @@
+﻿from elara.execution.goal import ExecutionGoal
+from elara.execution.plan import ExecutionPlan
+from elara.execution.planner import ExecutionPlanner
+
+
+class StaticExecutionPlanner(ExecutionPlanner):
+    def __init__(self, plan: ExecutionPlan) -> None:
+        self._plan = plan
+
+    def plan(self, goal: ExecutionGoal) -> ExecutionPlan:
+        if goal != self._plan.goal:
+            raise ValueError("Execution plan goal does not match requested goal")
+
+        return self._plan
