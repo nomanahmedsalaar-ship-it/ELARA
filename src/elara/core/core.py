@@ -256,6 +256,24 @@ class ElaraCore:
                 memory_type="semantic",
             )
 
+            request = BrainRequest(
+                message=message,
+                memory_context=f"- {memory_intent.content}",
+                tool_context="",
+                tool_protocol=(
+                    "MEMORY CONFIRMATION RULE:\\n"
+                    "- The user has explicitly asked ELARA to remember something.\\n"
+                    "- The memory has already been saved successfully.\\n"
+                    "- Do not call any tool.\\n"
+                    '- Return only a final response decision using exactly this JSON shape: '
+                    '{"action":"response","message":"YOUR_FINAL_ANSWER"}'
+                ),
+            )
+
+            response = self.provider_router.generate(request)
+
+            return normalize_response(response)
+
         memories = self.memory_retriever.search(message)
 
         memory_context = "\n".join(

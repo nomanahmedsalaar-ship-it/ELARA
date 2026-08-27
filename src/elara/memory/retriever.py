@@ -28,7 +28,6 @@ class MemoryRetriever:
         "that",
         "the",
         "this",
-        "to",
         "was",
         "what",
         "when",
@@ -39,12 +38,31 @@ class MemoryRetriever:
         "you",
     }
 
+    RECALL_QUERIES = (
+        "what do you remember about me",
+        "what do you remember about me?",
+        "what do you know about me",
+        "what do you know about me?",
+        "tell me what you remember about me",
+        "tell me what you know about me",
+        "who am i",
+        "who am i?",
+    )
+
     MAX_RESULTS = 8
 
     def __init__(self, store: MemoryStore) -> None:
         self.store = store
 
     def search(self, query: str) -> list[Memory]:
+        normalized_query = query.strip().lower()
+
+        if not normalized_query:
+            return []
+
+        if self._is_recall_query(normalized_query):
+            return self._all_unique_memories()
+
         query_tokens = self._tokens(query)
 
         if not query_tokens:
@@ -70,6 +88,24 @@ class MemoryRetriever:
             memory
             for _, memory in scored[: self.MAX_RESULTS]
         ]
+
+    @classmethod
+    def _is_recall_query(cls, query: str) -> bool:
+        normalized = " ".join(query.split())
+        return normalized in cls.RECALL_QUERIES
+
+    def _all_unique_memories(self) -> list[Memory]:
+        memories: list[Memory] = []
+        seen: set[str] = set()
+
+        for memory in self.store.all():
+            if memory.content in seen:
+                continue
+
+            memories.append(memory)
+            seen.add(memory.content)
+
+        return memories[: self.MAX_RESULTS]
 
     @classmethod
     def _tokens(cls, text: str) -> set[str]:

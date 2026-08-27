@@ -47,3 +47,38 @@ def test_core_does_not_save_normal_question(tmp_path):
     )
 
     assert elara.memory.all() == []
+from elara.brain import BrainProvider, BrainRequest, BrainResponse
+from elara.core import ElaraCore
+
+
+class RecallBrain(BrainProvider):
+    def generate(self, request: BrainRequest) -> BrainResponse:
+        if "my favorite programming language is Python." in request.memory_context:
+            return BrainResponse(
+                content='{"action":"response","message":"Python"}',
+                provider="test",
+            )
+
+        return BrainResponse(
+            content='{"action":"response","message":"I don''t know"}',
+            provider="test",
+        )
+
+
+def test_core_remembers_then_recalls_user_fact(tmp_path):
+    memory_path = tmp_path / "memories.json"
+
+    elara = ElaraCore(
+        brain=RecallBrain(),
+        memory_path=memory_path,
+    )
+
+    elara.process(
+        "Remember that my favorite programming language is Python."
+    )
+
+    response = elara.process(
+        "What is my favorite programming language?"
+    )
+
+    assert response.content == "Python"
