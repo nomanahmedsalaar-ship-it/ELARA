@@ -7,9 +7,13 @@ from elara.config import ElaraSettings
 from elara.context import ContextEngine
 from elara.execution import (
     ExecutionBridge,
+    ExecutionGoal,
     ExecutionPlan,
+    ExecutionPlanValidator,
+    ExecutionPlanner,
     ExecutionResult,
     ExecutionService,
+    ExecutionPlanningService,
 )
 from elara.identity import ElaraIdentity
 from elara.logging import get_logger
@@ -54,6 +58,7 @@ class ElaraCore:
         tool_decision_service: ToolDecisionService | None = None,
         tool_loop: ToolCallingLoop | None = None,
         execution_service: ExecutionService | None = None,
+        execution_planner: ExecutionPlanner | None = None,
     ) -> None:
         self.identity = identity or ElaraIdentity()
         self.personality = personality or ElaraPersonality()
@@ -123,6 +128,14 @@ class ElaraCore:
             execution_service
             or ExecutionService(self.execution_bridge)
         )
+        self.execution_planner = execution_planner
+        self.execution_planning_service = None
+        if self.execution_planner is not None:
+            self.execution_planning_service = ExecutionPlanningService(
+                planner=self.execution_planner,
+                validator=ExecutionPlanValidator(),
+                execution_service=self.execution_service,
+            )
 
         self.tool_decision_validator = ToolDecisionValidator(
             self.tool_registry
@@ -247,6 +260,20 @@ class ElaraCore:
             tool_name=tool_name,
             arguments=arguments,
         )
+
+    def execute_goal(
+        self,
+        goal: ExecutionGoal,
+    ) -> ExecutionResult:
+        if self.execution_planning_service is None:
+            raise RuntimeError("No execution planner configured")
+
+        self.logger.info(
+            "Planning execution goal: %s",
+            goal.description,
+        )
+
+        return self.execution_planning_service.execute(goal)
 
     def execute_plan(
         self,
