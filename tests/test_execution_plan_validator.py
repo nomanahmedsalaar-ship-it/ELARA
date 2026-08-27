@@ -75,6 +75,64 @@ def test_validator_rejects_self_dependency():
     ]
 
 
+def test_validator_rejects_dependency_cycle():
+    plan = ExecutionPlan(
+        goal=make_goal(),
+        steps=(
+            ExecutionStep(
+                id="step-a",
+                description="Step A",
+                tool_name="calculator",
+                depends_on=("step-b",),
+            ),
+            ExecutionStep(
+                id="step-b",
+                description="Step B",
+                tool_name="calculator",
+                depends_on=("step-a",),
+            ),
+        ),
+    )
+
+    validator = ExecutionPlanValidator()
+
+    assert validator.validate(plan) == [
+        "Execution plan contains a dependency cycle"
+    ]
+
+
+def test_validator_rejects_long_dependency_cycle():
+    plan = ExecutionPlan(
+        goal=make_goal(),
+        steps=(
+            ExecutionStep(
+                id="step-a",
+                description="Step A",
+                tool_name="calculator",
+                depends_on=("step-c",),
+            ),
+            ExecutionStep(
+                id="step-b",
+                description="Step B",
+                tool_name="calculator",
+                depends_on=("step-a",),
+            ),
+            ExecutionStep(
+                id="step-c",
+                description="Step C",
+                tool_name="calculator",
+                depends_on=("step-b",),
+            ),
+        ),
+    )
+
+    validator = ExecutionPlanValidator()
+
+    assert validator.validate(plan) == [
+        "Execution plan contains a dependency cycle"
+    ]
+
+
 def test_validator_validate_or_raise():
     plan = ExecutionPlan(
         goal=make_goal(),

@@ -32,6 +32,46 @@ class ExecutionPlanValidator:
                     f"Execution step cannot depend on itself: {step.id}"
                 )
 
+        errors.extend(self._validate_cycles(plan))
+
+        return errors
+
+    @staticmethod
+    def _validate_cycles(plan: ExecutionPlan) -> list[str]:
+        dependencies = {
+            step.id: set(step.depends_on)
+            for step in plan.steps
+        }
+
+        visiting: set[str] = set()
+        visited: set[str] = set()
+        errors: list[str] = []
+
+        def visit(step_id: str) -> bool:
+            if step_id in visiting:
+                return True
+
+            if step_id in visited:
+                return False
+
+            visiting.add(step_id)
+
+            for dependency in dependencies.get(step_id, set()):
+                if dependency in dependencies and visit(dependency):
+                    return True
+
+            visiting.remove(step_id)
+            visited.add(step_id)
+
+            return False
+
+        for step_id in dependencies:
+            if visit(step_id):
+                errors.append(
+                    "Execution plan contains a dependency cycle"
+                )
+                break
+
         return errors
 
     def validate_or_raise(self, plan: ExecutionPlan) -> None:
