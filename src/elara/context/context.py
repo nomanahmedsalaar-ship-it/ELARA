@@ -1,6 +1,9 @@
-﻿from dataclasses import dataclass
+from dataclasses import dataclass
 
 from elara.brain import BrainRequest
+from elara.identity import ElaraIdentity
+from elara.personality import ElaraPersonality
+from elara.state import ElaraState
 
 
 @dataclass(frozen=True)
@@ -9,6 +12,9 @@ class ContextSnapshot:
     memory_context: str = ""
     tool_context: str = ""
     tool_protocol: str = ""
+    identity_context: str = ""
+    personality_context: str = ""
+    state_context: str = ""
 
 
 class ContextEngine:
@@ -18,12 +24,42 @@ class ContextEngine:
         memory_context: str = "",
         tool_context: str = "",
         tool_protocol: str = "",
+        identity: ElaraIdentity | None = None,
+        personality: ElaraPersonality | None = None,
+        state: ElaraState | None = None,
     ) -> ContextSnapshot:
+        identity_context = ""
+        personality_context = ""
+        state_context = ""
+
+        if identity is not None:
+            identity_context = (
+                f"Name: {identity.name}\n"
+                f"Gender: {identity.gender}\n"
+                f"Creator: {identity.creator}\n"
+                f"Role: {identity.role}\n"
+                f"Mission: {identity.mission}\n"
+                f"Wake word: {identity.wake_word}"
+            )
+
+        if personality is not None:
+            personality_context = personality.describe()
+
+        if state is not None:
+            state_context = (
+                f"Online: {state.online}\n"
+                f"Mode: {state.mode}\n"
+                f"Active task: {state.active_task or 'none'}"
+            )
+
         return ContextSnapshot(
             message=message.strip(),
             memory_context=memory_context.strip(),
             tool_context=tool_context.strip(),
             tool_protocol=tool_protocol.strip(),
+            identity_context=identity_context.strip(),
+            personality_context=personality_context.strip(),
+            state_context=state_context.strip(),
         )
 
     def build_request(
@@ -32,12 +68,18 @@ class ContextEngine:
         memory_context: str = "",
         tool_context: str = "",
         tool_protocol: str = "",
+        identity: ElaraIdentity | None = None,
+        personality: ElaraPersonality | None = None,
+        state: ElaraState | None = None,
     ) -> BrainRequest:
         context = self.build(
             message=message,
             memory_context=memory_context,
             tool_context=tool_context,
             tool_protocol=tool_protocol,
+            identity=identity,
+            personality=personality,
+            state=state,
         )
 
         return BrainRequest(
@@ -45,4 +87,7 @@ class ContextEngine:
             memory_context=context.memory_context,
             tool_context=context.tool_context,
             tool_protocol=context.tool_protocol,
+            identity_context=context.identity_context,
+            personality_context=context.personality_context,
+            state_context=context.state_context,
         )

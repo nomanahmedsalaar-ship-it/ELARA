@@ -7,6 +7,9 @@ class BrainRequest:
     memory_context: str = ""
     tool_context: str = ""
     tool_protocol: str = ""
+    identity_context: str = ""
+    personality_context: str = ""
+    state_context: str = ""
 
 
 @dataclass(frozen=True)

@@ -43,6 +43,24 @@ class GeminiProvider(BrainProvider):
     def _build_prompt(request: BrainRequest) -> str:
         sections: list[str] = []
 
+        if request.identity_context:
+            sections.append(
+                "ELARA IDENTITY:\n"
+                f"{request.identity_context}"
+            )
+
+        if request.personality_context:
+            sections.append(
+                "ELARA PERSONALITY:\n"
+                f"{request.personality_context}"
+            )
+
+        if request.state_context:
+            sections.append(
+                "ELARA STATE:\n"
+                f"{request.state_context}"
+            )
+
         if request.tool_protocol:
             sections.append(request.tool_protocol)
 

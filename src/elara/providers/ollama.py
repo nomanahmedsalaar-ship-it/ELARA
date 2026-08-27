@@ -13,29 +13,7 @@ class OllamaProvider(BrainProvider):
         if not self.settings.default_model:
             raise ValueError("No default model configured")
 
-        sections: list[str] = []
-
-        if request.tool_protocol:
-            sections.append(request.tool_protocol)
-
-        if request.memory_context:
-            sections.append(
-                "Relevant memory:\n"
-                f"{request.memory_context}"
-            )
-
-        if request.tool_context:
-            sections.append(
-                "Available tools:\n"
-                f"{request.tool_context}"
-            )
-
-        sections.append(
-            "User:\n"
-            f"{request.message}"
-        )
-
-        prompt = "\n\n".join(sections)
+        prompt = self._build_prompt(request)
 
         payload = json.dumps(
             {
@@ -59,3 +37,47 @@ class OllamaProvider(BrainProvider):
             content=data["response"],
             provider="ollama",
         )
+
+    @staticmethod
+    def _build_prompt(request: BrainRequest) -> str:
+        sections: list[str] = []
+
+        if request.identity_context:
+            sections.append(
+                "ELARA IDENTITY:\n"
+                f"{request.identity_context}"
+            )
+
+        if request.personality_context:
+            sections.append(
+                "ELARA PERSONALITY:\n"
+                f"{request.personality_context}"
+            )
+
+        if request.state_context:
+            sections.append(
+                "ELARA STATE:\n"
+                f"{request.state_context}"
+            )
+
+        if request.tool_protocol:
+            sections.append(request.tool_protocol)
+
+        if request.memory_context:
+            sections.append(
+                "Relevant memory:\n"
+                f"{request.memory_context}"
+            )
+
+        if request.tool_context:
+            sections.append(
+                "Available tools:\n"
+                f"{request.tool_context}"
+            )
+
+        sections.append(
+            "User:\n"
+            f"{request.message}"
+        )
+
+        return "\n\n".join(sections)
