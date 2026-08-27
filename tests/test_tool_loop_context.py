@@ -62,12 +62,23 @@ def test_loop_preserves_original_request_context():
         memory_context="- user likes concise answers",
         tool_context="- calculator: arithmetic",
         tool_protocol="Return valid JSON only.",
+        identity_context="Name: ELARA",
+        personality_context="Tone: calm",
+        state_context="Online: True",
     )
 
     result = loop.run(request)
 
     assert result.tool_calls == 1
-    assert brain.requests[1].memory_context == request.memory_context
-    assert brain.requests[1].tool_context == request.tool_context
-    assert brain.requests[1].tool_protocol.startswith(request.tool_protocol)
-    assert "POST-TOOL RULE:" in brain.requests[1].tool_protocol
+
+    follow_up = brain.requests[1]
+
+    assert follow_up.memory_context == request.memory_context
+    assert follow_up.tool_context == request.tool_context
+    assert follow_up.tool_protocol.startswith(request.tool_protocol)
+
+    assert follow_up.identity_context == request.identity_context
+    assert follow_up.personality_context == request.personality_context
+    assert follow_up.state_context == request.state_context
+
+    assert "POST-TOOL RULE:" in follow_up.tool_protocol

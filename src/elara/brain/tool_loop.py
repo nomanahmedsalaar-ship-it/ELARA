@@ -66,6 +66,9 @@ class ToolCallingLoop:
                 ),
                 memory_context=request.memory_context,
                 tool_context=request.tool_context,
+                identity_context=request.identity_context,
+                personality_context=request.personality_context,
+                state_context=request.state_context,
                 tool_protocol=(
                     request.tool_protocol
                     + "\n\nPOST-TOOL RULE:\n"
