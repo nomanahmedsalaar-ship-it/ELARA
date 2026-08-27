@@ -57,6 +57,9 @@ class ExecutionPlanValidator:
             visiting.add(step_id)
 
             for dependency in dependencies.get(step_id, set()):
+                if dependency == step_id:
+                    continue
+
                 if dependency in dependencies and visit(dependency):
                     return True
 
