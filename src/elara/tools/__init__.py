@@ -3,6 +3,7 @@ from elara.tools.calculator import CalculatorTool
 from elara.tools.catalog import ToolCatalog
 from elara.tools.decision import ToolDecision
 from elara.tools.decision_parser import ToolDecisionParser
+from elara.tools.decision_adapter import ToolDecisionAdapter
 from elara.tools.decision_runner import ToolDecisionRunner
 from elara.tools.decision_service import ToolDecisionService
 from elara.tools.decision_validator import ToolDecisionValidator
@@ -22,6 +23,7 @@ __all__ = [
     "ToolCatalog",
     "ToolDecision",
     "ToolDecisionParser",
+    "ToolDecisionAdapter",
     "ToolDecisionValidator",
     "ToolDecisionRunner",
     "ToolDecisionService",
