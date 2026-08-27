@@ -1,9 +1,10 @@
-from pathlib import Path
+﻿from pathlib import Path
 from typing import Any
 
 from elara.brain import BrainProvider, BrainRequest, BrainResponse, ToolCallingLoop
 from elara.brain.response_normalizer import normalize_response
 from elara.config import ElaraSettings
+from elara.context import ContextEngine
 from elara.identity import ElaraIdentity
 from elara.logging import get_logger
 from elara.memory import (
@@ -51,6 +52,7 @@ class ElaraCore:
         self.personality = personality or ElaraPersonality()
         self.settings = settings or ElaraSettings.from_environment()
         self.state_manager = state_manager or StateManager()
+        self.context_engine = ContextEngine()
 
         self.brain = brain
         self.provider_router = provider_router or AIProviderRouter()
@@ -272,7 +274,7 @@ class ElaraCore:
                 category=memory_intent.category,
             )
 
-            request = BrainRequest(
+            request = self.context_engine.build_request(
                 message=message,
                 memory_context=f"- {memory_intent.content}",
                 tool_context="",
@@ -318,11 +320,13 @@ class ElaraCore:
             self.tool_catalog.describe()
         )
 
-        request = BrainRequest(
+        tool_protocol = self.tool_protocol.build(tool_context)
+
+        request = self.context_engine.build_request(
             message=message,
             memory_context=memory_context,
             tool_context=tool_context,
-            tool_protocol=self.tool_protocol.build(tool_context),
+            tool_protocol=tool_protocol,
         )
 
         self.logger.info(
