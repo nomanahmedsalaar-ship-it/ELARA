@@ -6,7 +6,11 @@ from elara.brain.response_normalizer import normalize_response
 from elara.config import ElaraSettings
 from elara.identity import ElaraIdentity
 from elara.logging import get_logger
-from elara.memory import MemoryRetriever, MemoryStore
+from elara.memory import (
+    MemoryProfileService,
+    MemoryRetriever,
+    MemoryStore,
+)
 from elara.memory.intent import MemoryIntentDetector
 from elara.memory.recall import MemoryRecallIntentDetector
 from elara.personality import ElaraPersonality
@@ -49,7 +53,6 @@ class ElaraCore:
         self.state_manager = state_manager or StateManager()
 
         self.brain = brain
-
         self.provider_router = provider_router or AIProviderRouter()
 
         if brain is not None:
@@ -89,6 +92,8 @@ class ElaraCore:
         from elara.memory.writer import MemoryWriter
 
         self.memory_writer = MemoryWriter(self.memory)
+        self.memory_profile_service = MemoryProfileService(self.memory)
+
         self.memory_intent_detector = MemoryIntentDetector()
         self.memory_recall_detector = MemoryRecallIntentDetector()
 
@@ -275,6 +280,29 @@ class ElaraCore:
                     "MEMORY CONFIRMATION RULE:\n"
                     "- The user has explicitly asked ELARA to remember something.\n"
                     "- The memory has already been saved successfully.\n"
+                    "- Do not call any tool.\n"
+                    '- Return only a final response decision using exactly this JSON shape: '
+                    '{"action":"response","message":"YOUR_FINAL_ANSWER"}'
+                ),
+            )
+
+            response = self.provider_router.generate(request)
+
+            return normalize_response(response)
+
+        recall_intent = self.memory_recall_detector.detect(message)
+
+        if recall_intent is not None:
+            profile_context = self.memory_profile_service.recall()
+
+            request = BrainRequest(
+                message=message,
+                memory_context=profile_context,
+                tool_context="",
+                tool_protocol=(
+                    "PROFILE RECALL RULE:\n"
+                    "- The profile context contains stored user information.\n"
+                    "- Answer using only the supplied profile context.\n"
                     "- Do not call any tool.\n"
                     '- Return only a final response decision using exactly this JSON shape: '
                     '{"action":"response","message":"YOUR_FINAL_ANSWER"}'
