@@ -25,3 +25,15 @@ def test_memory_writer_ignores_empty_content(tmp_path):
     writer.save("   ")
 
     assert store.all() == []
+
+
+def test_memory_writer_does_not_save_exact_duplicate(tmp_path):
+    store = MemoryStore(path=tmp_path / "memories.json")
+    writer = MemoryWriter(store)
+
+    writer.save("Noman is building ELARA.")
+    writer.save("Noman is building ELARA.")
+
+    memories = store.all()
+
+    assert len(memories) == 1

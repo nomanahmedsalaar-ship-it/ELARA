@@ -1,4 +1,4 @@
-﻿from elara.memory import Memory, MemoryRetriever, MemoryStore
+from elara.memory import Memory, MemoryRetriever, MemoryStore
 
 
 def test_retriever_matches_tokens() -> None:
@@ -47,3 +47,21 @@ def test_retriever_empty_query() -> None:
 
     assert retriever.search("") == []
     assert retriever.search("   ") == []
+
+
+def test_retriever_deduplicates_and_limits_results() -> None:
+    store = MemoryStore()
+
+    for _ in range(20):
+        store.save(Memory(content="Noman is building ELARA."))
+
+    for index in range(5):
+        store.save(Memory(content=f"Noman uses technology project {index}."))
+
+    retriever = MemoryRetriever(store)
+
+    results = retriever.search("Noman ELARA technology")
+
+    assert len(results) <= 8
+    assert len({memory.content for memory in results}) == len(results)
+    assert results[0].content == "Noman is building ELARA."

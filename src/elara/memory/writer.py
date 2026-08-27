@@ -10,12 +10,20 @@ class MemoryWriter:
         content: str,
         memory_type: str = "long_term",
     ) -> None:
-        if not content.strip():
+        normalized_content = content.strip()
+
+        if not normalized_content:
+            return
+
+        if any(
+            memory.content == normalized_content
+            for memory in self.store.all()
+        ):
             return
 
         self.store.save(
             Memory(
-                content=content.strip(),
+                content=normalized_content,
                 memory_type=memory_type,
             )
         )
