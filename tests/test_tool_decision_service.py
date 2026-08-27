@@ -128,3 +128,16 @@ def test_service_can_run_parsed_decision():
     assert result is not None
     assert result.success is True
     assert result.output == "25.0"
+
+def test_service_rejects_invalid_decision_action():
+    service = make_service()
+
+    decision = ToolDecision(
+        action="invalid",
+    )
+
+    result = service.run_decision(decision)
+
+    assert result is not None
+    assert result.success is False
+    assert result.error == "Invalid decision action"

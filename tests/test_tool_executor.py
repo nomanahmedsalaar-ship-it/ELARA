@@ -70,3 +70,29 @@ def test_executor_accepts_no_arguments():
 
     assert result.success is False
     assert result.error == "Missing required argument: expression"
+
+def test_executor_rejects_invalid_argument_type():
+    executor = ToolExecutor(make_registry())
+
+    result = executor.execute(
+        "calculator",
+        {"expression": 123},
+    )
+
+    assert result.success is False
+    assert result.error == "Invalid type for argument: expression; expected string"
+
+
+def test_executor_rejects_unknown_argument():
+    executor = ToolExecutor(make_registry())
+
+    result = executor.execute(
+        "calculator",
+        {
+            "expression": "2 + 2",
+            "unknown": "value",
+        },
+    )
+
+    assert result.success is False
+    assert result.error == "Unknown argument: unknown"

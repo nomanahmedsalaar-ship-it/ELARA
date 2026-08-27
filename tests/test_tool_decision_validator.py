@@ -99,3 +99,16 @@ def test_validator_rejects_invalid_action():
     assert validator.validate(decision) == [
         "Invalid decision action"
     ]
+
+def test_validator_rejects_missing_tool_name():
+    validator = ToolDecisionValidator(make_registry())
+
+    decision = ToolDecision(
+        action="tool",
+        tool_name=None,
+        arguments={},
+    )
+
+    assert validator.validate(decision) == [
+        "Tool decision requires a tool name"
+    ]

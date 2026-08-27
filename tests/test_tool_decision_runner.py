@@ -77,3 +77,18 @@ def test_runner_does_not_execute_response_decision():
     )
 
     assert result is None
+
+def test_runner_rejects_missing_tool_name():
+    runner = make_runner()
+
+    result = runner.run(
+        ToolDecision(
+            action="tool",
+            tool_name=None,
+            arguments={},
+        )
+    )
+
+    assert result is not None
+    assert result.success is False
+    assert result.error == "Tool decision requires a tool name"

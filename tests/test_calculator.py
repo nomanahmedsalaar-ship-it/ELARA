@@ -40,3 +40,29 @@ def test_calculator_rejects_python_code():
     )
 
     assert result.success is False
+
+def test_calculator_rejects_function_calls():
+    result = CalculatorTool().execute(
+        expression="abs(-5)"
+    )
+
+    assert result.success is False
+    assert result.error == "Invalid expression"
+
+
+def test_calculator_rejects_attribute_access():
+    result = CalculatorTool().execute(
+        expression="__import__('os').getcwd()"
+    )
+
+    assert result.success is False
+    assert result.error == "Invalid expression"
+
+
+def test_calculator_rejects_string_literals():
+    result = CalculatorTool().execute(
+        expression="'hello'"
+    )
+
+    assert result.success is False
+    assert result.error == "Only numbers are allowed"
