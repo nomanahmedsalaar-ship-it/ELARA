@@ -5,6 +5,7 @@ from dataclasses import dataclass
 class MemoryIntent:
     content: str
     memory_type: str = "semantic"
+    category: str = "profile"
 
 
 class MemoryIntentDetector:
@@ -13,6 +14,36 @@ class MemoryIntentDetector:
         "please remember ",
         "remember that ",
         "remember ",
+    )
+
+    CATEGORY_PREFIXES = (
+        ("name", ("my name is ",)),
+        (
+            "preference",
+            (
+                "my favorite ",
+                "i like ",
+                "i love ",
+                "i prefer ",
+            ),
+        ),
+        (
+            "project",
+            (
+                "i am building ",
+                "i'm building ",
+                "i am working on ",
+                "i'm working on ",
+            ),
+        ),
+        (
+            "hobby",
+            (
+                "my hobbies are ",
+                "my hobby is ",
+                "i enjoy ",
+            ),
+        ),
     )
 
     FACT_PREFIXES = (
@@ -24,6 +55,9 @@ class MemoryIntentDetector:
         "i love ",
         "i prefer ",
         "my favorite ",
+        "my hobbies are ",
+        "my hobby is ",
+        "i enjoy ",
     )
 
     def detect(self, message: str) -> MemoryIntent | None:
@@ -44,18 +78,25 @@ class MemoryIntentDetector:
                 return MemoryIntent(
                     content=content,
                     memory_type="semantic",
+                    category=self._detect_category(content),
                 )
 
         for prefix in self.FACT_PREFIXES:
             if lowered.startswith(prefix):
-                content = normalized.strip()
-
-                if not content:
-                    return None
-
                 return MemoryIntent(
-                    content=content,
+                    content=normalized,
                     memory_type="semantic",
+                    category=self._detect_category(normalized),
                 )
 
         return None
+
+    @classmethod
+    def _detect_category(cls, content: str) -> str:
+        lowered = content.strip().lower()
+
+        for category, prefixes in cls.CATEGORY_PREFIXES:
+            if any(lowered.startswith(prefix) for prefix in prefixes):
+                return category
+
+        return "profile"

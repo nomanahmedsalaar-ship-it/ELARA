@@ -9,6 +9,7 @@ class MemoryWriter:
         self,
         content: str,
         memory_type: str = "long_term",
+        category: str = "profile",
     ) -> None:
         normalized_content = content.strip()
 
@@ -25,5 +26,6 @@ class MemoryWriter:
             Memory(
                 content=normalized_content,
                 memory_type=memory_type,
+                category=category,
             )
         )

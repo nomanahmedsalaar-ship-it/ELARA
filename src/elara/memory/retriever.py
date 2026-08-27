@@ -1,41 +1,13 @@
 from elara.memory import Memory, MemoryStore
+from elara.memory.query_intent import MemoryQueryIntent
 
 
 class MemoryRetriever:
     STOP_WORDS = {
-        "a",
-        "an",
-        "and",
-        "are",
-        "am",
-        "be",
-        "been",
-        "but",
-        "by",
-        "do",
-        "does",
-        "for",
-        "from",
-        "how",
-        "i",
-        "in",
-        "is",
-        "it",
-        "me",
-        "of",
-        "on",
-        "or",
-        "that",
-        "the",
-        "this",
-        "was",
-        "what",
-        "when",
-        "where",
-        "who",
-        "why",
-        "with",
-        "you",
+        "a", "an", "and", "are", "am", "be", "been", "but", "by",
+        "do", "does", "for", "from", "how", "i", "in", "is", "it",
+        "me", "of", "on", "or", "that", "the", "this", "was", "what",
+        "when", "where", "who", "why", "with", "you",
     }
 
     RECALL_QUERIES = (
@@ -49,22 +21,14 @@ class MemoryRetriever:
         "who am i?",
     )
 
-    MAX_RESULTS = 8
-
-    PROFILE_TERMS = {
-        "my",
-        "me",
-        "myself",
-        "name",
-        "favorite",
-        "building",
-        "creator",
-        "language",
-        "project",
-        "work",
-        "live",
-        "from",
+    INTENT_CATEGORIES = {
+        "name": "name",
+        "preference": "preference",
+        "project": "project",
+        "hobby": "hobby",
     }
+
+    MAX_RESULTS = 8
 
     def __init__(self, store: MemoryStore) -> None:
         self.store = store
@@ -114,6 +78,36 @@ class MemoryRetriever:
         seen: set[str] = set()
 
         for memory in self.store.all():
+            if memory.content in seen:
+                continue
+
+            memories.append(memory)
+            seen.add(memory.content)
+
+        return memories[: self.MAX_RESULTS]
+
+    def search_by_intent(
+        self,
+        intent: MemoryQueryIntent,
+    ) -> list[Memory]:
+        if intent.kind == "profile":
+            return self.search_profile()
+
+        category = self.INTENT_CATEGORIES.get(intent.kind)
+
+        if category is None:
+            return []
+
+        return self.search_by_category(category)
+
+    def search_by_category(self, category: str) -> list[Memory]:
+        memories: list[Memory] = []
+        seen: set[str] = set()
+
+        for memory in self.store.all():
+            if memory.category != category:
+                continue
+
             if memory.content in seen:
                 continue
 

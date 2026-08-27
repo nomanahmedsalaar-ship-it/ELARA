@@ -9,7 +9,6 @@ from elara.logging import get_logger
 from elara.memory import MemoryRetriever, MemoryStore
 from elara.memory.intent import MemoryIntentDetector
 from elara.memory.recall import MemoryRecallIntentDetector
-from elara.memory.writer import MemoryWriter
 from elara.personality import ElaraPersonality
 from elara.providers import AIProviderRouter
 from elara.state import StateManager
@@ -87,9 +86,15 @@ class ElaraCore:
             memory_retriever or MemoryRetriever(self.memory)
         )
 
+        from elara.memory.writer import MemoryWriter
+
         self.memory_writer = MemoryWriter(self.memory)
         self.memory_intent_detector = MemoryIntentDetector()
         self.memory_recall_detector = MemoryRecallIntentDetector()
+
+        from elara.memory.query_intent import MemoryQueryIntentDetector
+
+        self.memory_query_intent_detector = MemoryQueryIntentDetector()
 
         self.tool_registry = (
             tool_registry or self._create_default_tool_registry()
@@ -191,15 +196,18 @@ class ElaraCore:
         self,
         content: str,
         memory_type: str = "long_term",
+        category: str = "profile",
     ) -> None:
         self.memory_writer.save(
             content=content,
             memory_type=memory_type,
+            category=category,
         )
 
         self.logger.info(
-            "Memory saved: type=%s",
+            "Memory saved: type=%s category=%s",
             memory_type,
+            category,
         )
 
     def list_tools(self) -> list[dict[str, Any]]:
@@ -255,7 +263,8 @@ class ElaraCore:
         if memory_intent is not None:
             self.remember(
                 memory_intent.content,
-                memory_type="semantic",
+                memory_type=memory_intent.memory_type,
+                category=memory_intent.category,
             )
 
             request = BrainRequest(
@@ -263,10 +272,10 @@ class ElaraCore:
                 memory_context=f"- {memory_intent.content}",
                 tool_context="",
                 tool_protocol=(
-                    "MEMORY CONFIRMATION RULE:\\n"
-                    "- The user has explicitly asked ELARA to remember something.\\n"
-                    "- The memory has already been saved successfully.\\n"
-                    "- Do not call any tool.\\n"
+                    "MEMORY CONFIRMATION RULE:\n"
+                    "- The user has explicitly asked ELARA to remember something.\n"
+                    "- The memory has already been saved successfully.\n"
+                    "- Do not call any tool.\n"
                     '- Return only a final response decision using exactly this JSON shape: '
                     '{"action":"response","message":"YOUR_FINAL_ANSWER"}'
                 ),
@@ -276,7 +285,14 @@ class ElaraCore:
 
             return normalize_response(response)
 
-        memories = self.memory_retriever.search(message)
+        query_intent = self.memory_query_intent_detector.detect(message)
+
+        if query_intent is not None:
+            memories = self.memory_retriever.search_by_intent(
+                query_intent
+            )
+        else:
+            memories = self.memory_retriever.search(message)
 
         memory_context = "\n".join(
             f"- {memory.content}"
