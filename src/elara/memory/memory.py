@@ -1,5 +1,5 @@
 import json
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -36,13 +36,20 @@ class MemoryStore:
         if self.path is None or not self.path.exists():
             return
 
-        data = json.loads(self.path.read_text(encoding="utf-8"))
+        data = json.loads(
+            self.path.read_text(encoding="utf-8")
+        )
 
         self._memories = [
             Memory(
                 content=item["content"],
-                memory_type=item.get("memory_type", "long_term"),
-                created_at=datetime.fromisoformat(item["created_at"]),
+                memory_type=item.get(
+                    "memory_type",
+                    "long_term",
+                ),
+                created_at=datetime.fromisoformat(
+                    item["created_at"]
+                ),
             )
             for item in data
         ]
@@ -51,7 +58,10 @@ class MemoryStore:
         if self.path is None:
             return
 
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.parent.mkdir(
+            parents=True,
+            exist_ok=True,
+        )
 
         data = [
             {
