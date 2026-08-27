@@ -62,9 +62,19 @@ class MemoryProfile:
         profile = cls()
 
         for memory in memories:
+            content = memory.content
+            category = memory.category
+
+            lowered = content.strip().lower()
+
+            if lowered.startswith("my name is "):
+                content = content.strip()[len("my name is "):].strip()
+                content = content.rstrip(".!?")
+                category = "name"
+
             profile.add(
-                memory.category,
-                memory.content,
+                category,
+                content,
             )
 
         return profile

@@ -64,6 +64,18 @@ def test_profile_rebuilds_from_memories():
 
     profile = MemoryProfile.from_memories(memories)
 
-    assert profile.name == "My name is Noman."
+    assert profile.name == "Noman"
     assert profile.projects == ["I am building ELARA."]
     assert profile.hobbies == ["Gaming"]
+
+def test_profile_extracts_name_from_profile_memory():
+    memories = [
+        Memory(
+            content="My name is Noman.",
+            category="profile",
+        ),
+    ]
+
+    profile = MemoryProfile.from_memories(memories)
+
+    assert profile.name == "Noman"
