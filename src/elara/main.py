@@ -1,15 +1,15 @@
 from elara.config import ElaraSettings
 from elara.core import ElaraCore
-from elara.providers import OllamaProvider
+from elara.providers import create_provider_router
 
 
 def main() -> None:
     settings = ElaraSettings.from_environment()
-    brain = OllamaProvider(settings)
+    provider_router = create_provider_router(settings)
 
     elara = ElaraCore(
         settings=settings,
-        brain=brain,
+        provider_router=provider_router,
     )
 
     elara.start()

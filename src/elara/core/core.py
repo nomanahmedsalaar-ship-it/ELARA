@@ -9,6 +9,7 @@ from elara.logging import get_logger
 from elara.memory import MemoryRetriever, MemoryStore
 from elara.memory.writer import MemoryWriter
 from elara.personality import ElaraPersonality
+from elara.providers import AIProviderRouter
 from elara.state import StateManager
 from elara.tools import (
     CalculatorTool,
@@ -33,6 +34,7 @@ class ElaraCore:
         settings: ElaraSettings | None = None,
         state_manager: StateManager | None = None,
         brain: BrainProvider | None = None,
+        provider_router: AIProviderRouter | None = None,
         memory: MemoryStore | None = None,
         memory_retriever: MemoryRetriever | None = None,
         memory_path: str | Path | None = None,
@@ -44,7 +46,36 @@ class ElaraCore:
         self.personality = personality or ElaraPersonality()
         self.settings = settings or ElaraSettings.from_environment()
         self.state_manager = state_manager or StateManager()
+
         self.brain = brain
+
+        self.provider_router = provider_router or AIProviderRouter()
+
+        if brain is not None:
+            provider_name = (
+                brain.__class__.__name__
+                .removesuffix("Provider")
+                .strip()
+                .lower()
+            )
+
+            if not provider_name:
+                raise ValueError("Unable to determine brain provider name")
+
+            self.provider_router.register(
+                provider_name,
+                brain,
+            )
+
+        if self.provider_router.providers():
+            if self.settings.default_provider in self.provider_router.providers():
+                self.provider_router.set_default(
+                    self.settings.default_provider
+                )
+            elif not self.provider_router.default_provider:
+                self.provider_router.set_default(
+                    self.provider_router.providers()[0]
+                )
 
         self.memory = memory or MemoryStore(
             path=memory_path or self.settings.memory_path
@@ -59,12 +90,15 @@ class ElaraCore:
         self.tool_registry = (
             tool_registry or self._create_default_tool_registry()
         )
+
         self.tool_catalog = ToolCatalog(self.tool_registry)
         self.tool_protocol = ToolProtocol()
         self.tool_executor = ToolExecutor(self.tool_registry)
+
         self.tool_decision_validator = ToolDecisionValidator(
             self.tool_registry
         )
+
         self.tool_decision_runner = ToolDecisionRunner(
             validator=self.tool_decision_validator,
             executor=self.tool_executor,
@@ -78,9 +112,9 @@ class ElaraCore:
             )
         )
 
-        if self.brain is not None:
+        if self.provider_router.default_provider:
             self.tool_loop = tool_loop or ToolCallingLoop(
-                brain=self.brain,
+                brain=self.provider_router,
                 decision_service=self.tool_decision_service,
             )
         else:
@@ -181,7 +215,7 @@ class ElaraCore:
         if not message.strip():
             raise ValueError("Message cannot be empty")
 
-        if self.brain is None:
+        if not self.provider_router.default_provider:
             raise RuntimeError("No brain provider configured")
 
         memories = self.memory_retriever.search(message)
@@ -209,8 +243,6 @@ class ElaraCore:
             len(self.tool_catalog.schemas()),
         )
 
-        if self.tool_loop is None:
-            return self.brain.generate(request)
-
         loop_result = self.tool_loop.run(request)
+
         return normalize_response(loop_result.response)

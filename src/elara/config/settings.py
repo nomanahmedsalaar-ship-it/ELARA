@@ -7,8 +7,15 @@ class ElaraSettings:
     environment: str = "development"
     app_name: str = "ELARA"
     log_level: str = "INFO"
+
+    default_provider: str = "ollama"
+
     ollama_url: str = "http://127.0.0.1:11434"
     default_model: str = ""
+
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.5-flash"
+
     memory_path: str = "data/memories.json"
 
     @classmethod
@@ -17,11 +24,26 @@ class ElaraSettings:
             environment=os.getenv("ELARA_ENV", "development"),
             app_name=os.getenv("ELARA_APP_NAME", "ELARA"),
             log_level=os.getenv("ELARA_LOG_LEVEL", "INFO"),
+            default_provider=os.getenv(
+                "ELARA_DEFAULT_PROVIDER",
+                "ollama",
+            ).strip().lower(),
             ollama_url=os.getenv(
                 "ELARA_OLLAMA_URL",
                 "http://127.0.0.1:11434",
             ),
-            default_model=os.getenv("ELARA_DEFAULT_MODEL", ""),
+            default_model=os.getenv(
+                "ELARA_DEFAULT_MODEL",
+                "",
+            ),
+            gemini_api_key=os.getenv(
+                "GEMINI_API_KEY",
+                "",
+            ),
+            gemini_model=os.getenv(
+                "GEMINI_MODEL",
+                "gemini-2.5-flash",
+            ),
             memory_path=os.getenv(
                 "ELARA_MEMORY_PATH",
                 "data/memories.json",
