@@ -16,3 +16,4 @@ class MemoryProfileService:
     def recall(self) -> str:
         profile = self.build()
         return self.formatter.format(profile)
+

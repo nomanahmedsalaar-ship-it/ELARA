@@ -20,7 +20,7 @@ def test_builds_profile_from_memories(tmp_path):
 
     profile = MemoryProfileService(store).build()
 
-    assert profile.name == "My name is Noman."
+    assert profile.name == "Noman"
     assert profile.projects == ["I am building ELARA."]
 
 
@@ -42,5 +42,5 @@ def test_recall_formats_profile(tmp_path):
 
     result = MemoryProfileService(store).recall()
 
-    assert "- Name: My name is Noman." in result
+    assert "- Name: Noman" in result
     assert "- Preferences: My favorite programming language is Python." in result

@@ -28,7 +28,7 @@ def test_store_builds_profile_from_memories(tmp_path):
 
     profile = store.profile()
 
-    assert profile.name == "My name is Noman."
+    assert profile.name == "Noman"
     assert profile.projects == ["I am building ELARA."]
     assert profile.hobbies == ["Gaming"]
 
@@ -54,7 +54,7 @@ def test_profile_updates_after_new_memory(tmp_path):
         )
     )
 
-    assert store.profile().name == "My name is Noman."
+    assert store.profile().name == "Noman"
 
     store.save(
         Memory(
@@ -65,5 +65,5 @@ def test_profile_updates_after_new_memory(tmp_path):
 
     profile = store.profile()
 
-    assert profile.name == "My name is Noman."
+    assert profile.name == "Noman"
     assert profile.projects == ["ELARA"]

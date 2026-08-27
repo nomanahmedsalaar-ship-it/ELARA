@@ -23,9 +23,9 @@ def test_core_profile_recall_includes_user_memories(tmp_path):
         "What do you remember about me?"
     )
 
-    assert "My name is Noman." in response.content
+    assert "- Name: Noman" in response.content
     assert (
-        "My favorite programming language is Python."
+        "- Preferences: My favorite programming language is Python."
         in response.content
     )
 

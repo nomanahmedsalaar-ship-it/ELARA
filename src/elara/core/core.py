@@ -295,23 +295,10 @@ class ElaraCore:
         if recall_intent is not None:
             profile_context = self.memory_profile_service.recall()
 
-            request = BrainRequest(
-                message=message,
-                memory_context=profile_context,
-                tool_context="",
-                tool_protocol=(
-                    "PROFILE RECALL RULE:\n"
-                    "- The profile context contains stored user information.\n"
-                    "- Answer using only the supplied profile context.\n"
-                    "- Do not call any tool.\n"
-                    '- Return only a final response decision using exactly this JSON shape: '
-                    '{"action":"response","message":"YOUR_FINAL_ANSWER"}'
-                ),
+            return BrainResponse(
+                content=profile_context,
+                provider="memory",
             )
-
-            response = self.provider_router.generate(request)
-
-            return normalize_response(response)
 
         query_intent = self.memory_query_intent_detector.detect(message)
 
