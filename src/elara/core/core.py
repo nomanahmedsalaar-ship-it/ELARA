@@ -8,6 +8,7 @@ from elara.identity import ElaraIdentity
 from elara.logging import get_logger
 from elara.memory import MemoryRetriever, MemoryStore
 from elara.memory.intent import MemoryIntentDetector
+from elara.memory.recall import MemoryRecallIntentDetector
 from elara.memory.writer import MemoryWriter
 from elara.personality import ElaraPersonality
 from elara.providers import AIProviderRouter
@@ -88,6 +89,7 @@ class ElaraCore:
 
         self.memory_writer = MemoryWriter(self.memory)
         self.memory_intent_detector = MemoryIntentDetector()
+        self.memory_recall_detector = MemoryRecallIntentDetector()
 
         self.tool_registry = (
             tool_registry or self._create_default_tool_registry()

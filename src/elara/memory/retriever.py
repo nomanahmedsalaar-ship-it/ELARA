@@ -51,6 +51,21 @@ class MemoryRetriever:
 
     MAX_RESULTS = 8
 
+    PROFILE_TERMS = {
+        "my",
+        "me",
+        "myself",
+        "name",
+        "favorite",
+        "building",
+        "creator",
+        "language",
+        "project",
+        "work",
+        "live",
+        "from",
+    }
+
     def __init__(self, store: MemoryStore) -> None:
         self.store = store
 
@@ -106,6 +121,17 @@ class MemoryRetriever:
             seen.add(memory.content)
 
         return memories[: self.MAX_RESULTS]
+
+    def search_profile(self) -> list[Memory]:
+        memories = self.store.all()
+
+        unique: dict[str, Memory] = {}
+
+        for memory in memories:
+            if memory.content not in unique:
+                unique[memory.content] = memory
+
+        return list(unique.values())[: self.MAX_RESULTS]
 
     @classmethod
     def _tokens(cls, text: str) -> set[str]:
