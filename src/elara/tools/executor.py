@@ -1,4 +1,4 @@
-from typing import Any
+﻿from typing import Any
 
 from elara.tools.base import ToolResult
 from elara.tools.registry import ToolRegistry

@@ -5,6 +5,12 @@ from elara.brain import BrainProvider, BrainRequest, BrainResponse, ToolCallingL
 from elara.brain.response_normalizer import normalize_response
 from elara.config import ElaraSettings
 from elara.context import ContextEngine
+from elara.execution import (
+    ExecutionBridge,
+    ExecutionPlan,
+    ExecutionResult,
+    ExecutionService,
+)
 from elara.identity import ElaraIdentity
 from elara.logging import get_logger
 from elara.memory import (
@@ -47,6 +53,7 @@ class ElaraCore:
         tool_registry: ToolRegistry | None = None,
         tool_decision_service: ToolDecisionService | None = None,
         tool_loop: ToolCallingLoop | None = None,
+        execution_service: ExecutionService | None = None,
     ) -> None:
         self.identity = identity or ElaraIdentity()
         self.personality = personality or ElaraPersonality()
@@ -110,6 +117,12 @@ class ElaraCore:
         self.tool_catalog = ToolCatalog(self.tool_registry)
         self.tool_protocol = ToolProtocol()
         self.tool_executor = ToolExecutor(self.tool_registry)
+
+        self.execution_bridge = ExecutionBridge(self.tool_executor)
+        self.execution_service = (
+            execution_service
+            or ExecutionService(self.execution_bridge)
+        )
 
         self.tool_decision_validator = ToolDecisionValidator(
             self.tool_registry
@@ -234,6 +247,17 @@ class ElaraCore:
             tool_name=tool_name,
             arguments=arguments,
         )
+
+    def execute_plan(
+        self,
+        plan: ExecutionPlan,
+    ) -> ExecutionResult:
+        self.logger.info(
+            "Executing plan: goal=%s",
+            plan.goal.description,
+        )
+
+        return self.execution_service.execute(plan)
 
     def run_tool_decision(
         self,
