@@ -201,3 +201,60 @@ def test_loop_passes_original_user_request_to_follow_up():
     assert "Calculate 25 * 4" in brain.requests[1].message
     assert "Tool result:" in brain.requests[1].message
     assert "100" in brain.requests[1].message
+
+def test_loop_accepts_natural_language_final_response_after_tool():
+    loop, brain = make_loop(
+        [
+            BrainResponse(
+                content=(
+                    '{"action":"tool",'
+                    '"tool":"calculator",'
+                    '"arguments":{"expression":"25 * 4"}}'
+                ),
+                provider="test",
+            ),
+            BrainResponse(
+                content="The final answer is 100.",
+                provider="test",
+            ),
+        ]
+    )
+
+    result = loop.run(
+        BrainRequest(message="Calculate 25 * 4")
+    )
+
+    assert result.tool_calls == 1
+    assert result.response.content == "The final answer is 100."
+    assert len(brain.requests) == 2
+
+def test_loop_follow_up_requires_final_response_decision():
+    loop, brain = make_loop(
+        [
+            BrainResponse(
+                content=(
+                    '{"action":"tool",'
+                    '"tool":"calculator",'
+                    '"arguments":{"expression":"25 * 4"}}'
+                ),
+                provider="test",
+            ),
+            BrainResponse(
+                content='{"action":"response","message":"100"}',
+                provider="test",
+            ),
+        ]
+    )
+
+    result = loop.run(
+        BrainRequest(message="Calculate 25 * 4")
+    )
+
+    assert result.tool_calls == 1
+    assert len(brain.requests) == 2
+
+    follow_up = brain.requests[1].message
+
+    assert "Tool result:" in follow_up
+    assert "100" in follow_up
+    assert "final response decision" in follow_up.lower()

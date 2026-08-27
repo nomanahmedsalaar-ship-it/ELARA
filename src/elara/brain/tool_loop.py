@@ -66,7 +66,14 @@ class ToolCallingLoop:
                 ),
                 memory_context=request.memory_context,
                 tool_context=request.tool_context,
-                tool_protocol=request.tool_protocol,
+                tool_protocol=(
+                    request.tool_protocol
+                    + "\n\nPOST-TOOL RULE:\n"
+                    "- The requested tool has already been executed.\n"
+                    "- Use the tool result above to answer the original user request.\n"
+                    "- Do not request the same tool again unless a genuinely new tool operation is required.\n"
+                    '- You MUST return the final response using exactly this JSON shape: {"action":"response","message":"YOUR_FINAL_ANSWER"}'
+                ).strip(),
             )
 
             response = self.brain.generate(follow_up)

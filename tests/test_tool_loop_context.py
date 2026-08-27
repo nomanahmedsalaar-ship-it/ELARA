@@ -69,4 +69,5 @@ def test_loop_preserves_original_request_context():
     assert result.tool_calls == 1
     assert brain.requests[1].memory_context == request.memory_context
     assert brain.requests[1].tool_context == request.tool_context
-    assert brain.requests[1].tool_protocol == request.tool_protocol
+    assert brain.requests[1].tool_protocol.startswith(request.tool_protocol)
+    assert "POST-TOOL RULE:" in brain.requests[1].tool_protocol
