@@ -3,6 +3,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
+from elara.memory.profile import MemoryProfile
+
 
 @dataclass(frozen=True)
 class Memory:
@@ -28,6 +30,9 @@ class MemoryStore:
 
     def all(self) -> list[Memory]:
         return list(self._memories)
+
+    def profile(self) -> MemoryProfile:
+        return MemoryProfile.from_memories(self._memories)
 
     def clear(self) -> None:
         self._memories.clear()
