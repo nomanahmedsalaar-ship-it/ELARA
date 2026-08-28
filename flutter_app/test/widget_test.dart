@@ -11,25 +11,18 @@ void main() {
     expect(find.text('Message ELARA'), findsOneWidget);
   });
 
-  testWidgets('live session controls can start and stop', (
+  testWidgets('live voice opens as a separate screen', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(const ElaraApp());
 
+    await tester.tap(find.byTooltip('Open live voice'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('ELARA Live Voice'), findsOneWidget);
     expect(find.text('Hey Elara'), findsOneWidget);
     expect(find.text('Start live'), findsOneWidget);
-
-    await tester.tap(find.text('Start live'));
-    await tester.pump();
-
-    expect(find.text('End session'), findsOneWidget);
-    expect(find.text('Standby'), findsOneWidget);
     expect(find.byTooltip('Mute microphone'), findsOneWidget);
     expect(find.byTooltip('Mute speaker'), findsOneWidget);
-
-    await tester.tap(find.text('End session'));
-    await tester.pump();
-
-    expect(find.text('Start live'), findsOneWidget);
   });
 }

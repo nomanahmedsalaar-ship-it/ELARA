@@ -6,6 +6,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
+import 'live_screen.dart';
+
 void main() => runApp(const ElaraApp());
 
 class ElaraApp extends StatelessWidget {
@@ -188,15 +190,23 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _toggleMicMute() async {
-    if (_listening) await _speech.stop();
-    if (mounted) {
-      setState(() {
-        _micMuted = !_micMuted;
-        _listening = false;
-        _liveSession = true;
-        _status = _micMuted ? 'Mic muted' : 'Standby - say Hey Elara';
-      });
+    if (_listening) {
+      await _speech.stop();
+      if (mounted) {
+        setState(() {
+          _micMuted = true;
+          _listening = false;
+          _status = 'Mic muted';
+        });
+      }
+      return;
     }
+
+    if (_micMuted) {
+      if (mounted) setState(() => _micMuted = false);
+    }
+
+    await _toggleVoice();
   }
 
   Future<void> _toggleSpeakerMute() async {
@@ -285,7 +295,7 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  Widget _buildLiveConsole(BuildContext context) {
+  Widget buildLiveConsole(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final state = _listening
         ? 'Listening'
@@ -494,6 +504,16 @@ class _ChatPageState extends State<ChatPage> {
         ),
         actions: [
           IconButton(
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => LivePage(apiUrl: _apiUrl.text.trim()),
+              ),
+            ),
+            tooltip: 'Open live voice',
+            icon: const Icon(Icons.graphic_eq),
+          ),
+          IconButton(
             onPressed: _settings,
             tooltip: 'Connection settings',
             icon: const Icon(Icons.settings_outlined),
@@ -527,26 +547,19 @@ class _ChatPageState extends State<ChatPage> {
             ),
           ),
           Expanded(
-            child: Column(
-              children: [
-                _buildLiveConsole(context),
-                Expanded(
-                  child: _messages.isEmpty
-                      ? Center(
-                          child: Text(
-                            'Ready when you are',
-                            style: Theme.of(context).textTheme.headlineSmall,
-                          ),
-                        )
-                      : ListView.builder(
-                          padding: const EdgeInsets.all(16),
-                          itemCount: _messages.length,
-                          itemBuilder: (context, index) =>
-                              _Bubble(message: _messages[index]),
-                        ),
-                ),
-              ],
-            ),
+            child: _messages.isEmpty
+                ? Center(
+                    child: Text(
+                      'Ready when you are',
+                      style: Theme.of(context).textTheme.headlineSmall,
+                    ),
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.all(16),
+                    itemCount: _messages.length,
+                    itemBuilder: (context, index) =>
+                        _Bubble(message: _messages[index]),
+                  ),
           ),
           SafeArea(
             child: Padding(
@@ -554,14 +567,6 @@ class _ChatPageState extends State<ChatPage> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  IconButton(
-                    onPressed: _sending ? null : _toggleVoice,
-                    tooltip: _listening ? 'Stop listening' : 'Speak to ELARA',
-                    icon: Icon(_listening ? Icons.mic : Icons.mic_none),
-                    color: _listening
-                        ? Theme.of(context).colorScheme.error
-                        : null,
-                  ),
                   Expanded(
                     child: TextField(
                       controller: _input,
@@ -569,33 +574,6 @@ class _ChatPageState extends State<ChatPage> {
                       maxLines: 4,
                       decoration: InputDecoration(
                         hintText: 'Message ELARA',
-                        prefixIcon: DropdownButtonHideUnderline(
-                          child: DropdownButton<String>(
-                            value: _taskType,
-                            padding: const EdgeInsets.only(left: 12),
-                            items: const [
-                              DropdownMenuItem(
-                                value: 'normal_chat',
-                                child: Text('Chat'),
-                              ),
-                              DropdownMenuItem(
-                                value: 'voice_chat',
-                                child: Text('Voice'),
-                              ),
-                              DropdownMenuItem(
-                                value: 'private_task',
-                                child: Text('Private'),
-                              ),
-                              DropdownMenuItem(
-                                value: 'developer_task',
-                                child: Text('Dev'),
-                              ),
-                            ],
-                            onChanged: (value) => setState(
-                              () => _taskType = value ?? 'normal_chat',
-                            ),
-                          ),
-                        ),
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(18),
                         ),
