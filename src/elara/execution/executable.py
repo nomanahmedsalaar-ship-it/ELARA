@@ -4,6 +4,7 @@ from elara.execution.orchestrator import ExecutionOrchestrator
 from elara.execution.plan import ExecutionPlan
 from elara.execution.state import ExecutionStatus
 from elara.tools.base import ToolResult
+from dataclasses import replace
 
 
 class ExecutableOrchestrator(ExecutionOrchestrator):
@@ -31,7 +32,15 @@ class ExecutableOrchestrator(ExecutionOrchestrator):
             if step.id == self.state.current_step_id
         )
 
-        result = bridge.execute(step)
+        resolved_step = replace(
+            step,
+            arguments=tuple(
+                (name, self.context.resolve(value))
+                for name, value in step.arguments
+            ),
+        )
+
+        result = bridge.execute(resolved_step)
 
         self.context.record(step.id, result)
 

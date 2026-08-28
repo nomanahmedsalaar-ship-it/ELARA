@@ -1,4 +1,5 @@
 ﻿from elara.execution.plan import ExecutionPlan
+from typing import Any
 
 
 class ExecutionPlanValidator:
@@ -32,9 +33,51 @@ class ExecutionPlanValidator:
                     f"Execution step cannot depend on itself: {step.id}"
                 )
 
+            for reference in self._result_references(step.arguments):
+                if reference is None:
+                    errors.append(
+                        "Execution step result reference must contain "
+                        f"a step id: {step.id}"
+                    )
+                    continue
+
+                if reference not in known_ids:
+                    errors.append(
+                        "Execution step references unknown result step id: "
+                        f"{reference}"
+                    )
+                elif reference not in step.depends_on:
+                    errors.append(
+                        "Execution step result reference must depend on: "
+                        f"{reference}"
+                    )
+
         errors.extend(self._validate_cycles(plan))
 
         return errors
+
+    @classmethod
+    def _result_references(cls, value: Any):
+        if isinstance(value, dict):
+            if "$result" in value:
+                if len(value) != 1:
+                    yield None
+                else:
+                    reference = value["$result"]
+                    yield reference if cls._is_step_id(reference) else None
+                return
+
+            for item in value.values():
+                yield from cls._result_references(item)
+            return
+
+        if isinstance(value, (list, tuple)):
+            for item in value:
+                yield from cls._result_references(item)
+
+    @staticmethod
+    def _is_step_id(value: Any) -> bool:
+        return isinstance(value, str) and bool(value.strip())
 
     @staticmethod
     def _validate_cycles(plan: ExecutionPlan) -> list[str]:

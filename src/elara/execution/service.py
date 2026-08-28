@@ -1,6 +1,7 @@
-﻿from dataclasses import dataclass
+﻿from dataclasses import dataclass, field
 
 from elara.execution.bridge import ExecutionBridge
+from elara.execution.context import ExecutionContext
 from elara.execution.executable import ExecutableOrchestrator
 from elara.execution.plan import ExecutionPlan
 from elara.execution.plan_validator import ExecutionPlanValidator
@@ -12,6 +13,7 @@ from elara.tools.base import ToolResult
 class ExecutionResult:
     state: ExecutionState
     results: tuple[ToolResult, ...] = ()
+    context: ExecutionContext = field(kw_only=True)
 
 
 class ExecutionService:
@@ -23,9 +25,14 @@ class ExecutionService:
         self.bridge = bridge
         self.validator = validator if validator is not None else ExecutionPlanValidator()
 
-    def execute(self, plan: ExecutionPlan) -> ExecutionResult:
+    def execute(
+        self,
+        plan: ExecutionPlan,
+        context: ExecutionContext | None = None,
+    ) -> ExecutionResult:
         self.validator.validate_or_raise(plan)
-        orchestrator = ExecutableOrchestrator(plan)
+        execution_context = context if context is not None else ExecutionContext()
+        orchestrator = ExecutableOrchestrator(plan, context=execution_context)
         orchestrator.start()
 
         results: list[ToolResult] = []
@@ -37,4 +44,5 @@ class ExecutionService:
         return ExecutionResult(
             state=orchestrator.state,
             results=tuple(results),
+            context=execution_context,
         )

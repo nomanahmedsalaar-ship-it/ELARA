@@ -1,4 +1,5 @@
 ﻿from elara.execution.goal import ExecutionGoal
+from elara.execution.context import ExecutionContext
 from elara.execution.plan import ExecutionPlan
 from elara.execution.plan_validator import ExecutionPlanValidator
 from elara.execution.planner import ExecutionPlanner
@@ -21,6 +22,10 @@ class ExecutionPlanningService:
         self.validator.validate_or_raise(plan)
         return plan
 
-    def execute(self, goal: ExecutionGoal) -> ExecutionResult:
+    def execute(
+        self,
+        goal: ExecutionGoal,
+        context: ExecutionContext | None = None,
+    ) -> ExecutionResult:
         plan = self.plan(goal)
-        return self.execution_service.execute(plan)
+        return self.execution_service.execute(plan, context=context)

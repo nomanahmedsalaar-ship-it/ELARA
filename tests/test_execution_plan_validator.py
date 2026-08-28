@@ -147,3 +147,62 @@ def test_validator_validate_or_raise():
         assert str(exc) == "Execution plan must contain at least one step"
     else:
         raise AssertionError("Expected ValueError")
+
+
+def test_validator_rejects_unknown_result_reference():
+    plan = ExecutionPlan(
+        goal=make_goal(),
+        steps=(
+            ExecutionStep(
+                id="step",
+                description="Unknown result",
+                tool_name="calculator",
+                arguments=(("expression", {"$result": "missing"}),),
+            ),
+        ),
+    )
+
+    assert ExecutionPlanValidator().validate(plan) == [
+        "Execution step references unknown result step id: missing"
+    ]
+
+
+def test_validator_rejects_result_reference_without_dependency():
+    plan = ExecutionPlan(
+        goal=make_goal(),
+        steps=(
+            ExecutionStep(
+                id="first",
+                description="First",
+                tool_name="calculator",
+            ),
+            ExecutionStep(
+                id="second",
+                description="Second",
+                tool_name="calculator",
+                arguments=(("expression", {"$result": "first"}),),
+            ),
+        ),
+    )
+
+    assert ExecutionPlanValidator().validate(plan) == [
+        "Execution step result reference must depend on: first"
+    ]
+
+
+def test_validator_rejects_malformed_result_reference():
+    plan = ExecutionPlan(
+        goal=make_goal(),
+        steps=(
+            ExecutionStep(
+                id="step",
+                description="Malformed result",
+                tool_name="calculator",
+                arguments=(("expression", {"$result": 42}),),
+            ),
+        ),
+    )
+
+    assert ExecutionPlanValidator().validate(plan) == [
+        "Execution step result reference must contain a step id: step"
+    ]

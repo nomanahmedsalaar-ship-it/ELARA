@@ -45,3 +45,25 @@ def test_execution_context_rejects_empty_step_id():
         assert str(exc) == "Step id cannot be empty"
     else:
         raise AssertionError("Expected ValueError")
+
+
+def test_execution_context_resolves_result_reference():
+    context = ExecutionContext()
+    context.record("first", ToolResult(success=True, output="42"))
+
+    assert context.resolve({"$result": "first"}) == "42"
+
+
+def test_execution_context_resolves_nested_result_references():
+    context = ExecutionContext()
+    context.record("first", ToolResult(success=True, output="42"))
+
+    value = {
+        "expression": {"$result": "first"},
+        "items": [{"$result": "first"}],
+    }
+
+    assert context.resolve(value) == {
+        "expression": "42",
+        "items": ["42"],
+    }

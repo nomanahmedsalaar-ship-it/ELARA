@@ -8,6 +8,7 @@
     StaticExecutionPlanner,
 )
 from elara.execution.bridge import ExecutionBridge
+from elara.execution.context import ExecutionContext
 from elara.tools import CalculatorTool, ToolExecutor, ToolRegistry
 
 
@@ -68,3 +69,25 @@ def test_planning_service_executes_goal():
     assert result.state.completed_steps == ("calculate",)
     assert result.results[0].success is True
     assert result.results[0].output == "42"
+    assert result.context.require("calculate") == result.results[0]
+
+
+def test_planning_service_forwards_execute_time_context():
+    goal = ExecutionGoal(description="Calculate 6 * 7")
+    plan = ExecutionPlan(
+        goal=goal,
+        steps=(
+            ExecutionStep(
+                id="calculate",
+                description="Run calculator",
+                tool_name="calculator",
+                arguments=(("expression", "6 * 7"),),
+            ),
+        ),
+    )
+    context = ExecutionContext()
+
+    result = make_service(plan).execute(goal, context=context)
+
+    assert result.context is context
+    assert context.require("calculate") == result.results[0]

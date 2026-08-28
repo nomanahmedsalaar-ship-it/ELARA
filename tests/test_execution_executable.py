@@ -163,6 +163,47 @@ def test_executable_orchestrator_records_failed_result_in_context():
     assert context.require("first") == result
 
 
+def test_executable_orchestrator_resolves_result_reference_before_dispatch():
+    plan = ExecutionPlan(
+        goal=ExecutionGoal(description="Resolve result"),
+        steps=(
+            ExecutionStep(
+                id="first",
+                description="First step",
+                tool_name="first-tool",
+            ),
+            ExecutionStep(
+                id="second",
+                description="Second step",
+                tool_name="second-tool",
+                arguments=(("value", {"$result": "first"}),),
+                depends_on=("first",),
+            ),
+        ),
+    )
+    context = ExecutionContext()
+    orchestrator = ExecutableOrchestrator(plan, context=context)
+    dispatched_arguments = []
+
+    class ArgumentRecordingBridge(ExecutionBridge):
+        def __init__(self):
+            self.steps = []
+
+        def execute(self, step):
+            self.steps.append(step.id)
+            dispatched_arguments.append(dict(step.arguments))
+            return ToolResult(success=True, output="first-output" if step.id == "first" else "done")
+
+    orchestrator.start()
+    orchestrator.execute_current_step(ArgumentRecordingBridge())
+    orchestrator.execute_current_step(ArgumentRecordingBridge())
+
+    assert dispatched_arguments == [
+        {},
+        {"value": "first-output"},
+    ]
+
+
 def test_executable_orchestrator_does_not_execute_cancelled_plan():
     orchestrator = ExecutableOrchestrator(make_plan())
     bridge = RecordingBridge()

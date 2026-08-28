@@ -1,4 +1,5 @@
 ﻿from elara.execution.bridge import ExecutionBridge
+from elara.execution.context import ExecutionContext
 from elara.execution.plan import ExecutionGoal, ExecutionPlan, ExecutionStep
 from elara.execution.service import ExecutionService
 from elara.tools import CalculatorTool, ToolRegistry, ToolExecutor
@@ -38,6 +39,74 @@ def test_execution_service_executes_plan():
     assert len(result.results) == 1
     assert result.results[0].success is True
     assert result.results[0].output == "4"
+    assert result.context.require("calculate") == result.results[0]
+
+
+def test_execution_service_creates_fresh_context_for_execution():
+    service = make_service()
+
+    result = service.execute(
+        ExecutionPlan(
+            goal=ExecutionGoal(description="Calculate"),
+            steps=(
+                ExecutionStep(
+                    id="calculate",
+                    description="Run calculator",
+                    tool_name="calculator",
+                    arguments=(("expression", "2 + 2"),),
+                ),
+            ),
+        )
+    )
+
+    assert isinstance(result.context, ExecutionContext)
+    assert result.context.require("calculate") == result.results[0]
+
+
+def test_execution_service_uses_independent_contexts_for_each_execution():
+    service = make_service()
+
+    plan = ExecutionPlan(
+        goal=ExecutionGoal(description="Calculate"),
+        steps=(
+            ExecutionStep(
+                id="calculate",
+                description="Run calculator",
+                tool_name="calculator",
+                arguments=(("expression", "2 + 2"),),
+            ),
+        ),
+    )
+
+    first = service.execute(plan)
+    second = service.execute(plan)
+
+    assert first.context is not second.context
+    assert first.context.require("calculate") == first.results[0]
+    assert second.context.require("calculate") == second.results[0]
+
+
+def test_execution_service_uses_execute_time_context():
+    context = ExecutionContext()
+    service = make_service()
+
+    result = service.execute(
+        ExecutionPlan(
+            goal=ExecutionGoal(description="Calculate"),
+            steps=(
+                ExecutionStep(
+                    id="calculate",
+                    description="Run calculator",
+                    tool_name="calculator",
+                    arguments=(("expression", "2 + 2"),),
+                ),
+            ),
+        ),
+        context=context,
+    )
+
+    assert result.context is context
+    assert context.require("calculate") == result.results[0]
 
 
 def test_execution_service_executes_multiple_steps():
@@ -96,6 +165,7 @@ def test_execution_service_stops_on_failure():
     assert result.state.current_step_id == "broken"
     assert len(result.results) == 1
     assert result.results[0].success is False
+    assert result.context.require("broken") == result.results[0]
 
 
 def test_execution_service_rejects_empty_plan():

@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from typing import Any
 
 from elara.tools.base import ToolResult
 
@@ -25,3 +26,30 @@ class ExecutionContext:
             )
 
         return result
+
+    def resolve(self, value: Any) -> Any:
+        if isinstance(value, dict):
+            if "$result" in value:
+                if len(value) != 1 or not self._is_step_id(value["$result"]):
+                    raise ValueError(
+                        "Execution result reference must contain a step id"
+                    )
+
+                return self.require(value["$result"]).output
+
+            return {
+                key: self.resolve(item)
+                for key, item in value.items()
+            }
+
+        if isinstance(value, list):
+            return [self.resolve(item) for item in value]
+
+        if isinstance(value, tuple):
+            return tuple(self.resolve(item) for item in value)
+
+        return value
+
+    @staticmethod
+    def _is_step_id(value: Any) -> bool:
+        return isinstance(value, str) and bool(value.strip())
