@@ -24,4 +24,7 @@ def create_provider_router(
             "agent_task": "ollama",
             "tool_execution": "ollama",
         },
+        fallback_providers={
+            "voice_chat": "ollama",
+        },
     )

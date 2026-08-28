@@ -13,6 +13,11 @@ class FakeProvider(BrainProvider):
         )
 
 
+class FailingProvider(BrainProvider):
+    def generate(self, request: BrainRequest) -> BrainResponse:
+        raise RuntimeError("provider unavailable")
+
+
 def test_router_registers_and_gets_provider() -> None:
     ollama = FakeProvider("ollama")
     router = AIProviderRouter()
@@ -74,6 +79,44 @@ def test_router_selects_provider_for_task_type() -> None:
     )
 
     assert response.provider == "gemini"
+
+
+def test_router_voice_chat_falls_back_to_ollama() -> None:
+    router = AIProviderRouter(
+        providers={
+            "gemini": FailingProvider(),
+            "ollama": FakeProvider("ollama"),
+        },
+        default_provider="ollama",
+        task_providers={"voice_chat": "gemini"},
+        fallback_providers={"voice_chat": "ollama"},
+    )
+
+    response = router.generate(
+        BrainRequest(message="Hello", task_type="voice_chat")
+    )
+
+    assert response.provider == "ollama"
+
+
+def test_router_does_not_fallback_for_explicit_provider() -> None:
+    router = AIProviderRouter(
+        providers={
+            "gemini": FailingProvider(),
+            "ollama": FakeProvider("ollama"),
+        },
+        default_provider="ollama",
+        fallback_providers={"voice_chat": "ollama"},
+    )
+
+    try:
+        router.generate(
+            BrainRequest(message="Hello", task_type="voice_chat"),
+            provider="gemini",
+        )
+        assert False
+    except RuntimeError as exc:
+        assert str(exc) == "provider unavailable"
 
 
 def test_router_set_default() -> None:

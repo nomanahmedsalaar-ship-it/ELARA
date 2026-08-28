@@ -7,6 +7,7 @@ class AIProviderRouter(BrainProvider):
         providers: dict[str, BrainProvider] | None = None,
         default_provider: str = "",
         task_providers: dict[str, str] | None = None,
+        fallback_providers: dict[str, str] | None = None,
     ) -> None:
         self._providers = {
             name.strip().lower(): provider
@@ -17,6 +18,11 @@ class AIProviderRouter(BrainProvider):
         self._task_providers = {
             task.strip().lower(): provider.strip().lower()
             for task, provider in (task_providers or {}).items()
+            if task.strip() and provider.strip()
+        }
+        self._fallback_providers = {
+            task.strip().lower(): provider.strip().lower()
+            for task, provider in (fallback_providers or {}).items()
             if task.strip() and provider.strip()
         }
 
@@ -80,6 +86,16 @@ class AIProviderRouter(BrainProvider):
         if not provider_name:
             raise ValueError("No AI provider selected")
 
-        response = self.get(provider_name).generate(request)
+        try:
+            response = self.get(provider_name).generate(request)
+        except Exception:
+            fallback_name = self._fallback_providers.get(
+                request.task_type.strip().lower()
+            )
+
+            if provider is not None or fallback_name is None:
+                raise
+
+            response = self.get(fallback_name).generate(request)
 
         return response

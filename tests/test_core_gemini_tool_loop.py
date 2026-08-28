@@ -48,3 +48,4 @@ def test_core_gemini_router_preserves_provider_across_tool_loop(tmp_path):
     assert len(gemini.requests) == 2
     assert "Tool result:" in gemini.requests[1].message
     assert "42" in gemini.requests[1].message
+    assert gemini.requests[1].task_type == "normal_chat"

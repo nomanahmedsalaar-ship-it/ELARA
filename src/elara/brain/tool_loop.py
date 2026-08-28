@@ -64,6 +64,7 @@ class ToolCallingLoop:
                     "If another tool is required, request it. "
                     "Otherwise return the final response decision."
                 ),
+                task_type=request.task_type,
                 memory_context=request.memory_context,
                 tool_context=request.tool_context,
                 identity_context=request.identity_context,

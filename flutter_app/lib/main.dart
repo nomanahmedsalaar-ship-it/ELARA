@@ -46,6 +46,9 @@ class _ChatPageState extends State<ChatPage> {
   String _ollamaStatus = 'Unknown';
   bool _sending = false;
   bool _listening = false;
+  bool _liveSession = false;
+  bool _micMuted = false;
+  bool _speakerMuted = false;
 
   @override
   void initState() {
@@ -93,7 +96,7 @@ class _ChatPageState extends State<ChatPage> {
         );
         _status = 'Connected via ${data['provider'] ?? 'unknown'}';
       });
-      if (_taskType == 'voice_chat') {
+      if (_taskType == 'voice_chat' && !_speakerMuted) {
         await _tts.setLanguage('en-US');
         await _tts.speak(data['content'] as String? ?? '');
       }
@@ -133,7 +136,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _toggleVoice() async {
-    if (_sending) return;
+    if (_sending || _micMuted) return;
     if (_listening) {
       await _speech.stop();
       if (mounted) setState(() => _listening = false);
@@ -166,6 +169,142 @@ class _ChatPageState extends State<ChatPage> {
           _send();
         }
       },
+    );
+  }
+
+  Future<void> _toggleMicMute() async {
+    if (_listening) await _speech.stop();
+    if (mounted) {
+      setState(() {
+        _micMuted = !_micMuted;
+        _listening = false;
+        _liveSession = true;
+        _status = _micMuted ? 'Mic muted' : 'Standby - say Hey Elara';
+      });
+    }
+  }
+
+  Future<void> _toggleSpeakerMute() async {
+    if (!_speakerMuted) await _tts.stop();
+    if (mounted) setState(() => _speakerMuted = !_speakerMuted);
+  }
+
+  void _toggleLiveSession() {
+    if (_liveSession) {
+      _speech.stop();
+      _tts.stop();
+    }
+    setState(() {
+      _liveSession = !_liveSession;
+      _micMuted = false;
+      _listening = false;
+      _status = _liveSession ? 'Standby - say Hey Elara' : 'Idle';
+    });
+  }
+
+  Widget _buildLiveConsole(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final state = _listening
+        ? 'Listening'
+        : _sending
+        ? 'Speaking soon'
+        : _micMuted
+        ? 'Mic muted'
+        : _liveSession
+        ? 'Standby'
+        : 'Idle';
+    final stateColor = _listening ? scheme.primary : scheme.onSurfaceVariant;
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: scheme.inverseSurface,
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Icon(Icons.graphic_eq, color: scheme.inversePrimary),
+              const SizedBox(width: 10),
+              Text(
+                'LIVE CONSOLE',
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  color: scheme.inversePrimary,
+                  letterSpacing: 1.4,
+                ),
+              ),
+              const Spacer(),
+              Text(state, style: TextStyle(color: stateColor)),
+            ],
+          ),
+          const SizedBox(height: 18),
+          Container(
+            width: 116,
+            height: 116,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: _listening ? scheme.primary : scheme.inversePrimary,
+              boxShadow: [
+                BoxShadow(
+                  color: (_listening ? scheme.primary : scheme.inversePrimary)
+                      .withValues(alpha: 0.35),
+                  blurRadius: 28,
+                  spreadRadius: 8,
+                ),
+              ],
+            ),
+            child: Icon(
+              _listening ? Icons.mic : Icons.auto_awesome,
+              size: 44,
+              color: scheme.inverseSurface,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            'Hey Elara',
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+              color: scheme.onInverseSurface,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            _liveSession
+                ? 'Ready for your Roman Urdu command'
+                : 'Live session is off',
+            style: TextStyle(
+              color: scheme.onInverseSurface.withValues(alpha: 0.7),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              IconButton(
+                onPressed: _liveSession ? _toggleMicMute : null,
+                tooltip: _micMuted ? 'Unmute microphone' : 'Mute microphone',
+                icon: Icon(_micMuted ? Icons.mic_off : Icons.mic),
+                color: _micMuted ? scheme.error : scheme.onInverseSurface,
+              ),
+              const SizedBox(width: 8),
+              FilledButton.icon(
+                onPressed: _toggleLiveSession,
+                icon: Icon(_liveSession ? Icons.stop : Icons.play_arrow),
+                label: Text(_liveSession ? 'End session' : 'Start live'),
+              ),
+              const SizedBox(width: 8),
+              IconButton(
+                onPressed: _toggleSpeakerMute,
+                tooltip: _speakerMuted ? 'Unmute speaker' : 'Mute speaker',
+                icon: Icon(_speakerMuted ? Icons.volume_off : Icons.volume_up),
+                color: _speakerMuted ? scheme.error : scheme.onInverseSurface,
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -305,19 +444,26 @@ class _ChatPageState extends State<ChatPage> {
             ),
           ),
           Expanded(
-            child: _messages.isEmpty
-                ? Center(
-                    child: Text(
-                      'Ready when you are',
-                      style: Theme.of(context).textTheme.headlineSmall,
-                    ),
-                  )
-                : ListView.builder(
-                    padding: const EdgeInsets.all(16),
-                    itemCount: _messages.length,
-                    itemBuilder: (context, index) =>
-                        _Bubble(message: _messages[index]),
-                  ),
+            child: Column(
+              children: [
+                _buildLiveConsole(context),
+                Expanded(
+                  child: _messages.isEmpty
+                      ? Center(
+                          child: Text(
+                            'Ready when you are',
+                            style: Theme.of(context).textTheme.headlineSmall,
+                          ),
+                        )
+                      : ListView.builder(
+                          padding: const EdgeInsets.all(16),
+                          itemCount: _messages.length,
+                          itemBuilder: (context, index) =>
+                              _Bubble(message: _messages[index]),
+                        ),
+                ),
+              ],
+            ),
           ),
           SafeArea(
             child: Padding(
