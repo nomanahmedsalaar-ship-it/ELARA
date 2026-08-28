@@ -3,6 +3,7 @@
 from elara.execution.bridge import ExecutionBridge
 from elara.execution.context import ExecutionContext
 from elara.execution.executable import ExecutableOrchestrator
+from elara.execution.outcome import ExecutionOutcome
 from elara.execution.plan import ExecutionPlan
 from elara.execution.plan_validator import ExecutionPlanValidator
 from elara.execution.state import ExecutionState, ExecutionStatus
@@ -14,6 +15,10 @@ class ExecutionResult:
     state: ExecutionState
     results: tuple[ToolResult, ...] = ()
     context: ExecutionContext = field(kw_only=True)
+
+    @property
+    def outcome(self) -> ExecutionOutcome:
+        return ExecutionOutcome.from_execution(self.state, self.results)
 
 
 class ExecutionService:

@@ -42,6 +42,31 @@ def test_execution_service_executes_plan():
     assert result.context.require("calculate") == result.results[0]
 
 
+def test_execution_result_exposes_consistent_outcome():
+    service = make_service()
+    plan = ExecutionPlan(
+        goal=ExecutionGoal(description="Calculate"),
+        steps=(
+            ExecutionStep(
+                id="calculate",
+                description="Run calculator",
+                tool_name="calculator",
+                arguments=(("expression", "2 + 2"),),
+            ),
+        ),
+    )
+
+    result = service.execute(plan)
+    outcome = result.outcome
+
+    assert outcome.success is True
+    assert outcome.status == result.state.status
+    assert outcome.completed_steps == result.state.completed_steps
+    assert outcome.current_step_id == result.state.current_step_id
+    assert outcome.error == result.state.error
+    assert outcome.step_results == result.results
+
+
 def test_execution_service_creates_fresh_context_for_execution():
     service = make_service()
 
