@@ -12,6 +12,7 @@ from elara.execution import (
     ExecutionPlan,
     ExecutionPlanValidator,
     ExecutionPlanner,
+    ExecutionReplanningService,
     ExecutionResult,
     ExecutionService,
     ExecutionPlanningService,
@@ -60,6 +61,7 @@ class ElaraCore:
         tool_loop: ToolCallingLoop | None = None,
         execution_service: ExecutionService | None = None,
         execution_planner: ExecutionPlanner | None = None,
+        max_replan_attempts: int = 0,
     ) -> None:
         self.identity = identity or ElaraIdentity()
         self.personality = personality or ElaraPersonality()
@@ -125,10 +127,6 @@ class ElaraCore:
         self.tool_executor = ToolExecutor(self.tool_registry)
 
         self.execution_bridge = ExecutionBridge(self.tool_executor)
-        self.execution_service = (
-            execution_service
-            or ExecutionService(self.execution_bridge)
-        )
 
         if execution_planner is not None:
             self.execution_planner = execution_planner
@@ -139,6 +137,23 @@ class ElaraCore:
             )
         else:
             self.execution_planner = None
+
+        if execution_service is not None:
+            self.execution_service = execution_service
+        else:
+            replanning_service = None
+
+            if self.execution_planner is not None:
+                replanning_service = ExecutionReplanningService(
+                    planner=self.execution_planner,
+                    validator=ExecutionPlanValidator(),
+                )
+
+            self.execution_service = ExecutionService(
+                bridge=self.execution_bridge,
+                replanning_service=replanning_service,
+                max_replan_attempts=max_replan_attempts,
+            )
 
         self.execution_planning_service = None
         if self.execution_planner is not None:
