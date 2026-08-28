@@ -1,4 +1,5 @@
 from elara.brain import BrainProvider, BrainRequest
+from elara.execution.feedback import ExecutionFeedback
 from elara.execution.goal import ExecutionGoal
 from elara.execution.plan import ExecutionPlan
 from elara.execution.plan_parser import ExecutionPlanParser
@@ -17,7 +18,11 @@ class BrainExecutionPlanner(ExecutionPlanner):
         self.tool_catalog = tool_catalog
         self.parser = parser or ExecutionPlanParser()
 
-    def plan(self, goal: ExecutionGoal) -> ExecutionPlan:
+    def plan(
+        self,
+        goal: ExecutionGoal,
+        execution_feedback: ExecutionFeedback | None = None,
+    ) -> ExecutionPlan:
         tool_context = self._build_tool_context(
             self.tool_catalog.describe()
         )
@@ -29,6 +34,7 @@ class BrainExecutionPlanner(ExecutionPlanner):
             ),
             tool_context=tool_context,
             tool_protocol=self._build_protocol(),
+            execution_feedback=execution_feedback,
         )
 
         response = self.brain.generate(request)

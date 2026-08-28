@@ -1,4 +1,5 @@
 from elara.brain import BrainProvider, BrainRequest, BrainResponse
+from elara.execution import ExecutionFeedback, ExecutionStatus
 
 
 class TestProvider(BrainProvider):
@@ -28,3 +29,18 @@ def test_brain_request_preserves_memory_context() -> None:
 
     assert request.message == "What am I building?"
     assert request.memory_context == "- Noman is building ELARA."
+
+
+def test_brain_request_preserves_execution_feedback() -> None:
+    feedback = ExecutionFeedback(
+        success=True,
+        status=ExecutionStatus.COMPLETED,
+        completed_steps=("calculate",),
+    )
+
+    request = BrainRequest(
+        message="Continue",
+        execution_feedback=feedback,
+    )
+
+    assert request.execution_feedback is feedback

@@ -1,9 +1,13 @@
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from elara.brain import BrainRequest
 from elara.identity import ElaraIdentity
 from elara.personality import ElaraPersonality
 from elara.state import ElaraState
+
+if TYPE_CHECKING:
+    from elara.execution.feedback import ExecutionFeedback
 
 
 @dataclass(frozen=True)
@@ -15,6 +19,7 @@ class ContextSnapshot:
     identity_context: str = ""
     personality_context: str = ""
     state_context: str = ""
+    execution_feedback: "ExecutionFeedback | None" = None
 
 
 class ContextEngine:
@@ -27,6 +32,7 @@ class ContextEngine:
         identity: ElaraIdentity | None = None,
         personality: ElaraPersonality | None = None,
         state: ElaraState | None = None,
+        execution_feedback: "ExecutionFeedback | None" = None,
     ) -> ContextSnapshot:
         identity_context = ""
         personality_context = ""
@@ -60,6 +66,7 @@ class ContextEngine:
             identity_context=identity_context.strip(),
             personality_context=personality_context.strip(),
             state_context=state_context.strip(),
+            execution_feedback=execution_feedback,
         )
 
     def build_request(
@@ -71,6 +78,7 @@ class ContextEngine:
         identity: ElaraIdentity | None = None,
         personality: ElaraPersonality | None = None,
         state: ElaraState | None = None,
+        execution_feedback: "ExecutionFeedback | None" = None,
     ) -> BrainRequest:
         context = self.build(
             message=message,
@@ -80,6 +88,7 @@ class ContextEngine:
             identity=identity,
             personality=personality,
             state=state,
+            execution_feedback=execution_feedback,
         )
 
         return BrainRequest(
@@ -90,4 +99,5 @@ class ContextEngine:
             identity_context=context.identity_context,
             personality_context=context.personality_context,
             state_context=context.state_context,
+            execution_feedback=context.execution_feedback,
         )

@@ -60,6 +60,12 @@ class OllamaProvider(BrainProvider):
                 f"{request.state_context}"
             )
 
+        if request.execution_feedback is not None:
+            sections.append(
+                "EXECUTION FEEDBACK:\n"
+                f"{request.execution_feedback.format()}"
+            )
+
         if request.tool_protocol:
             sections.append(request.tool_protocol)
 

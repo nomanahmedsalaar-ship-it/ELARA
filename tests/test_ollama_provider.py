@@ -1,5 +1,6 @@
 from elara.brain import BrainRequest
 from elara.config import ElaraSettings
+from elara.execution import ExecutionFeedback, ExecutionStatus
 from elara.providers.ollama import OllamaProvider
 
 
@@ -44,3 +45,22 @@ def test_ollama_provider_generates_response(monkeypatch) -> None:
 
     assert response.content == "Hello from Ollama"
     assert response.provider == "ollama"
+
+
+def test_ollama_prompt_includes_execution_feedback() -> None:
+    request = BrainRequest(
+        message="Continue",
+        execution_feedback=ExecutionFeedback(
+            success=False,
+            status=ExecutionStatus.FAILED,
+            current_step_id="calculate",
+            error="bad input",
+        ),
+    )
+
+    prompt = OllamaProvider._build_prompt(request)
+
+    assert "EXECUTION FEEDBACK:" in prompt
+    assert "Status: failed" in prompt
+    assert "Current step: calculate" in prompt
+    assert "Error: bad input" in prompt

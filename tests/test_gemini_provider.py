@@ -1,5 +1,6 @@
 from elara.brain import BrainRequest
 from elara.config import ElaraSettings
+from elara.execution import ExecutionFeedback, ExecutionStatus
 from elara.providers.gemini import GeminiProvider
 
 
@@ -49,3 +50,20 @@ def test_gemini_provider_requires_api_key() -> None:
         assert False
     except ValueError as exc:
         assert str(exc) == "Gemini API key is required"
+
+
+def test_gemini_prompt_includes_execution_feedback() -> None:
+    request = BrainRequest(
+        message="Continue",
+        execution_feedback=ExecutionFeedback(
+            success=True,
+            status=ExecutionStatus.COMPLETED,
+            completed_steps=("calculate",),
+        ),
+    )
+
+    prompt = GeminiProvider._build_prompt(request)
+
+    assert "EXECUTION FEEDBACK:" in prompt
+    assert "Status: completed" in prompt
+    assert "Completed steps: calculate" in prompt

@@ -2,6 +2,8 @@ from elara.brain import BrainResponse
 from elara.execution import (
     BrainExecutionPlanner,
     ExecutionGoal,
+    ExecutionFeedback,
+    ExecutionStatus,
 )
 from elara.tools import ToolCatalog, ToolRegistry
 
@@ -80,3 +82,28 @@ def test_brain_execution_planner_includes_tools_and_protocol():
     assert "calculator" in brain.request.tool_context
     assert "execution planning brain" in brain.request.tool_protocol
     assert "Calculate 5 + 5" in brain.request.message
+
+
+def test_brain_execution_planner_forwards_execution_feedback():
+    brain = FakeBrain('{"steps":[]}')
+    registry = ToolRegistry()
+    from elara.tools import CalculatorTool
+
+    registry.register(CalculatorTool())
+    feedback = ExecutionFeedback(
+        success=False,
+        status=ExecutionStatus.FAILED,
+        current_step_id="calculate",
+        error="bad input",
+    )
+    planner = BrainExecutionPlanner(
+        brain=brain,
+        tool_catalog=ToolCatalog(registry),
+    )
+
+    planner.plan(
+        ExecutionGoal(description="Recover from calculation failure"),
+        execution_feedback=feedback,
+    )
+
+    assert brain.request.execution_feedback is feedback

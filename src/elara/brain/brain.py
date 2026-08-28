@@ -1,4 +1,8 @@
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from elara.execution.feedback import ExecutionFeedback
 
 
 @dataclass(frozen=True)
@@ -10,6 +14,7 @@ class BrainRequest:
     identity_context: str = ""
     personality_context: str = ""
     state_context: str = ""
+    execution_feedback: "ExecutionFeedback | None" = None
 
 
 @dataclass(frozen=True)

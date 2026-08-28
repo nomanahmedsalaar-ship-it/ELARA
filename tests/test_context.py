@@ -1,4 +1,5 @@
 from elara.context import ContextEngine, ContextSnapshot
+from elara.execution import ExecutionFeedback, ExecutionStatus
 from elara.identity import ElaraIdentity
 from elara.personality import ElaraPersonality
 from elara.state import ElaraState
@@ -120,3 +121,25 @@ def test_context_engine_builds_request_with_all_context():
     assert "Communication: clear" in request.personality_context
     assert "Online: True" in request.state_context
     assert "Mode: online" in request.state_context
+
+
+def test_context_engine_preserves_execution_feedback():
+    engine = ContextEngine()
+    feedback = ExecutionFeedback(
+        success=False,
+        status=ExecutionStatus.FAILED,
+        current_step_id="calculate",
+        error="bad input",
+    )
+
+    context = engine.build(
+        "Continue",
+        execution_feedback=feedback,
+    )
+    request = engine.build_request(
+        "Continue",
+        execution_feedback=feedback,
+    )
+
+    assert context.execution_feedback is feedback
+    assert request.execution_feedback is feedback
