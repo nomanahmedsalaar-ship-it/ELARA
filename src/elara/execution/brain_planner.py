@@ -1,3 +1,4 @@
+from elara.agents.context import AgentExecutionContext
 from elara.brain import BrainProvider, BrainRequest
 from elara.execution.feedback import ExecutionFeedback
 from elara.execution.goal import ExecutionGoal
@@ -22,6 +23,7 @@ class BrainExecutionPlanner(ExecutionPlanner):
         self,
         goal: ExecutionGoal,
         execution_feedback: ExecutionFeedback | None = None,
+        agent_context: AgentExecutionContext | None = None,
     ) -> ExecutionPlan:
         tool_context = self._build_tool_context(
             self.tool_catalog.describe()
@@ -31,6 +33,7 @@ class BrainExecutionPlanner(ExecutionPlanner):
             message=(
                 "Create an execution plan for this goal:\n"
                 f"{goal.description}"
+                + self._build_agent_context(agent_context)
             ),
             tool_context=tool_context,
             tool_protocol=self._build_protocol(),
@@ -42,6 +45,20 @@ class BrainExecutionPlanner(ExecutionPlanner):
         return self.parser.parse(
             response.content,
             goal,
+        )
+
+    @staticmethod
+    def _build_agent_context(
+        context: AgentExecutionContext | None,
+    ) -> str:
+        if context is None:
+            return ""
+
+        return (
+            "\n\nActive agent:\n"
+            f"Name: {context.agent_name}\n"
+            f"Role: {context.agent_role}\n"
+            f"Capabilities: {', '.join(context.capabilities)}"
         )
 
     @staticmethod
