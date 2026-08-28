@@ -1,11 +1,20 @@
-﻿from elara.execution.bridge import ExecutionBridge
+from elara.execution.bridge import ExecutionBridge
+from elara.execution.context import ExecutionContext
 from elara.execution.orchestrator import ExecutionOrchestrator
-from elara.execution.plan import ExecutionPlan, ExecutionStep
-from elara.execution.state import ExecutionState, ExecutionStatus
+from elara.execution.plan import ExecutionPlan
+from elara.execution.state import ExecutionStatus
 from elara.tools.base import ToolResult
 
 
 class ExecutableOrchestrator(ExecutionOrchestrator):
+    def __init__(
+        self,
+        plan: ExecutionPlan,
+        context: ExecutionContext | None = None,
+    ) -> None:
+        super().__init__(plan)
+        self.context = context if context is not None else ExecutionContext()
+
     def execute_current_step(
         self,
         bridge: ExecutionBridge,
@@ -23,6 +32,8 @@ class ExecutableOrchestrator(ExecutionOrchestrator):
         )
 
         result = bridge.execute(step)
+
+        self.context.record(step.id, result)
 
         if result.success:
             self.complete_current_step()

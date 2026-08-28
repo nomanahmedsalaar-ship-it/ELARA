@@ -1,4 +1,5 @@
-﻿from elara.execution.bridge import ExecutionBridge
+from elara.execution.bridge import ExecutionBridge
+from elara.execution.context import ExecutionContext
 from elara.execution.executable import ExecutableOrchestrator
 from elara.execution.goal import ExecutionGoal
 from elara.execution.plan import ExecutionPlan, ExecutionStep
@@ -71,6 +72,24 @@ def test_executable_orchestrator_runs_dependent_steps_in_order():
     )
 
 
+def test_executable_orchestrator_records_results_in_context():
+    context = ExecutionContext()
+    orchestrator = ExecutableOrchestrator(
+        make_plan(),
+        context=context,
+    )
+    bridge = RecordingBridge()
+
+    orchestrator.start()
+
+    first = orchestrator.execute_current_step(bridge)
+    second = orchestrator.execute_current_step(bridge)
+
+    assert context.require("first") == first
+    assert context.require("second") == second
+    assert context.get("third") is None
+
+
 def test_executable_orchestrator_stops_after_failed_step():
     orchestrator = ExecutableOrchestrator(make_plan())
 
@@ -108,6 +127,40 @@ def test_executable_orchestrator_stops_after_failed_step():
     assert orchestrator.state.current_step_id == "second"
     assert orchestrator.state.completed_steps == ("first",)
     assert orchestrator.state.error == "second failed"
+
+
+def test_executable_orchestrator_records_failed_result_in_context():
+    context = ExecutionContext()
+    orchestrator = ExecutableOrchestrator(
+        make_plan(),
+        context=context,
+    )
+
+    class FailingBridge(ExecutionBridge):
+        def __init__(self):
+            self.steps = []
+
+        def execute(self, step):
+            if step.id == "first":
+                return ToolResult(
+                    success=False,
+                    output="",
+                    error="first failed",
+                )
+
+            return ToolResult(
+                success=True,
+                output=f"result-{step.id}",
+            )
+
+    bridge = FailingBridge()
+
+    orchestrator.start()
+
+    result = orchestrator.execute_current_step(bridge)
+
+    assert result.success is False
+    assert context.require("first") == result
 
 
 def test_executable_orchestrator_does_not_execute_cancelled_plan():

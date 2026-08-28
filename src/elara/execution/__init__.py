@@ -1,5 +1,6 @@
-﻿from elara.execution.brain_planner import BrainExecutionPlanner
+from elara.execution.brain_planner import BrainExecutionPlanner
 from elara.execution.bridge import ExecutionBridge
+from elara.execution.context import ExecutionContext
 from elara.execution.executable import ExecutableOrchestrator
 from elara.execution.goal import ExecutionGoal
 from elara.execution.orchestrator import ExecutionOrchestrator
@@ -15,6 +16,7 @@ from elara.execution.static_planner import StaticExecutionPlanner
 __all__ = [
     "BrainExecutionPlanner",
     "ExecutionBridge",
+    "ExecutionContext",
     "ExecutableOrchestrator",
     "ExecutionGoal",
     "ExecutionOrchestrator",
