@@ -96,3 +96,86 @@ def test_execution_service_stops_on_failure():
     assert result.state.current_step_id == "broken"
     assert len(result.results) == 1
     assert result.results[0].success is False
+
+
+def test_execution_service_rejects_empty_plan():
+    service = make_service()
+    plan = ExecutionPlan(
+        goal=ExecutionGoal(description="Empty plan"),
+        steps=(),
+    )
+
+    try:
+        service.execute(plan)
+    except ValueError as exc:
+        assert str(exc) == "Execution plan must contain at least one step"
+    else:
+        raise AssertionError("Expected ValueError")
+
+
+def test_execution_service_rejects_toolless_step():
+    service = make_service()
+    plan = ExecutionPlan(
+        goal=ExecutionGoal(description="Tool-less step"),
+        steps=(ExecutionStep(id="step", description="No tool"),),
+    )
+
+    try:
+        service.execute(plan)
+    except ValueError as exc:
+        assert str(exc) == "Execution step has no tool: step"
+    else:
+        raise AssertionError("Expected ValueError")
+
+
+def test_execution_service_rejects_unknown_dependency():
+    service = make_service()
+    plan = object.__new__(ExecutionPlan)
+    object.__setattr__(plan, "goal", ExecutionGoal(description="Unknown dependency"))
+    object.__setattr__(
+        plan,
+        "steps",
+        (
+            ExecutionStep(
+                id="step",
+                description="Unknown dependency",
+                tool_name="calculator",
+                depends_on=("missing",),
+            ),
+        ),
+    )
+
+    try:
+        service.execute(plan)
+    except ValueError as exc:
+        assert str(exc) == "Step depends on unknown step ids: missing"
+    else:
+        raise AssertionError("Expected ValueError")
+
+
+def test_execution_service_rejects_dependency_cycle():
+    service = make_service()
+    plan = ExecutionPlan(
+        goal=ExecutionGoal(description="Dependency cycle"),
+        steps=(
+            ExecutionStep(
+                id="step-a",
+                description="Step A",
+                tool_name="calculator",
+                depends_on=("step-b",),
+            ),
+            ExecutionStep(
+                id="step-b",
+                description="Step B",
+                tool_name="calculator",
+                depends_on=("step-a",),
+            ),
+        ),
+    )
+
+    try:
+        service.execute(plan)
+    except ValueError as exc:
+        assert str(exc) == "Execution plan contains a dependency cycle"
+    else:
+        raise AssertionError("Expected ValueError")
