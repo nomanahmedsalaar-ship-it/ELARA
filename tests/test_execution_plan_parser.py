@@ -148,3 +148,176 @@ def test_parser_rejects_invalid_step():
             content,
             make_goal(),
         )
+def test_parser_rejects_missing_step_id():
+    content = """
+    {
+      "steps": [
+        {
+          "description": "Calculate",
+          "tool": "calculator",
+          "arguments": {"expression": "2 + 2"}
+        }
+      ]
+    }
+    """
+
+    with pytest.raises(
+        ValueError,
+        match="requires a non-empty id",
+    ):
+        ExecutionPlanParser().parse(content, make_goal())
+
+
+def test_parser_rejects_empty_step_id():
+    content = """
+    {
+      "steps": [
+        {
+          "id": "   ",
+          "description": "Calculate",
+          "tool": "calculator",
+          "arguments": {"expression": "2 + 2"}
+        }
+      ]
+    }
+    """
+
+    with pytest.raises(
+        ValueError,
+        match="requires a non-empty id",
+    ):
+        ExecutionPlanParser().parse(content, make_goal())
+
+
+def test_parser_rejects_empty_description():
+    content = """
+    {
+      "steps": [
+        {
+          "id": "calculate",
+          "description": "   ",
+          "tool": "calculator"
+        }
+      ]
+    }
+    """
+
+    with pytest.raises(
+        ValueError,
+        match="requires a non-empty description",
+    ):
+        ExecutionPlanParser().parse(content, make_goal())
+
+
+def test_parser_rejects_invalid_arguments():
+    content = """
+    {
+      "steps": [
+        {
+          "id": "calculate",
+          "description": "Calculate",
+          "tool": "calculator",
+          "arguments": "2 + 2"
+        }
+      ]
+    }
+    """
+
+    with pytest.raises(
+        ValueError,
+        match="arguments must be an object",
+    ):
+        ExecutionPlanParser().parse(content, make_goal())
+
+
+def test_parser_rejects_invalid_dependencies():
+    content = """
+    {
+      "steps": [
+        {
+          "id": "calculate",
+          "description": "Calculate",
+          "tool": "calculator",
+          "arguments": {"expression": "2 + 2"},
+          "depends_on": "first"
+        }
+      ]
+    }
+    """
+
+    with pytest.raises(
+        ValueError,
+        match="depends_on must be an array",
+    ):
+        ExecutionPlanParser().parse(content, make_goal())
+
+
+def test_parser_rejects_blank_dependency():
+    content = """
+    {
+      "steps": [
+        {
+          "id": "calculate",
+          "description": "Calculate",
+          "tool": "calculator",
+          "arguments": {"expression": "2 + 2"},
+          "depends_on": ["   "]
+        }
+      ]
+    }
+    """
+
+    with pytest.raises(
+        ValueError,
+        match="invalid dependencies",
+    ):
+        ExecutionPlanParser().parse(content, make_goal())
+
+
+def test_parser_rejects_invalid_tool():
+    content = """
+    {
+      "steps": [
+        {
+          "id": "calculate",
+          "description": "Calculate",
+          "tool": 123,
+          "arguments": {"expression": "2 + 2"}
+        }
+      ]
+    }
+    """
+
+    with pytest.raises(
+        ValueError,
+        match="has an invalid tool",
+    ):
+        ExecutionPlanParser().parse(content, make_goal())
+def test_parser_rejects_duplicate_step_ids():
+    content = """
+    {
+      "steps": [
+        {
+          "id": "calculate",
+          "description": "First calculation",
+          "tool": "calculator",
+          "arguments": {"expression": "2 + 2"},
+          "depends_on": []
+        },
+        {
+          "id": "calculate",
+          "description": "Second calculation",
+          "tool": "calculator",
+          "arguments": {"expression": "3 + 3"},
+          "depends_on": []
+        }
+      ]
+    }
+    """
+
+    with pytest.raises(
+        ValueError,
+        match="Execution step ids must be unique",
+    ):
+        ExecutionPlanParser().parse(content, make_goal())
+

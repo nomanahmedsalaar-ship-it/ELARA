@@ -508,3 +508,42 @@ def test_execution_service_isolates_reused_step_ids_and_current_references():
     assert result.attempts[1].results[0].success is True
     assert result.context.require("calculate") == result.results[0]
     assert result.results[0].output == "4"
+
+def test_execution_service_rejects_negative_replan_attempts():
+    try:
+        make_service(max_replan_attempts=-1)
+    except ValueError as exc:
+        assert str(exc) == "max_replan_attempts cannot be negative"
+    else:
+        raise AssertionError("Expected ValueError")
+
+def test_execution_service_resolves_previous_step_result():
+    service = make_service()
+
+    plan = ExecutionPlan(
+        goal=ExecutionGoal(
+            description="Use previous calculation",
+        ),
+        steps=(
+            ExecutionStep(
+                id="first",
+                description="Calculate first value",
+                tool_name="calculator",
+                arguments=(("expression", "6 * 7"),),
+            ),
+            ExecutionStep(
+                id="second",
+                description="Use first result",
+                tool_name="calculator",
+                arguments=(("expression", {"$result": "first"}),),
+                depends_on=("first",),
+            ),
+        ),
+    )
+
+    result = service.execute(plan)
+
+    assert result.state.status.value == "completed"
+    assert result.state.completed_steps == ("first", "second")
+    assert result.results[0].output == "42"
+    assert result.results[1].output == "42"
