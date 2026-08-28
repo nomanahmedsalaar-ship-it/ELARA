@@ -1,4 +1,5 @@
 from elara.agents.agent import Agent
+from elara.agents.context import AgentExecutionContext
 from elara.agents.registry import AgentRegistry
 from elara.agents.router import AgentRouter
 from elara.execution.goal import ExecutionGoal
@@ -18,6 +19,16 @@ class AgentOrchestrator:
     def select_agent(self, goal: ExecutionGoal) -> Agent:
         router = AgentRouter(self.registry.list())
         return router.select(goal)
+
+    def build_agent_context(
+        self,
+        agent: Agent,
+    ) -> AgentExecutionContext:
+        return AgentExecutionContext(
+            agent_name=agent.name,
+            agent_role=agent.role,
+            capabilities=agent.capabilities,
+        )
 
     def execute(self, goal: ExecutionGoal) -> ExecutionResult:
         self.select_agent(goal)
