@@ -2,7 +2,7 @@ from functools import lru_cache
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
-from fastapi import FastAPI
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
 
 from elara.config import ElaraSettings
@@ -80,3 +80,116 @@ def chat(request: ChatRequest) -> ChatResponse:
         content=response.content,
         provider=response.provider,
     )
+
+
+@app.websocket("/ws/live")
+async def live(websocket: WebSocket) -> None:
+    await websocket.accept()
+    settings = ElaraSettings.from_environment()
+
+    if not settings.gemini_api_key:
+        await websocket.send_json({
+            "type": "error",
+            "code": "GEMINI_NOT_CONFIGURED",
+            "message": "Gemini API key is not configured",
+        })
+        await websocket.close(code=1011)
+        return
+
+    from google import genai
+    from google.genai import types
+
+    client = genai.Client(api_key=settings.gemini_api_key)
+    config = types.LiveConnectConfig(
+        response_modalities=["AUDIO"],
+        system_instruction=(
+            "You are ELARA. Reply in fluent, concise Roman Urdu. "
+            "Use Latin script. Preserve code, commands, file paths and "
+            "JSON exactly."
+        ),
+        input_audio_transcription=types.AudioTranscriptionConfig(),
+        output_audio_transcription=types.AudioTranscriptionConfig(),
+    )
+
+    try:
+        async with client.aio.live.connect(
+            model=settings.gemini_live_model,
+            config=config,
+        ) as session:
+            await websocket.send_json({
+                "type": "session_ready",
+                "provider": "gemini_live",
+            })
+
+            async def receive_client_messages() -> None:
+                while True:
+                    message = await websocket.receive_json()
+                    message_type = message.get("type")
+
+                    if message_type == "text":
+                        text = message.get("text")
+                        if not isinstance(text, str) or not text.strip():
+                            raise ValueError("Text input cannot be empty")
+                        await session.send_client_content(
+                            turns=types.Content(
+                                role="user",
+                                parts=[types.Part(text=text.strip())],
+                            ),
+                            turn_complete=True,
+                        )
+                    elif message_type == "audio":
+                        encoded = message.get("data")
+                        mime_type = message.get(
+                            "mime_type",
+                            "audio/pcm;rate=16000",
+                        )
+                        if not isinstance(encoded, str):
+                            raise ValueError("Audio data must be base64 text")
+                        import base64
+
+                        await session.send_realtime_input(
+                            audio=types.Blob(
+                                data=base64.b64decode(encoded),
+                                mime_type=mime_type,
+                            )
+                        )
+                    elif message_type == "end":
+                        return
+                    else:
+                        raise ValueError("Unsupported live message type")
+
+            async def forward_server_messages() -> None:
+                async for message in session.receive():
+                    if message.data:
+                        import base64
+
+                        await websocket.send_json({
+                            "type": "audio",
+                            "mime_type": "audio/pcm;rate=24000",
+                            "data": base64.b64encode(message.data).decode("ascii"),
+                        })
+                    if message.text:
+                        await websocket.send_json({
+                            "type": "text_delta",
+                            "text": message.text,
+                        })
+                    if message.server_content and message.server_content.turn_complete:
+                        await websocket.send_json({"type": "turn_complete"})
+
+            import asyncio
+
+            await asyncio.gather(
+                receive_client_messages(),
+                forward_server_messages(),
+            )
+    except WebSocketDisconnect:
+        return
+    except Exception as exc:
+        try:
+            await websocket.send_json({
+                "type": "error",
+                "code": "LIVE_SESSION_FAILED",
+                "message": str(exc),
+            })
+        except Exception:
+            pass

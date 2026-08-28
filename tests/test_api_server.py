@@ -60,6 +60,14 @@ def test_status_reports_unreachable_ollama(monkeypatch) -> None:
     assert server.status()["ollama"] == "unreachable"
 
 
+def test_settings_loads_gemini_live_model(monkeypatch) -> None:
+    monkeypatch.setenv("GEMINI_LIVE_MODEL", "live-test-model")
+
+    settings = ElaraSettings.from_environment()
+
+    assert settings.gemini_live_model == "live-test-model"
+
+
 def test_chat_returns_response(monkeypatch) -> None:
     class FakeResponse:
         content = "Hello from ELARA"

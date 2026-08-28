@@ -41,6 +41,8 @@ class _ChatPageState extends State<ChatPage> {
   final _messages = <_Message>[];
   final _speech = SpeechToText();
   final _tts = FlutterTts();
+  WebSocket? _liveSocket;
+  String _liveReply = '';
   String _taskType = 'normal_chat';
   String _status = 'Not connected';
   String _ollamaStatus = 'Unknown';
@@ -63,12 +65,25 @@ class _ChatPageState extends State<ChatPage> {
     _apiUrl.dispose();
     _speech.stop();
     _tts.stop();
+    _liveSocket?.close();
     super.dispose();
   }
 
   Future<void> _send() async {
     final message = _input.text.trim();
     if (message.isEmpty || _sending) return;
+
+    if (_liveSession && _liveSocket != null) {
+      setState(() {
+        _messages.add(_Message(message, true));
+        _input.clear();
+        _status = 'Live thinking...';
+        _liveReply = '';
+      });
+      _liveSocket!.add(jsonEncode({'type': 'text', 'text': message}));
+      return;
+    }
+
     setState(() {
       _messages.add(_Message(message, true));
       _input.clear();
@@ -193,6 +208,11 @@ class _ChatPageState extends State<ChatPage> {
     if (_liveSession) {
       _speech.stop();
       _tts.stop();
+      _liveSocket?.add(jsonEncode({'type': 'end'}));
+      _liveSocket?.close();
+      _liveSocket = null;
+    } else {
+      _connectLive();
     }
     setState(() {
       _liveSession = !_liveSession;
@@ -200,6 +220,69 @@ class _ChatPageState extends State<ChatPage> {
       _listening = false;
       _status = _liveSession ? 'Standby - say Hey Elara' : 'Idle';
     });
+  }
+
+  Future<void> _connectLive() async {
+    try {
+      final baseUrl = _apiUrl.text.trim().replaceAll(RegExp(r'/+$'), '');
+      final websocketUrl = baseUrl
+          .replaceFirst('https://', 'wss://')
+          .replaceFirst('http://', 'ws://');
+      final socket = await WebSocket.connect('$websocketUrl/ws/live');
+      if (!mounted) {
+        socket.close();
+        return;
+      }
+      _liveSocket = socket;
+      socket.listen(
+        (event) {
+          if (event is! String) return;
+          final data = jsonDecode(event) as Map<String, dynamic>;
+          final type = data['type'];
+          if (!mounted) return;
+          if (type == 'session_ready') {
+            setState(() => _status = 'Live connected via Gemini');
+          } else if (type == 'text_delta') {
+            setState(() {
+              _liveReply += data['text'] as String? ?? '';
+              _status = 'Live speaking...';
+            });
+          } else if (type == 'turn_complete') {
+            final reply = _liveReply.trim();
+            if (reply.isNotEmpty) {
+              setState(() => _messages.add(_Message(reply, false)));
+              if (!_speakerMuted) {
+                _tts.setLanguage('en-US');
+                _tts.speak(reply);
+              }
+            }
+            setState(() => _status = 'Live connected via Gemini');
+          } else if (type == 'error') {
+            setState(() => _status = 'Live unavailable - use fallback');
+            _liveSocket?.close();
+            _liveSocket = null;
+          }
+        },
+        onError: (_) {
+          if (!mounted) return;
+          setState(() {
+            _status = 'Live unavailable - use fallback';
+            _liveSocket = null;
+          });
+        },
+        onDone: () {
+          if (mounted && _liveSession) {
+            setState(() {
+              _status = 'Live disconnected';
+              _liveSocket = null;
+            });
+          }
+        },
+      );
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _status = 'Live unavailable - use fallback');
+    }
   }
 
   Widget _buildLiveConsole(BuildContext context) {
