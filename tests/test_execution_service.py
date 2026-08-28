@@ -1,18 +1,28 @@
 ﻿from elara.execution.bridge import ExecutionBridge
 from elara.execution.context import ExecutionContext
+from elara.execution.feedback import ExecutionFeedback
 from elara.execution.plan import ExecutionGoal, ExecutionPlan, ExecutionStep
+from elara.execution.plan_validator import ExecutionPlanValidator
+from elara.execution.replanning_service import ExecutionReplanningService
 from elara.execution.service import ExecutionService
 from elara.tools import CalculatorTool, ToolRegistry, ToolExecutor
 
 
-def make_service() -> ExecutionService:
+def make_service(
+    replanning_service=None,
+    max_replan_attempts=0,
+) -> ExecutionService:
     registry = ToolRegistry()
     registry.register(CalculatorTool())
 
     executor = ToolExecutor(registry)
     bridge = ExecutionBridge(executor)
 
-    return ExecutionService(bridge)
+    return ExecutionService(
+        bridge=bridge,
+        replanning_service=replanning_service,
+        max_replan_attempts=max_replan_attempts,
+    )
 
 
 def test_execution_service_executes_plan():
@@ -274,3 +284,227 @@ def test_execution_service_rejects_dependency_cycle():
         assert str(exc) == "Execution plan contains a dependency cycle"
     else:
         raise AssertionError("Expected ValueError")
+
+
+class RecordingReplanningService:
+    def __init__(self, proposed_plans):
+        self.proposed_plans = list(proposed_plans)
+        self.feedback = []
+
+    def replan(self, goal, previous_feedback: ExecutionFeedback):
+        self.feedback.append(previous_feedback)
+        return self.proposed_plans.pop(0)
+
+    def plan(self, goal, execution_feedback=None):
+        self.feedback.append(execution_feedback)
+        return self.proposed_plans.pop(0)
+
+
+def make_calculation_plan(
+    step_id: str,
+    expression: object,
+) -> ExecutionPlan:
+    return ExecutionPlan(
+        goal=ExecutionGoal(description="Recover calculation"),
+        steps=(
+            ExecutionStep(
+                id=step_id,
+                description="Run calculator",
+                tool_name="calculator",
+                arguments=(("expression", expression),),
+            ),
+        ),
+    )
+
+
+def test_execution_service_replans_after_failure_and_executes_successful_plan():
+    original_plan = make_calculation_plan("broken", 123)
+    revised_plan = make_calculation_plan("recovered", "2 + 2")
+    replanning_service = RecordingReplanningService([revised_plan])
+    service = make_service(replanning_service, max_replan_attempts=1)
+
+    result = service.execute(original_plan)
+
+    assert result.state.status.value == "completed"
+    assert result.state.completed_steps == ("recovered",)
+    assert [item.success for item in result.results] == [True]
+    assert len(result.attempts) == 2
+    assert result.attempts[0].outcome.step_results[0].success is False
+    assert result.attempts[1].outcome.step_results[0].success is True
+    assert replanning_service.feedback[0].success is False
+    assert replanning_service.feedback[0].current_step_id == "broken"
+    assert replanning_service.feedback[0].error is not None
+
+
+def test_execution_service_does_not_replan_successful_execution():
+    replanning_service = RecordingReplanningService([])
+    service = make_service(replanning_service, max_replan_attempts=1)
+
+    result = service.execute(make_calculation_plan("calculate", "2 + 2"))
+
+    assert result.state.status.value == "completed"
+    assert replanning_service.feedback == []
+
+
+def test_execution_service_default_attempt_limit_does_not_replan():
+    replanning_service = RecordingReplanningService([])
+    service = make_service(replanning_service)
+
+    result = service.execute(make_calculation_plan("broken", 123))
+
+    assert result.state.status.value == "failed"
+    assert replanning_service.feedback == []
+
+
+def test_execution_service_rejects_invalid_replanned_plan():
+    service = make_service()
+    original_plan = make_calculation_plan("broken", 123)
+    invalid_plan = ExecutionPlan(
+        goal=original_plan.goal,
+        steps=(ExecutionStep(id="invalid", description="No tool"),),
+    )
+    replanning_service = ExecutionReplanningService(
+        planner=RecordingReplanningService([invalid_plan]),
+        validator=ExecutionPlanValidator(),
+    )
+    service = make_service(replanning_service, max_replan_attempts=1)
+
+    try:
+        service.execute(original_plan)
+    except ValueError as exc:
+        assert str(exc) == "Execution step has no tool: invalid"
+    else:
+        raise AssertionError("Expected ValueError")
+
+
+def test_execution_service_enforces_maximum_replan_attempts():
+    original_plan = make_calculation_plan("broken", 123)
+    revised_plan = make_calculation_plan("still-broken", 123)
+    replanning_service = RecordingReplanningService([revised_plan, revised_plan])
+    service = make_service(replanning_service, max_replan_attempts=1)
+
+    result = service.execute(original_plan)
+
+    assert result.state.status.value == "failed"
+    assert len(replanning_service.feedback) == 1
+    assert [item.success for item in result.results] == [False]
+    assert len(result.attempts) == 2
+
+
+def test_execution_service_preserves_original_failure_information_after_replan():
+    original_plan = make_calculation_plan("broken", 123)
+    revised_plan = make_calculation_plan("recovered", "2 + 2")
+    replanning_service = RecordingReplanningService([revised_plan])
+    service = make_service(replanning_service, max_replan_attempts=1)
+
+    result = service.execute(original_plan)
+
+    assert result.attempts[0].results[0].success is False
+    assert result.attempts[0].results[0].error is not None
+    assert result.outcome.step_results[0].success is True
+    assert result.attempts[0].outcome.step_results[0].success is False
+
+
+def test_execution_service_preserves_two_recovery_attempts():
+    service = make_service(
+        RecordingReplanningService(
+            [
+                make_calculation_plan("second", 123),
+                make_calculation_plan("third", "2 + 2"),
+            ]
+        ),
+        max_replan_attempts=2,
+    )
+
+    result = service.execute(make_calculation_plan("first", 123))
+
+    assert len(result.attempts) == 3
+    assert [attempt.number for attempt in result.attempts] == [0, 1, 2]
+    assert [attempt.outcome.success for attempt in result.attempts] == [
+        False,
+        False,
+        True,
+    ]
+    assert result.state.completed_steps == ("third",)
+    assert len(result.results) == 1
+    assert result.results[0].success is True
+
+
+def test_execution_service_rejects_goal_change_after_multiple_replans():
+    goal_a = ExecutionGoal(description="Goal A")
+    goal_b = ExecutionGoal(description="Goal B")
+    first_plan = make_calculation_plan("first", 123)
+    first_plan = ExecutionPlan(goal=goal_a, steps=first_plan.steps)
+    second_plan = ExecutionPlan(
+        goal=goal_a,
+        steps=(
+            ExecutionStep(
+                id="second",
+                description="Second failure",
+                tool_name="calculator",
+                arguments=(("expression", 123),),
+            ),
+        ),
+    )
+    third_plan = ExecutionPlan(
+        goal=goal_b,
+        steps=(
+            ExecutionStep(
+                id="third",
+                description="Changed goal",
+                tool_name="calculator",
+                arguments=(("expression", "2 + 2"),),
+            ),
+        ),
+    )
+    replanning_service = RecordingReplanningService([second_plan, third_plan])
+    service = make_service(replanning_service, max_replan_attempts=2)
+
+    try:
+        service.execute(first_plan)
+    except ValueError as exc:
+        assert str(exc) == "Execution plan goal does not match requested goal"
+    else:
+        raise AssertionError("Expected ValueError")
+
+
+def test_execution_service_isolates_reused_step_ids_and_current_references():
+    goal = ExecutionGoal(description="Reuse calculation")
+    initial_plan = ExecutionPlan(
+        goal=goal,
+        steps=(
+            ExecutionStep(
+                id="calculate",
+                description="Initial failure",
+                tool_name="calculator",
+                arguments=(("expression", 123),),
+            ),
+        ),
+    )
+    revised_plan = ExecutionPlan(
+        goal=goal,
+        steps=(
+            ExecutionStep(
+                id="calculate",
+                description="Current calculation",
+                tool_name="calculator",
+                arguments=(("expression", "2 + 2"),),
+            ),
+            ExecutionStep(
+                id="use-current",
+                description="Use current result",
+                tool_name="calculator",
+                arguments=(("expression", {"$result": "calculate"}),),
+                depends_on=("calculate",),
+            ),
+        ),
+    )
+    replanning_service = RecordingReplanningService([revised_plan])
+    service = make_service(replanning_service, max_replan_attempts=1)
+
+    result = service.execute(initial_plan)
+
+    assert result.attempts[0].results[0].success is False
+    assert result.attempts[1].results[0].success is True
+    assert result.context.require("calculate") == result.results[0]
+    assert result.results[0].output == "4"
