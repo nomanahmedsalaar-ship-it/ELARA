@@ -7,7 +7,8 @@ from elara.providers.gemini import GeminiProvider
 class FakeModels:
     def generate_content(self, model, contents):
         assert model == "gemini-test-model"
-        assert contents == "User:\nHello ELARA"
+        assert "Reply in concise Roman Urdu using Latin script." in contents
+        assert contents.endswith("User:\nHello ELARA")
 
         class Response:
             text = "Hello from Gemini"

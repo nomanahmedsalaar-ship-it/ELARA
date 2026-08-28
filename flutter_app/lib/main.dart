@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_tts/flutter_tts.dart';
+import 'package:speech_to_text/speech_to_text.dart';
 
 void main() => runApp(const ElaraApp());
 
@@ -37,21 +39,27 @@ class _ChatPageState extends State<ChatPage> {
   final _input = TextEditingController();
   final _apiUrl = TextEditingController(text: 'http://10.0.2.2:8000');
   final _messages = <_Message>[];
+  final _speech = SpeechToText();
+  final _tts = FlutterTts();
   String _taskType = 'normal_chat';
   String _status = 'Not connected';
   String _ollamaStatus = 'Unknown';
   bool _sending = false;
+  bool _listening = false;
 
   @override
   void initState() {
     super.initState();
     _loadConnection();
+    _initializeVoice();
   }
 
   @override
   void dispose() {
     _input.dispose();
     _apiUrl.dispose();
+    _speech.stop();
+    _tts.stop();
     super.dispose();
   }
 
@@ -85,6 +93,10 @@ class _ChatPageState extends State<ChatPage> {
         );
         _status = 'Connected via ${data['provider'] ?? 'unknown'}';
       });
+      if (_taskType == 'voice_chat') {
+        await _tts.setLanguage('en-US');
+        await _tts.speak(data['content'] as String? ?? '');
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -97,6 +109,64 @@ class _ChatPageState extends State<ChatPage> {
       client.close();
       if (mounted) setState(() => _sending = false);
     }
+  }
+
+  Future<void> _initializeVoice() async {
+    await _tts.setSpeechRate(0.46);
+    await _tts.setPitch(1.0);
+    final available = await _speech.initialize(
+      onStatus: (status) {
+        if (!mounted) return;
+        setState(() => _listening = status == 'listening');
+      },
+      onError: (_) {
+        if (!mounted) return;
+        setState(() {
+          _listening = false;
+          _status = 'Microphone unavailable';
+        });
+      },
+    );
+    if (!available && mounted) {
+      setState(() => _status = 'Microphone unavailable');
+    }
+  }
+
+  Future<void> _toggleVoice() async {
+    if (_sending) return;
+    if (_listening) {
+      await _speech.stop();
+      if (mounted) setState(() => _listening = false);
+      return;
+    }
+
+    final available = await _speech.initialize();
+    if (!available) {
+      if (mounted) setState(() => _status = 'Microphone permission required');
+      return;
+    }
+
+    setState(() {
+      _taskType = 'voice_chat';
+      _listening = true;
+      _status = 'Listening...';
+      _input.clear();
+    });
+    await _speech.listen(
+      listenOptions: SpeechListenOptions(
+        localeId: 'ur_PK',
+        partialResults: true,
+      ),
+      onResult: (result) {
+        if (!mounted) return;
+        setState(() => _input.text = result.recognizedWords);
+        if (result.finalResult) {
+          _speech.stop();
+          setState(() => _listening = false);
+          _send();
+        }
+      },
+    );
   }
 
   Future<void> _loadConnection() async {
@@ -255,6 +325,14 @@ class _ChatPageState extends State<ChatPage> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
+                  IconButton(
+                    onPressed: _sending ? null : _toggleVoice,
+                    tooltip: _listening ? 'Stop listening' : 'Speak to ELARA',
+                    icon: Icon(_listening ? Icons.mic : Icons.mic_none),
+                    color: _listening
+                        ? Theme.of(context).colorScheme.error
+                        : null,
+                  ),
                   Expanded(
                     child: TextField(
                       controller: _input,
