@@ -180,3 +180,29 @@ def test_feedback_formatting_is_deterministic():
     )
 
     assert feedback.format() == feedback.format()
+
+def test_feedback_maps_completed_and_failed_step_ids_in_order():
+    first = ToolResult(success=True, output="42")
+    second = ToolResult(success=False, output="", error="bad input")
+
+    outcome = ExecutionOutcome.from_execution(
+        ExecutionState(
+            status=ExecutionStatus.FAILED,
+            current_step_id="second",
+            completed_steps=("first",),
+            error="bad input",
+        ),
+        (first, second),
+    )
+
+    feedback = outcome.to_feedback()
+
+    assert [item.step_id for item in feedback.step_results] == [
+        "first",
+        "second",
+    ]
+    assert feedback.step_results[0].success is True
+    assert feedback.step_results[0].output == "42"
+    assert feedback.step_results[1].success is False
+    assert feedback.step_results[1].error == "bad input"
+

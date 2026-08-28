@@ -1,0 +1,355 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() => runApp(const ElaraApp());
+
+class ElaraApp extends StatelessWidget {
+  const ElaraApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'ELARA',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xff0f766e),
+          brightness: Brightness.light,
+        ),
+        useMaterial3: true,
+      ),
+      home: const ChatPage(),
+    );
+  }
+}
+
+class ChatPage extends StatefulWidget {
+  const ChatPage({super.key});
+
+  @override
+  State<ChatPage> createState() => _ChatPageState();
+}
+
+class _ChatPageState extends State<ChatPage> {
+  final _input = TextEditingController();
+  final _apiUrl = TextEditingController(text: 'http://10.0.2.2:8000');
+  final _messages = <_Message>[];
+  String _taskType = 'normal_chat';
+  String _status = 'Not connected';
+  String _ollamaStatus = 'Unknown';
+  bool _sending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadConnection();
+  }
+
+  @override
+  void dispose() {
+    _input.dispose();
+    _apiUrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    final message = _input.text.trim();
+    if (message.isEmpty || _sending) return;
+    setState(() {
+      _messages.add(_Message(message, true));
+      _input.clear();
+      _sending = true;
+      _status = 'Thinking...';
+    });
+
+    final client = HttpClient();
+    try {
+      final request = await client.postUrl(
+        Uri.parse('${_apiUrl.text.trim()}/chat'),
+      );
+      request.headers.contentType = ContentType.json;
+      request.write(jsonEncode({'message': message, 'task_type': _taskType}));
+      final response = await request.close();
+      final body = await response.transform(utf8.decoder).join();
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw HttpException('Server returned ${response.statusCode}');
+      }
+      final data = jsonDecode(body) as Map<String, dynamic>;
+      if (!mounted) return;
+      setState(() {
+        _messages.add(
+          _Message(data['content'] as String? ?? 'Empty response', false),
+        );
+        _status = 'Connected via ${data['provider'] ?? 'unknown'}';
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _messages.add(
+          _Message('Connection failed: $error', false, error: true),
+        );
+        _status = 'Connection error';
+      });
+    } finally {
+      client.close();
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  Future<void> _loadConnection() async {
+    final preferences = await SharedPreferences.getInstance();
+    final savedUrl = preferences.getString('elara_api_url');
+    if (!mounted) return;
+    if (savedUrl != null && savedUrl.isNotEmpty) {
+      _apiUrl.text = savedUrl;
+    }
+    await _checkStatus();
+  }
+
+  Future<void> _checkStatus() async {
+    final client = HttpClient();
+    try {
+      final request = await client.getUrl(
+        Uri.parse(
+          '${_apiUrl.text.trim().replaceAll(RegExp(r'/+$'), '')}/status',
+        ),
+      );
+      final response = await request.close();
+      final body = await response.transform(utf8.decoder).join();
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw HttpException('Server returned ${response.statusCode}');
+      }
+      final data = jsonDecode(body) as Map<String, dynamic>;
+      if (!mounted) return;
+      setState(() {
+        _status = 'Elara ${data['status'] ?? 'unknown'}';
+        _ollamaStatus = 'Ollama ${data['ollama'] ?? 'unknown'}';
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _status = 'Elara offline';
+        _ollamaStatus = 'Ollama unknown';
+      });
+    } finally {
+      client.close();
+    }
+  }
+
+  void _settings() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          24,
+          20,
+          24,
+          MediaQuery.viewInsetsOf(context).bottom + 24,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Backend connection',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _apiUrl,
+              keyboardType: TextInputType.url,
+              decoration: const InputDecoration(
+                labelText: 'ELARA API URL',
+                hintText: 'http://192.168.1.10:8000',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: () async {
+                final preferences = await SharedPreferences.getInstance();
+                await preferences.setString(
+                  'elara_api_url',
+                  _apiUrl.text.trim().replaceAll(RegExp(r'/+$'), ''),
+                );
+                if (!context.mounted) return;
+                Navigator.pop(context);
+                _checkStatus();
+              },
+              icon: const Icon(Icons.check),
+              label: const Text('Save connection'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Row(
+          children: [
+            Icon(Icons.auto_awesome),
+            SizedBox(width: 10),
+            Text('ELARA'),
+          ],
+        ),
+        actions: [
+          IconButton(
+            onPressed: _settings,
+            tooltip: 'Connection settings',
+            icon: const Icon(Icons.settings_outlined),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
+      body: Column(
+        children: [
+          Container(
+            width: double.infinity,
+            color: Theme.of(context).colorScheme.surfaceContainerHighest,
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.circle,
+                  size: 10,
+                  color: _status == 'Connection error'
+                      ? Colors.red
+                      : Colors.teal,
+                ),
+                const SizedBox(width: 8),
+                Text(_status, style: Theme.of(context).textTheme.labelMedium),
+                const SizedBox(width: 16),
+                Text(
+                  _ollamaStatus,
+                  style: Theme.of(context).textTheme.labelMedium,
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: _messages.isEmpty
+                ? Center(
+                    child: Text(
+                      'Ready when you are',
+                      style: Theme.of(context).textTheme.headlineSmall,
+                    ),
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.all(16),
+                    itemCount: _messages.length,
+                    itemBuilder: (context, index) =>
+                        _Bubble(message: _messages[index]),
+                  ),
+          ),
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _input,
+                      minLines: 1,
+                      maxLines: 4,
+                      decoration: InputDecoration(
+                        hintText: 'Message ELARA',
+                        prefixIcon: DropdownButtonHideUnderline(
+                          child: DropdownButton<String>(
+                            value: _taskType,
+                            padding: const EdgeInsets.only(left: 12),
+                            items: const [
+                              DropdownMenuItem(
+                                value: 'normal_chat',
+                                child: Text('Chat'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'voice_chat',
+                                child: Text('Voice'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'private_task',
+                                child: Text('Private'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'developer_task',
+                                child: Text('Dev'),
+                              ),
+                            ],
+                            onChanged: (value) => setState(
+                              () => _taskType = value ?? 'normal_chat',
+                            ),
+                          ),
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                      ),
+                      onSubmitted: (_) => _send(),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton.filled(
+                    onPressed: _sending ? null : _send,
+                    tooltip: 'Send message',
+                    icon: _sending
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.arrow_upward),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Message {
+  const _Message(this.text, this.user, {this.error = false});
+
+  final String text;
+  final bool user;
+  final bool error;
+}
+
+class _Bubble extends StatelessWidget {
+  const _Bubble({required this.message});
+
+  final _Message message;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Align(
+      alignment: message.user ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 420),
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        decoration: BoxDecoration(
+          color: message.error
+              ? scheme.errorContainer
+              : message.user
+              ? scheme.primaryContainer
+              : scheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Text(message.text),
+      ),
+    );
+  }
+}

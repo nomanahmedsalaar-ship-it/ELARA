@@ -17,4 +17,11 @@ def create_provider_router(
     return AIProviderRouter(
         providers=providers,
         default_provider=settings.default_provider,
+        task_providers={
+            "voice_chat": "gemini",
+            "private_task": "ollama",
+            "developer_task": "ollama",
+            "agent_task": "ollama",
+            "tool_execution": "ollama",
+        },
     )

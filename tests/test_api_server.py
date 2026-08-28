@@ -1,3 +1,5 @@
+from urllib.error import URLError
+
 from elara.api import server
 from elara.config import ElaraSettings
 from elara.providers import GeminiProvider, OllamaProvider
@@ -12,14 +14,61 @@ def test_health() -> None:
     }
 
 
+def test_status_reports_online_ollama(monkeypatch) -> None:
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+    monkeypatch.setattr(
+        server.ElaraSettings,
+        "from_environment",
+        classmethod(
+            lambda cls: ElaraSettings(
+                default_provider="ollama",
+                default_model="qwen2.5-coder:7b",
+                ollama_url="http://192.168.1.3:11434",
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        server,
+        "urlopen",
+        lambda request, timeout: FakeResponse(),
+    )
+
+    assert server.status() == {
+        "status": "online",
+        "service": "elara",
+        "provider": "ollama",
+        "model": "qwen2.5-coder:7b",
+        "ollama": "online",
+    }
+
+
+def test_status_reports_unreachable_ollama(monkeypatch) -> None:
+    monkeypatch.setattr(
+        server,
+        "urlopen",
+        lambda request, timeout: (_ for _ in ()).throw(
+            URLError("offline")
+        ),
+    )
+
+    assert server.status()["ollama"] == "unreachable"
+
+
 def test_chat_returns_response(monkeypatch) -> None:
     class FakeResponse:
         content = "Hello from ELARA"
         provider = "ollama"
 
     class FakeCore:
-        def process(self, message: str):
+        def process(self, message: str, task_type: str):
             assert message == "Hello ELARA"
+            assert task_type == "voice_chat"
             return FakeResponse()
 
     monkeypatch.setattr(
@@ -29,7 +78,10 @@ def test_chat_returns_response(monkeypatch) -> None:
     )
 
     response = server.chat(
-        server.ChatRequest(message="Hello ELARA")
+        server.ChatRequest(
+            message="Hello ELARA",
+            task_type="voice_chat",
+        )
     )
 
     assert response.content == "Hello from ELARA"

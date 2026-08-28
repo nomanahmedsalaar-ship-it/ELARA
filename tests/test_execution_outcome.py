@@ -67,3 +67,36 @@ def test_execution_outcome_supports_empty_results():
     assert outcome.status == ExecutionStatus.PENDING
     assert outcome.completed_steps == ()
     assert outcome.step_results == ()
+
+def test_execution_outcome_failed_status_is_not_success_even_with_successful_result():
+    result = ToolResult(success=True, output="42")
+
+    outcome = ExecutionOutcome.from_execution(
+        ExecutionState(
+            status=ExecutionStatus.FAILED,
+            current_step_id="calculate",
+            error="execution failed",
+        ),
+        (result,),
+    )
+
+    assert outcome.success is False
+
+
+def test_execution_outcome_completed_status_is_success_even_with_failed_result():
+    result = ToolResult(
+        success=False,
+        output="",
+        error="tool reported failure",
+    )
+
+    outcome = ExecutionOutcome.from_execution(
+        ExecutionState(
+            status=ExecutionStatus.COMPLETED,
+            completed_steps=("calculate",),
+        ),
+        (result,),
+    )
+
+    assert outcome.success is True
+

@@ -335,7 +335,11 @@ class ElaraCore:
 
         return self.tool_decision_service.handle(response)
 
-    def process(self, message: str) -> BrainResponse:
+    def process(
+        self,
+        message: str,
+        task_type: str = "normal_chat",
+    ) -> BrainResponse:
         if not message.strip():
             raise ValueError("Message cannot be empty")
 
@@ -353,6 +357,7 @@ class ElaraCore:
 
             request = self.context_engine.build_request(
                 message=message,
+                task_type=task_type,
                 memory_context=f"- {memory_intent.content}",
                 tool_context="",
                 tool_protocol=(
@@ -404,6 +409,7 @@ class ElaraCore:
 
         request = self.context_engine.build_request(
             message=message,
+            task_type=task_type,
             memory_context=memory_context,
             tool_context=tool_context,
             tool_protocol=tool_protocol,

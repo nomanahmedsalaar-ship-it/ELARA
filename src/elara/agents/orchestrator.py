@@ -3,7 +3,7 @@ from elara.agents.context import AgentExecutionContext
 from elara.agents.registry import AgentRegistry
 from elara.agents.router import AgentRouter
 from elara.execution.goal import ExecutionGoal
-from elara.execution.service import ExecutionResult, ExecutionService
+from elara.execution.service import ExecutionResult
 from elara.execution.planning_service import ExecutionPlanningService
 
 
@@ -31,5 +31,9 @@ class AgentOrchestrator:
         )
 
     def execute(self, goal: ExecutionGoal) -> ExecutionResult:
-        self.select_agent(goal)
-        return self.planning_service.execute(goal)
+        agent = self.select_agent(goal)
+        agent_context = self.build_agent_context(agent)
+        return self.planning_service.execute(
+            goal,
+            agent_context=agent_context,
+        )

@@ -6,6 +6,7 @@ class AIProviderRouter(BrainProvider):
         self,
         providers: dict[str, BrainProvider] | None = None,
         default_provider: str = "",
+        task_providers: dict[str, str] | None = None,
     ) -> None:
         self._providers = {
             name.strip().lower(): provider
@@ -13,6 +14,11 @@ class AIProviderRouter(BrainProvider):
             if name.strip()
         }
         self._default_provider = default_provider.strip().lower()
+        self._task_providers = {
+            task.strip().lower(): provider.strip().lower()
+            for task, provider in (task_providers or {}).items()
+            if task.strip() and provider.strip()
+        }
 
         if self._default_provider and self._default_provider not in self._providers:
             raise ValueError(
@@ -65,7 +71,10 @@ class AIProviderRouter(BrainProvider):
         provider_name = (
             provider.strip().lower()
             if provider is not None
-            else self._default_provider
+            else self._task_providers.get(
+                request.task_type.strip().lower(),
+                self._default_provider,
+            )
         )
 
         if not provider_name:

@@ -1,4 +1,6 @@
 from functools import lru_cache
+from urllib.error import URLError
+from urllib.request import Request, urlopen
 
 from fastapi import FastAPI
 from pydantic import BaseModel, Field
@@ -16,6 +18,7 @@ app = FastAPI(
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1)
+    task_type: str = Field(default="normal_chat", min_length=1)
 
 
 class ChatResponse(BaseModel):
@@ -42,9 +45,36 @@ def health() -> dict[str, str]:
     }
 
 
+@app.get("/status")
+def status() -> dict[str, object]:
+    settings = ElaraSettings.from_environment()
+    ollama_status = "unreachable"
+
+    try:
+        request = Request(
+            f"{settings.ollama_url.rstrip('/')}/api/tags",
+            method="GET",
+        )
+        with urlopen(request, timeout=3):
+            ollama_status = "online"
+    except (OSError, URLError):
+        pass
+
+    return {
+        "status": "online",
+        "service": "elara",
+        "provider": settings.default_provider,
+        "model": settings.default_model,
+        "ollama": ollama_status,
+    }
+
+
 @app.post("/chat", response_model=ChatResponse)
 def chat(request: ChatRequest) -> ChatResponse:
-    response = get_core().process(request.message.strip())
+    response = get_core().process(
+        request.message.strip(),
+        task_type=request.task_type.strip().lower(),
+    )
 
     return ChatResponse(
         content=response.content,

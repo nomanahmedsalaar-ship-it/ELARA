@@ -4,6 +4,7 @@ from elara.execution.plan import ExecutionPlan
 from elara.execution.plan_validator import ExecutionPlanValidator
 from elara.execution.planner import ExecutionPlanner
 from elara.execution.service import ExecutionResult, ExecutionService
+from elara.agents.context import AgentExecutionContext
 
 
 class ExecutionPlanningService:
@@ -17,8 +18,18 @@ class ExecutionPlanningService:
         self.validator = validator
         self.execution_service = execution_service
 
-    def plan(self, goal: ExecutionGoal) -> ExecutionPlan:
-        plan = self.planner.plan(goal)
+    def plan(
+        self,
+        goal: ExecutionGoal,
+        agent_context: AgentExecutionContext | None = None,
+    ) -> ExecutionPlan:
+        if agent_context is None:
+            plan = self.planner.plan(goal)
+        else:
+            plan = self.planner.plan(
+                goal,
+                agent_context=agent_context,
+            )
         self.validator.validate_or_raise(plan)
         return plan
 
@@ -26,6 +37,10 @@ class ExecutionPlanningService:
         self,
         goal: ExecutionGoal,
         context: ExecutionContext | None = None,
+        agent_context: AgentExecutionContext | None = None,
     ) -> ExecutionResult:
-        plan = self.plan(goal)
+        plan = self.plan(
+            goal,
+            agent_context=agent_context,
+        )
         return self.execution_service.execute(plan, context=context)

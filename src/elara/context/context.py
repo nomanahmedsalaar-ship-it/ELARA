@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 @dataclass(frozen=True)
 class ContextSnapshot:
     message: str
+    task_type: str = "normal_chat"
     memory_context: str = ""
     tool_context: str = ""
     tool_protocol: str = ""
@@ -26,6 +27,7 @@ class ContextEngine:
     def build(
         self,
         message: str,
+        task_type: str = "normal_chat",
         memory_context: str = "",
         tool_context: str = "",
         tool_protocol: str = "",
@@ -60,6 +62,7 @@ class ContextEngine:
 
         return ContextSnapshot(
             message=message.strip(),
+            task_type=task_type.strip().lower(),
             memory_context=memory_context.strip(),
             tool_context=tool_context.strip(),
             tool_protocol=tool_protocol.strip(),
@@ -72,6 +75,7 @@ class ContextEngine:
     def build_request(
         self,
         message: str,
+        task_type: str = "normal_chat",
         memory_context: str = "",
         tool_context: str = "",
         tool_protocol: str = "",
@@ -82,6 +86,7 @@ class ContextEngine:
     ) -> BrainRequest:
         context = self.build(
             message=message,
+            task_type=task_type,
             memory_context=memory_context,
             tool_context=tool_context,
             tool_protocol=tool_protocol,
@@ -93,6 +98,7 @@ class ContextEngine:
 
         return BrainRequest(
             message=context.message,
+            task_type=context.task_type,
             memory_context=context.memory_context,
             tool_context=context.tool_context,
             tool_protocol=context.tool_protocol,

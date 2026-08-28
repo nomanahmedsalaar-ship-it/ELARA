@@ -206,3 +206,128 @@ def test_validator_rejects_malformed_result_reference():
     assert ExecutionPlanValidator().validate(plan) == [
         "Execution step result reference must contain a step id: step"
     ]
+
+def test_validator_rejects_duplicate_step_ids():
+    plan = object.__new__(ExecutionPlan)
+    object.__setattr__(plan, "goal", make_goal())
+    object.__setattr__(
+        plan,
+        "steps",
+        (
+            ExecutionStep(
+                id="calculate",
+                description="First",
+                tool_name="calculator",
+            ),
+            ExecutionStep(
+                id="calculate",
+                description="Second",
+                tool_name="calculator",
+            ),
+        ),
+    )
+
+    assert ExecutionPlanValidator().validate(plan) == [
+        "Execution step ids must be unique"
+    ]
+
+
+def test_validator_reports_multiple_errors():
+    plan = object.__new__(ExecutionPlan)
+    object.__setattr__(plan, "goal", make_goal())
+    object.__setattr__(
+        plan,
+        "steps",
+        (
+            ExecutionStep(
+                id="step",
+                description="Invalid",
+                depends_on=("missing",),
+                arguments=(("expression", {"$result": "unknown"}),),
+            ),
+        ),
+    )
+
+    assert ExecutionPlanValidator().validate(plan) == [
+        "Execution step has no tool: step",
+        "Step depends on unknown step ids: missing",
+        "Execution step references unknown result step id: unknown",
+    ]
+
+
+def test_validator_rejects_nested_unknown_result_reference():
+    plan = ExecutionPlan(
+        goal=make_goal(),
+        steps=(
+            ExecutionStep(
+                id="step",
+                description="Nested reference",
+                tool_name="calculator",
+                arguments=(
+                    ("payload", {"outer": [{"value": {"$result": "missing"}}]}),
+                ),
+            ),
+        ),
+    )
+
+    assert ExecutionPlanValidator().validate(plan) == [
+        "Execution step references unknown result step id: missing"
+    ]
+
+
+def test_validator_rejects_result_reference_with_extra_keys():
+    plan = ExecutionPlan(
+        goal=make_goal(),
+        steps=(
+            ExecutionStep(
+                id="step",
+                description="Malformed reference",
+                tool_name="calculator",
+                arguments=(("expression", {"$result": "first", "extra": True}),),
+            ),
+        ),
+    )
+
+    assert ExecutionPlanValidator().validate(plan) == [
+        "Execution step result reference must contain a step id: step"
+    ]
+
+
+def test_validator_rejects_empty_result_reference():
+    plan = ExecutionPlan(
+        goal=make_goal(),
+        steps=(
+            ExecutionStep(
+                id="step",
+                description="Empty reference",
+                tool_name="calculator",
+                arguments=(("expression", {"$result": "   "}),),
+            ),
+        ),
+    )
+
+    assert ExecutionPlanValidator().validate(plan) == [
+        "Execution step result reference must contain a step id: step"
+    ]
+
+
+def test_validator_rejects_duplicate_dependencies():
+    plan = ExecutionPlan(
+        goal=make_goal(),
+        steps=(
+            ExecutionStep(
+                id="first",
+                description="First",
+                tool_name="calculator",
+            ),
+            ExecutionStep(
+                id="second",
+                description="Second",
+                tool_name="calculator",
+                depends_on=("first", "first"),
+            ),
+        ),
+    )
+
+    assert ExecutionPlanValidator().validate(plan) == []
+

@@ -8,6 +8,7 @@ if TYPE_CHECKING:
 @dataclass(frozen=True)
 class BrainRequest:
     message: str
+    task_type: str = "normal_chat"
     memory_context: str = ""
     tool_context: str = ""
     tool_protocol: str = ""

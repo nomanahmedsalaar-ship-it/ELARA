@@ -12,6 +12,7 @@ dependencies = [
     "fastapi>=0.141,<1",
     "pydantic>=2.13,<3",
     "google-genai>=1,<2",
+    "uvicorn[standard]>=0.35,<1",
 ]
 
 [tool.setuptools.packages.find]

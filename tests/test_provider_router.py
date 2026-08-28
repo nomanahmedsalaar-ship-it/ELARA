@@ -59,6 +59,23 @@ def test_router_can_select_specific_provider() -> None:
     assert response.provider == "gemini"
 
 
+def test_router_selects_provider_for_task_type() -> None:
+    ollama = FakeProvider("ollama")
+    gemini = FakeProvider("gemini")
+
+    router = AIProviderRouter(
+        providers={"ollama": ollama, "gemini": gemini},
+        default_provider="ollama",
+        task_providers={"voice_chat": "gemini"},
+    )
+
+    response = router.generate(
+        BrainRequest(message="Hello ELARA", task_type="voice_chat")
+    )
+
+    assert response.provider == "gemini"
+
+
 def test_router_set_default() -> None:
     ollama = FakeProvider("ollama")
     gemini = FakeProvider("gemini")

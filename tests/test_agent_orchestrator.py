@@ -10,9 +10,11 @@ from elara.execution.planning_service import ExecutionPlanningService
 class FakePlanningService:
     def __init__(self):
         self.goals = []
+        self.agent_contexts = []
 
-    def execute(self, goal):
+    def execute(self, goal, agent_context=None):
         self.goals.append(goal)
+        self.agent_contexts.append(agent_context)
         return "execution-result"
 
 
@@ -59,6 +61,13 @@ def test_execute_delegates_to_planning_service():
 
     assert result == "execution-result"
     assert planning_service.goals == [goal]
+    assert planning_service.agent_contexts[0].agent_name == "calculator"
+    assert planning_service.agent_contexts[0].agent_role == (
+        "Calculation specialist"
+    )
+    assert planning_service.agent_contexts[0].capabilities == (
+        "calculate",
+    )
 
 
 def test_execute_requires_matching_agent():
