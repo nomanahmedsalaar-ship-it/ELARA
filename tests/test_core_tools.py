@@ -14,6 +14,18 @@ def test_core_has_default_calculator_tool(tmp_path):
     assert result.output == "42"
 
 
+def test_core_has_default_terminal_tool(tmp_path):
+    core = ElaraCore(memory_path=tmp_path / "memory.json")
+
+    result = core.execute_tool(
+        "terminal",
+        {"command": "Get-Date"},
+    )
+
+    assert result.success is True
+    assert result.output
+
+
 def test_core_accepts_custom_tool_registry(tmp_path):
     registry = ToolRegistry()
     core = ElaraCore(

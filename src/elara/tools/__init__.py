@@ -1,4 +1,4 @@
-from elara.tools.base import Tool, ToolResult
+﻿from elara.tools.base import Tool, ToolResult
 from elara.tools.calculator import CalculatorTool
 from elara.tools.catalog import ToolCatalog
 from elara.tools.decision import ToolDecision
@@ -12,6 +12,7 @@ from elara.tools.ollama_decision import OllamaDecisionAdapter
 from elara.tools.protocol import ToolProtocol
 from elara.tools.registry import ToolRegistry
 from elara.tools.schema import ToolParameter, ToolSchema
+from elara.tools.terminal import TerminalTool
 
 __all__ = [
     "Tool",
@@ -30,4 +31,5 @@ __all__ = [
     "OllamaDecisionAdapter",
     "ToolProtocol",
     "CalculatorTool",
+    "TerminalTool",
 ]

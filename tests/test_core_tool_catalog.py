@@ -1,4 +1,4 @@
-from elara.core import ElaraCore
+﻿from elara.core import ElaraCore
 from elara.tools import ToolRegistry
 
 
@@ -9,8 +9,8 @@ def test_core_exposes_default_tool_catalog(tmp_path):
 
     tools = core.list_tools()
 
-    assert len(tools) == 1
-    assert tools[0]["name"] == "calculator"
+    assert len(tools) == 2
+    assert {tool["name"] for tool in tools} == {"calculator", "terminal"}
 
 
 def test_core_catalog_contains_calculator_schema(tmp_path):
@@ -20,7 +20,7 @@ def test_core_catalog_contains_calculator_schema(tmp_path):
 
     tools = core.list_tools()
 
-    calculator = tools[0]
+    calculator = next(tool for tool in tools if tool["name"] == "calculator")
 
     assert calculator["description"] == (
         "Performs basic arithmetic calculations."

@@ -32,6 +32,7 @@ from elara.providers import AIProviderRouter
 from elara.state import StateManager
 from elara.tools import (
     CalculatorTool,
+    TerminalTool,
     OllamaDecisionAdapter,
     ToolCatalog,
     ToolDecision,
@@ -235,6 +236,7 @@ class ElaraCore:
     def _create_default_tool_registry() -> ToolRegistry:
         registry = ToolRegistry()
         registry.register(CalculatorTool())
+        registry.register(TerminalTool())
         return registry
 
     @staticmethod
@@ -454,3 +456,5 @@ class ElaraCore:
         loop_result = self.tool_loop.run(request)
 
         return normalize_response(loop_result.response)
+
+
