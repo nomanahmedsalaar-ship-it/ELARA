@@ -1,4 +1,4 @@
-from urllib.error import URLError
+﻿from urllib.error import URLError
 
 from elara.api import server
 from elara.config import ElaraSettings
@@ -47,6 +47,35 @@ def test_status_reports_online_ollama(monkeypatch) -> None:
         "ollama": "online",
     }
 
+
+def test_status_reports_configured_gemini_model(monkeypatch) -> None:
+    monkeypatch.setattr(
+        server.ElaraSettings,
+        "from_environment",
+        classmethod(
+            lambda cls: ElaraSettings(
+                default_provider="gemini",
+                default_model="llama3.1:8b",
+                gemini_model="gemini-2.5-flash",
+                ollama_url="http://127.0.0.1:11434",
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        server,
+        "urlopen",
+        lambda request, timeout: (_ for _ in ()).throw(
+            URLError("offline")
+        ),
+    )
+
+    assert server.status() == {
+        "status": "online",
+        "service": "elara",
+        "provider": "gemini",
+        "model": "gemini-2.5-flash",
+        "ollama": "unreachable",
+    }
 
 def test_status_reports_unreachable_ollama(monkeypatch) -> None:
     monkeypatch.setattr(
@@ -145,3 +174,4 @@ def test_api_core_uses_configured_gemini_provider(monkeypatch) -> None:
     assert isinstance(core.provider_router.get("gemini"), GeminiProvider)
 
     server.get_core.cache_clear()
+

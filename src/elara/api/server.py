@@ -1,4 +1,4 @@
-from functools import lru_cache
+﻿from functools import lru_cache
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
@@ -64,7 +64,11 @@ def status() -> dict[str, object]:
         "status": "online",
         "service": "elara",
         "provider": settings.default_provider,
-        "model": settings.default_model,
+        "model": (
+            settings.gemini_model
+            if settings.default_provider == "gemini"
+            else settings.default_model
+        ),
         "ollama": ollama_status,
     }
 
@@ -102,6 +106,7 @@ async def live(websocket: WebSocket) -> None:
     client = genai.Client(api_key=settings.gemini_api_key)
     config = types.LiveConnectConfig(
         response_modalities=["AUDIO"],
+        speech_config={"voice_config": {"prebuilt_voice_config": {"voice_name": "Kore"}}},
         system_instruction=(
             "You are ELARA. Reply in fluent, concise Roman Urdu. "
             "Use Latin script. Preserve code, commands, file paths and "
@@ -186,10 +191,17 @@ async def live(websocket: WebSocket) -> None:
         return
     except Exception as exc:
         try:
+            error_text = str(exc)
+            is_quota_error = any(
+                marker in error_text.lower()
+                for marker in ("resource_exhausted", "quota", "rate limit", "429")
+            )
             await websocket.send_json({
                 "type": "error",
-                "code": "LIVE_SESSION_FAILED",
-                "message": str(exc),
+                "code": "GEMINI_QUOTA_EXHAUSTED" if is_quota_error else "LIVE_SESSION_FAILED",
+                "message": error_text,
             })
         except Exception:
             pass
+
+

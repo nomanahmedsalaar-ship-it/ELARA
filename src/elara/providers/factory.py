@@ -1,4 +1,4 @@
-from elara.config import ElaraSettings
+﻿from elara.config import ElaraSettings
 from elara.providers.gemini import GeminiProvider
 from elara.providers.ollama import OllamaProvider
 from elara.providers.router import AIProviderRouter
@@ -25,6 +25,7 @@ def create_provider_router(
             "tool_execution": "ollama",
         },
         fallback_providers={
+            "normal_chat": "ollama",
             "voice_chat": "ollama",
         },
     )

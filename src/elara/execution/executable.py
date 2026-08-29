@@ -1,11 +1,11 @@
-from elara.execution.bridge import ExecutionBridge
+﻿from dataclasses import replace
+
 from elara.execution.bridge import ExecutionBridge
 from elara.execution.context import ExecutionContext
 from elara.execution.orchestrator import ExecutionOrchestrator
 from elara.execution.plan import ExecutionPlan
 from elara.execution.state import ExecutionStatus
 from elara.tools.base import ToolResult
-from dataclasses import replace
 
 
 class ExecutableOrchestrator(ExecutionOrchestrator):
@@ -51,4 +51,3 @@ class ExecutableOrchestrator(ExecutionOrchestrator):
             self.fail(result.error or "Tool execution failed")
 
         return result
-

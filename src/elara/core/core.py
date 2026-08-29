@@ -1,6 +1,7 @@
 ﻿from pathlib import Path
 from typing import Any
 
+from elara.agents import Agent, AgentOrchestrator, AgentRegistry
 from elara.brain import BrainProvider, BrainRequest, BrainResponse, ToolCallingLoop
 from elara.brain.response_normalizer import normalize_response
 from elara.config import ElaraSettings
@@ -62,6 +63,7 @@ class ElaraCore:
         execution_service: ExecutionService | None = None,
         execution_planner: ExecutionPlanner | None = None,
         max_replan_attempts: int = 0,
+        agent_registry: AgentRegistry | None = None,
     ) -> None:
         self.identity = identity or ElaraIdentity()
         self.personality = personality or ElaraPersonality()
@@ -163,6 +165,17 @@ class ElaraCore:
                 execution_service=self.execution_service,
             )
 
+        self.agent_registry = (
+            agent_registry or self._create_default_agent_registry()
+        )
+
+        self.agent_orchestrator = None
+        if self.execution_planning_service is not None:
+            self.agent_orchestrator = AgentOrchestrator(
+                registry=self.agent_registry,
+                planning_service=self.execution_planning_service,
+            )
+
         self.tool_decision_validator = ToolDecisionValidator(
             self.tool_registry
         )
@@ -222,6 +235,20 @@ class ElaraCore:
     def _create_default_tool_registry() -> ToolRegistry:
         registry = ToolRegistry()
         registry.register(CalculatorTool())
+        return registry
+
+    @staticmethod
+    def _create_default_agent_registry() -> AgentRegistry:
+        registry = AgentRegistry()
+
+        registry.register(
+            Agent(
+                name="calculator",
+                role="Calculation specialist",
+                capabilities=("calculate",),
+            )
+        )
+
         return registry
 
     @property
