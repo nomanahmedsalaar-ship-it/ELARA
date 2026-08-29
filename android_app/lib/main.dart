@@ -8,8 +8,8 @@ import 'package:flutter_tts/flutter_tts.dart';
 import 'package:http/http.dart' as http;
 import 'package:web_socket_channel/web_socket_channel.dart';
 
-const String elaraServer = 'http://192.168.1.9:8000';
-const String elaraLiveServer = 'ws://192.168.1.9:8000/ws/live';
+const String elaraServer = 'http://192.168.1.3:8001';
+const String elaraLiveServer = 'ws://192.168.1.3:8001/ws/live';
 
 void main() {
   runApp(const ElaraApp());
@@ -643,3 +643,5 @@ class _ChatMessage {
     this.isError = false,
   });
 }
+
+

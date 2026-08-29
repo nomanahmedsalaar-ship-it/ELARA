@@ -15,7 +15,7 @@ class ElaraSettings:
 
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
-    gemini_live_model: str = "gemini-live-2.5-flash-preview"
+    gemini_live_model: str = "gemini-2.5-flash-native-audio-latest"
 
     memory_path: str = "data/memories.json"
 
@@ -47,10 +47,11 @@ class ElaraSettings:
             ),
             gemini_live_model=os.getenv(
                 "GEMINI_LIVE_MODEL",
-                "gemini-live-2.5-flash-preview",
+                "gemini-2.5-flash-native-audio-latest",
             ),
             memory_path=os.getenv(
                 "ELARA_MEMORY_PATH",
                 "data/memories.json",
             ),
         )
+
