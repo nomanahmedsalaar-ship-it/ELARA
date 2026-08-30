@@ -151,3 +151,131 @@ def test_core_agent_orchestrator_rejects_unsupported_goal(tmp_path):
         match="No agent can handle goal",
     ):
         core.agent_orchestrator.execute(goal)
+
+
+def test_core_creates_agent_runtimes(tmp_path):
+    core = ElaraCore(memory_path=tmp_path / "memory.json")
+
+    assert "calculator" in core.agent_runtimes
+
+    runtime = core.agent_runtimes["calculator"]
+
+    assert runtime.agent.name == "calculator"
+    assert runtime.status.value == "created"
+
+
+def test_core_agent_runtimes_share_signal_bus(tmp_path):
+    core = ElaraCore(memory_path=tmp_path / "memory.json")
+
+    runtimes = list(core.agent_runtimes.values())
+
+    assert runtimes
+    assert all(
+        runtime.signal_bus is core.agent_signal_bus
+        for runtime in runtimes
+    )
+
+
+def test_core_agent_health_monitor(tmp_path):
+    core = ElaraCore(memory_path=tmp_path / "memory.json")
+
+    runtime = core.agent_runtimes["calculator"]
+
+    runtime.start()
+    runtime.heartbeat("Calculator healthy")
+    runtime.fail("Test failure")
+
+    assert len(core.agent_health_monitor.heartbeats) == 1
+    assert len(core.agent_health_monitor.failures) == 1
+    assert core.agent_health_monitor.healthy is False
+
+
+def test_core_health_monitor_reports_latest_failure(tmp_path):
+    core = ElaraCore(memory_path=tmp_path / "memory.json")
+
+    runtime = core.agent_runtimes["calculator"]
+    runtime.start()
+    runtime.fail("Calculator crashed")
+
+    assert core.agent_health_monitor.latest_alert == (
+        "AGENT FAILURE: calculator - Calculator crashed"
+    )
+
+
+def test_core_server_health_monitor(tmp_path):
+    core = ElaraCore(memory_path=tmp_path / "memory.json")
+
+    monitor = core.server_health_monitor
+
+    assert monitor.healthy is False
+
+    monitor.heartbeat()
+
+    assert monitor.online is True
+    assert monitor.healthy is True
+
+    monitor.report_failure("Server connection lost")
+
+    assert monitor.healthy is False
+    assert monitor.latest_failure == "Server connection lost"
+
+
+def test_core_combined_monitoring(tmp_path):
+    core = ElaraCore(memory_path=tmp_path / "memory.json")
+
+    assert core.monitoring.agent is core.agent_health_monitor
+    assert core.monitoring.server is core.server_health_monitor
+
+    core.server_health_monitor.heartbeat()
+
+    assert core.monitoring.healthy is True
+
+    runtime = core.agent_runtimes["calculator"]
+    runtime.start()
+    runtime.fail("Calculator failure")
+
+    assert core.monitoring.healthy is False
+    assert "AGENT FAILURE: calculator - Calculator failure" in core.monitoring.alerts
+
+def test_orchestrator_uses_core_agent_runtime(tmp_path):
+    goal = ExecutionGoal("Calculate 6 * 7")
+    plan = make_calculation_plan(goal)
+
+    core = ElaraCore(
+        memory_path=tmp_path / "memory.json",
+        execution_planner=StaticExecutionPlanner(plan),
+    )
+
+    core_runtime = core.agent_runtimes["calculator"]
+
+    result = core.agent_orchestrator.execute(goal)
+
+    assert result.state.status.value == "completed"
+    assert core.agent_orchestrator.runtimes["calculator"] is core_runtime
+    assert core.agent_orchestrator.runtimes["calculator"].status.value == "completed"
+    assert core.agent_health_monitor.healthy is True
+
+def test_core_creates_default_computer_agent(tmp_path):
+    core = ElaraCore(
+        memory_path=tmp_path / "memory.json",
+    )
+
+    agent = core.agent_registry.get("computer")
+
+    assert agent is not None
+    assert agent.name == "computer"
+    assert agent.role == "Computer and system operations specialist"
+    assert agent.capabilities == (
+        "terminal",
+        "computer",
+        "system",
+    )
+
+
+def test_core_creates_runtime_for_default_computer_agent(tmp_path):
+    core = ElaraCore(
+        memory_path=tmp_path / "memory.json",
+    )
+
+    assert "computer" in core.agent_runtimes
+    assert core.agent_runtimes["computer"].agent.name == "computer"

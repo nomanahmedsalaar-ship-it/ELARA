@@ -2,6 +2,11 @@
 from typing import Any
 
 from elara.agents import Agent, AgentOrchestrator, AgentRegistry
+from elara.agents.runtime import AgentRuntime
+from elara.agents.signal_bus import AgentSignalBus
+from elara.agents.health_monitor import AgentHealthMonitor
+from elara.agents.server_monitor import ServerHealthMonitor
+from elara.agents.monitoring import ElaraMonitoring
 from elara.brain import BrainProvider, BrainRequest, BrainResponse, ToolCallingLoop
 from elara.brain.response_normalizer import normalize_response
 from elara.config import ElaraSettings
@@ -20,11 +25,7 @@ from elara.execution import (
 )
 from elara.identity import ElaraIdentity
 from elara.logging import get_logger
-from elara.memory import (
-    MemoryProfileService,
-    MemoryRetriever,
-    MemoryStore,
-)
+from elara.memory import MemoryProfileService, MemoryRetriever, MemoryStore
 from elara.memory.intent import MemoryIntentDetector
 from elara.memory.recall import MemoryRecallIntentDetector
 from elara.personality import ElaraPersonality
@@ -44,6 +45,7 @@ from elara.tools import (
     ToolResult,
     ToolProtocol,
 )
+from elara.core.task_router import TaskRouter
 
 
 class ElaraCore:
@@ -86,16 +88,11 @@ class ElaraCore:
             if not provider_name:
                 raise ValueError("Unable to determine brain provider name")
 
-            self.provider_router.register(
-                provider_name,
-                brain,
-            )
+            self.provider_router.register(provider_name, brain)
 
         if self.provider_router.providers():
             if self.settings.default_provider in self.provider_router.providers():
-                self.provider_router.set_default(
-                    self.settings.default_provider
-                )
+                self.provider_router.set_default(self.settings.default_provider)
             elif not self.provider_router.default_provider:
                 self.provider_router.set_default(
                     self.provider_router.providers()[0]
@@ -105,9 +102,7 @@ class ElaraCore:
             path=memory_path or self.settings.memory_path
         )
 
-        self.memory_retriever = (
-            memory_retriever or MemoryRetriever(self.memory)
-        )
+        self.memory_retriever = memory_retriever or MemoryRetriever(self.memory)
 
         from elara.memory.writer import MemoryWriter
 
@@ -133,9 +128,9 @@ class ElaraCore:
 
         if execution_planner is not None:
             self.execution_planner = execution_planner
-        elif self.brain is not None:
+        elif self.brain is not None or self.provider_router.default_provider:
             self.execution_planner = BrainExecutionPlanner(
-                brain=self.brain,
+                brain=self.brain or self.provider_router,
                 tool_catalog=self.tool_catalog,
             )
         else:
@@ -159,6 +154,7 @@ class ElaraCore:
             )
 
         self.execution_planning_service = None
+
         if self.execution_planner is not None:
             self.execution_planning_service = ExecutionPlanningService(
                 planner=self.execution_planner,
@@ -171,10 +167,39 @@ class ElaraCore:
         )
 
         self.agent_orchestrator = None
+        self.agent_signal_bus = AgentSignalBus()
+
+        from elara.agents.receiver import MainSignalReceiver
+
+        self.main_signal_receiver = MainSignalReceiver()
+        self.agent_signal_bus.subscribe(
+            self.main_signal_receiver.receive
+        )
+
+        self.agent_health_monitor = AgentHealthMonitor()
+        self.agent_health_monitor.attach(self.agent_signal_bus)
+
+        self.server_health_monitor = ServerHealthMonitor()
+
+        self.monitoring = ElaraMonitoring(
+            agent=self.agent_health_monitor,
+            server=self.server_health_monitor,
+        )
+
+        self.agent_runtimes = {
+            agent.name: AgentRuntime(
+                agent=agent,
+                signal_bus=self.agent_signal_bus,
+            )
+            for agent in self.agent_registry.list()
+        }
+
         if self.execution_planning_service is not None:
             self.agent_orchestrator = AgentOrchestrator(
                 registry=self.agent_registry,
                 planning_service=self.execution_planning_service,
+                signal_bus=self.agent_signal_bus,
+                runtimes=self.agent_runtimes,
             )
 
         self.tool_decision_validator = ToolDecisionValidator(
@@ -201,6 +226,8 @@ class ElaraCore:
             )
         else:
             self.tool_loop = None
+
+        self.task_router = TaskRouter()
 
         self.logger = get_logger("elara.core")
 
@@ -248,6 +275,18 @@ class ElaraCore:
                 name="calculator",
                 role="Calculation specialist",
                 capabilities=("calculate",),
+            )
+        )
+
+        registry.register(
+            Agent(
+                name="computer",
+                role="Computer and system operations specialist",
+                capabilities=(
+                    "terminal",
+                    "computer",
+                    "system",
+                ),
             )
         )
 
@@ -306,10 +345,7 @@ class ElaraCore:
         tool_name: str,
         arguments: dict[str, Any] | None = None,
     ) -> ToolResult:
-        self.logger.info(
-            "Executing tool: %s",
-            tool_name,
-        )
+        self.logger.info("Executing tool: %s", tool_name)
 
         return self.tool_executor.execute(
             tool_name=tool_name,
@@ -364,16 +400,63 @@ class ElaraCore:
 
         return self.tool_decision_service.handle(response)
 
+    def _execution_response(
+        self,
+        result: ExecutionResult,
+    ) -> BrainResponse:
+        if result.outcome.success:
+            if result.results:
+                outputs = [
+                    result_item.output
+                    for result_item in result.results
+                    if result_item.success and result_item.output
+                ]
+
+                content = "\n".join(outputs)
+
+                if not content:
+                    content = "Execution completed successfully."
+            else:
+                content = "Execution completed successfully."
+        else:
+            error = result.outcome.error or "Execution failed."
+            content = f"Execution failed: {error}"
+
+        return BrainResponse(
+            content=content,
+            provider="execution",
+        )
+
     def process(
         self,
         message: str,
         task_type: str = "normal_chat",
+        capabilities: tuple[str, ...] = (),
     ) -> BrainResponse:
         if not message.strip():
             raise ValueError("Message cannot be empty")
 
         if not self.provider_router.default_provider:
             raise RuntimeError("No brain provider configured")
+
+        route = self.task_router.route(
+            message=message,
+            task_type=task_type,
+            capabilities=capabilities,
+        )
+
+        if route.goal is not None:
+            if self.agent_orchestrator is None:
+                raise RuntimeError("No agent orchestrator configured")
+
+            self.logger.info(
+                "Routing task to agent orchestrator: %s",
+                route.goal.description,
+            )
+
+            result = self.agent_orchestrator.execute(route.goal)
+
+            return self._execution_response(result)
 
         memory_intent = self.memory_intent_detector.detect(message)
 
@@ -419,9 +502,7 @@ class ElaraCore:
         query_intent = self.memory_query_intent_detector.detect(message)
 
         if query_intent is not None:
-            memories = self.memory_retriever.search_by_intent(
-                query_intent
-            )
+            memories = self.memory_retriever.search_by_intent(query_intent)
         else:
             memories = self.memory_retriever.search(message)
 
@@ -456,5 +537,4 @@ class ElaraCore:
         loop_result = self.tool_loop.run(request)
 
         return normalize_response(loop_result.response)
-
 

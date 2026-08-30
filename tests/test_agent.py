@@ -85,3 +85,42 @@ def test_agent_without_capabilities_cannot_handle_goal() -> None:
     )
 
     assert agent.can_handle(goal) is False
+
+def test_agent_capability_score_counts_matching_capabilities():
+    agent = Agent(
+        name="computer",
+        role="Computer specialist",
+        capabilities=("open", "terminal", "calculate"),
+    )
+
+    goal = ExecutionGoal("open terminal and calculate")
+
+    assert agent.capability_score(goal) == 3
+
+
+def test_agent_capability_score_returns_zero_for_no_match():
+    agent = Agent(
+        name="writer",
+        role="Writing specialist",
+        capabilities=("write", "document"),
+    )
+
+    goal = ExecutionGoal("calculate something")
+
+    assert agent.capability_score(goal) == 0
+
+
+def test_agent_can_handle_uses_capability_score():
+    agent = Agent(
+        name="calculator",
+        role="Calculation specialist",
+        capabilities=("calculate",),
+    )
+
+    assert agent.can_handle(
+        ExecutionGoal("calculate 10 + 20")
+    )
+
+    assert not agent.can_handle(
+        ExecutionGoal("write a document")
+    )

@@ -84,7 +84,10 @@ class OllamaProvider(BrainProvider):
         sections.append(
             "Response language rule:\n"
             "Reply in concise Roman Urdu using Latin script.\n"
-            "Preserve code, commands, file paths and JSON exactly."
+            "Preserve code, commands, file paths and JSON exactly.\n"
+            "If the user explicitly requests an exact reply, output ONLY "
+            "the exact requested text. Do not translate, explain, modify, "
+            "or add anything."
         )
 
         sections.append(

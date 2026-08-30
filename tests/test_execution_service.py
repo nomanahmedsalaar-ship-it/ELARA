@@ -547,3 +547,102 @@ def test_execution_service_resolves_previous_step_result():
     assert result.state.completed_steps == ("first", "second")
     assert result.results[0].output == "42"
     assert result.results[1].output == "42"
+
+def test_execution_service_verifies_success_criteria():
+    service = make_service()
+
+    plan = ExecutionPlan(
+        goal=ExecutionGoal(
+            description="Calculate 2 + 2",
+            success_criteria=("output contains 4",),
+        ),
+        steps=(
+            ExecutionStep(
+                id="calculate",
+                description="Run calculator",
+                tool_name="calculator",
+                arguments=(("expression", "2 + 2"),),
+            ),
+        ),
+    )
+
+    result = service.execute(plan)
+
+    assert result.state.status.value == "completed"
+    assert result.outcome.success is True
+
+
+def test_execution_service_fails_when_success_criteria_is_not_satisfied():
+    service = make_service()
+
+    plan = ExecutionPlan(
+        goal=ExecutionGoal(
+            description="Calculate 2 + 2",
+            success_criteria=("output contains 100",),
+        ),
+        steps=(
+            ExecutionStep(
+                id="calculate",
+                description="Run calculator",
+                tool_name="calculator",
+                arguments=(("expression", "2 + 2"),),
+            ),
+        ),
+    )
+
+    result = service.execute(plan)
+
+    assert result.state.status.value == "failed"
+    assert result.state.error is not None
+    assert "100" in result.state.error
+    assert result.outcome.success is False
+
+
+def test_execution_service_replans_after_verification_failure():
+    original_plan = ExecutionPlan(
+        goal=ExecutionGoal(
+            description="Calculate the requested value",
+            success_criteria=("output contains 100",),
+        ),
+        steps=(
+            ExecutionStep(
+                id="wrong",
+                description="Calculate wrong value",
+                tool_name="calculator",
+                arguments=(("expression", "2 + 2"),),
+            ),
+        ),
+    )
+
+    revised_plan = ExecutionPlan(
+        goal=original_plan.goal,
+        steps=(
+            ExecutionStep(
+                id="recovered",
+                description="Calculate correct value",
+                tool_name="calculator",
+                arguments=(("expression", "100"),),
+            ),
+        ),
+    )
+
+    replanning_service = RecordingReplanningService([revised_plan])
+    service = make_service(
+        replanning_service,
+        max_replan_attempts=1,
+    )
+
+    result = service.execute(original_plan)
+
+    assert result.state.status.value == "completed"
+    assert result.state.completed_steps == ("recovered",)
+    assert result.results[0].output == "100"
+
+    assert len(result.attempts) == 2
+    assert result.attempts[0].outcome.success is False
+    assert "100" in result.attempts[0].outcome.error
+    assert result.attempts[1].outcome.success is True
+
+    assert len(replanning_service.feedback) == 1
+    assert replanning_service.feedback[0].success is False
+    assert "100" in replanning_service.feedback[0].error

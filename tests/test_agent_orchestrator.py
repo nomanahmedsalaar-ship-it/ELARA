@@ -2,6 +2,7 @@ import pytest
 
 from elara.agents.agent import Agent
 from elara.agents.orchestrator import AgentOrchestrator
+from elara.agents.runtime import AgentRuntime
 from elara.agents.registry import AgentRegistry
 from elara.execution.goal import ExecutionGoal
 from elara.execution.planning_service import ExecutionPlanningService
@@ -126,3 +127,33 @@ def test_execute_does_not_call_planner_when_no_agent_matches():
         )
 
     assert planning_service.goals == []
+
+def test_orchestrator_selects_highest_scoring_agent():
+    from elara.agents.agent import Agent
+    from elara.agents.registry import AgentRegistry
+    from elara.agents.router import AgentRouter
+    from elara.execution.goal import ExecutionGoal
+
+    basic = Agent(
+        name="basic",
+        role="Basic specialist",
+        capabilities=("calculate",),
+    )
+
+    advanced = Agent(
+        name="advanced",
+        role="Advanced specialist",
+        capabilities=("calculate", "open"),
+    )
+
+    registry = AgentRegistry()
+    registry.register(basic)
+    registry.register(advanced)
+
+    router = AgentRouter(registry.list())
+
+    selected = router.select(
+        ExecutionGoal("calculate and open")
+    )
+
+    assert selected == advanced

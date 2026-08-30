@@ -39,13 +39,14 @@ def test_status_reports_online_ollama(monkeypatch) -> None:
         lambda request, timeout: FakeResponse(),
     )
 
-    assert server.status() == {
-        "status": "online",
-        "service": "elara",
-        "provider": "ollama",
-        "model": "qwen2.5-coder:7b",
-        "ollama": "online",
-    }
+    result = server.status()
+
+    assert result["status"] == "online"
+    assert result["service"] == "elara"
+    assert result["provider"] == "ollama"
+    assert result["model"] == "qwen2.5-coder:7b"
+    assert result["ollama"] == "online"
+    assert "monitoring" in result
 
 
 def test_status_reports_configured_gemini_model(monkeypatch) -> None:
@@ -69,13 +70,14 @@ def test_status_reports_configured_gemini_model(monkeypatch) -> None:
         ),
     )
 
-    assert server.status() == {
-        "status": "online",
-        "service": "elara",
-        "provider": "gemini",
-        "model": "gemini-2.5-flash",
-        "ollama": "unreachable",
-    }
+    result = server.status()
+
+    assert result["status"] == "online"
+    assert result["service"] == "elara"
+    assert result["provider"] == "gemini"
+    assert result["model"] == "gemini-2.5-flash"
+    assert result["ollama"] == "unreachable"
+    assert "monitoring" in result
 
 def test_status_reports_unreachable_ollama(monkeypatch) -> None:
     monkeypatch.setattr(

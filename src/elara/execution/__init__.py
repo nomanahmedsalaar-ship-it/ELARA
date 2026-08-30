@@ -1,4 +1,4 @@
-from elara.execution.brain_planner import BrainExecutionPlanner
+﻿from elara.execution.brain_planner import BrainExecutionPlanner
 from elara.execution.attempt import ExecutionAttempt
 from elara.execution.bridge import ExecutionBridge
 from elara.execution.context import ExecutionContext
@@ -16,6 +16,7 @@ from elara.execution.replanning_service import ExecutionReplanningService
 from elara.execution.service import ExecutionResult, ExecutionService
 from elara.execution.state import ExecutionState, ExecutionStatus
 from elara.execution.static_planner import StaticExecutionPlanner
+from elara.execution.verifier import ExecutionVerificationResult, ExecutionVerifier
 
 __all__ = [
     "BrainExecutionPlanner",
@@ -40,4 +41,6 @@ __all__ = [
     "ExecutionService",
     "ExecutionState",
     "ExecutionStatus",
+    "ExecutionVerificationResult",
+    "ExecutionVerifier",
 ]

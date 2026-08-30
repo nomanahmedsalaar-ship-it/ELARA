@@ -77,3 +77,46 @@ def test_router_preserves_agent_order():
     assert router.select(
         ExecutionGoal("calculate 10 + 20")
     ).name == "calculator"
+
+def test_router_selects_highest_capability_score():
+    basic = Agent(
+        name="basic",
+        role="Basic specialist",
+        capabilities=("calculate",),
+    )
+
+    advanced = Agent(
+        name="advanced",
+        role="Advanced specialist",
+        capabilities=("calculate", "open"),
+    )
+
+    router = AgentRouter((basic, advanced))
+
+    selected = router.select(
+        ExecutionGoal("calculate and open")
+    )
+
+    assert selected == advanced
+
+
+def test_router_preserves_registration_order_on_score_tie():
+    first = Agent(
+        name="first",
+        role="First specialist",
+        capabilities=("calculate", "open"),
+    )
+
+    second = Agent(
+        name="second",
+        role="Second specialist",
+        capabilities=("calculate", "open"),
+    )
+
+    router = AgentRouter((first, second))
+
+    selected = router.select(
+        ExecutionGoal("calculate and open")
+    )
+
+    assert selected == first

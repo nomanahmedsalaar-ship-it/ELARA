@@ -21,16 +21,36 @@ class Agent:
                 "Agent capabilities cannot contain empty values"
             )
 
-    def can_handle(self, goal: ExecutionGoal) -> bool:
+    def capability_score(self, goal: ExecutionGoal) -> int:
+        """Return the number of capabilities matched by the goal."""
         if not goal.description.strip():
-            return False
+            return 0
 
         if not self.capabilities:
-            return False
+            return 0
+
+        agent_capabilities = {
+            capability.strip().lower()
+            for capability in self.capabilities
+        }
+
+        if goal.capabilities:
+            requested_capabilities = {
+                capability.strip().lower()
+                for capability in goal.capabilities
+            }
+
+            return len(
+                agent_capabilities & requested_capabilities
+            )
 
         goal_text = goal.description.lower()
 
-        return any(
-            capability.lower() in goal_text
+        return sum(
+            1
             for capability in self.capabilities
+            if capability.lower() in goal_text
         )
+
+    def can_handle(self, goal: ExecutionGoal) -> bool:
+        return self.capability_score(goal) > 0

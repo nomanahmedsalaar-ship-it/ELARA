@@ -60,6 +60,17 @@ def status() -> dict[str, object]:
     except (OSError, URLError):
         pass
 
+    core = get_core()
+
+    if ollama_status == "online":
+        core.server_health_monitor.heartbeat()
+    elif settings.default_provider == "ollama":
+        core.server_health_monitor.report_failure(
+            "Ollama is unreachable"
+        )
+
+    monitoring = core.monitoring
+
     return {
         "status": "online",
         "service": "elara",
@@ -70,6 +81,13 @@ def status() -> dict[str, object]:
             else settings.default_model
         ),
         "ollama": ollama_status,
+        "monitoring": {
+            "healthy": monitoring.healthy,
+            "agent_healthy": monitoring.agent.healthy,
+            "server_healthy": monitoring.server.healthy,
+            "latest_alert": monitoring.latest_alert,
+            "alerts": monitoring.alerts,
+        },
     }
 
 

@@ -21,4 +21,7 @@ class AgentRouter:
                 f"No agent can handle goal: {goal.description}"
             )
 
-        return matches[0]
+        return max(
+            matches,
+            key=lambda agent: agent.capability_score(goal),
+        )
