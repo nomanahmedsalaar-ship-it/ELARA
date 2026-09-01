@@ -1,4 +1,4 @@
-﻿import pytest
+import pytest
 
 from elara.agents import Agent, AgentRegistry
 from elara.brain import BrainProvider, BrainResponse
@@ -279,3 +279,39 @@ def test_core_creates_runtime_for_default_computer_agent(tmp_path):
 
     assert "computer" in core.agent_runtimes
     assert core.agent_runtimes["computer"].agent.name == "computer"
+from elara.brain import BrainProvider, BrainResponse
+from elara.core import ElaraCore
+from elara.execution import (
+    ExecutionGoal,
+    ExecutionPlan,
+    ExecutionStep,
+    StaticExecutionPlanner,
+)
+
+
+class ExecutionPlanBrain(BrainProvider):
+    def generate(self, request):
+        return BrainResponse(
+            content='{"steps":[{"id":"calculate","description":"Calculate 6 * 7","tool":"calculator","arguments":{"expression":"6 * 7"},"depends_on":[]}]}',
+            provider="test",
+        )
+
+
+def test_core_process_executes_goal_end_to_end(tmp_path):
+    brain = ExecutionPlanBrain()
+
+    core = ElaraCore(
+        memory_path=tmp_path / "memory.json",
+        brain=brain,
+    )
+
+    response = core.process(
+        "Calculate 6 * 7",
+        task_type="execution",
+        capabilities=("calculate",),
+    )
+
+    assert response.provider == "execution"
+    assert response.content == "42"
+from elara.brain import BrainProvider, BrainResponse
+from elara.core import ElaraCore

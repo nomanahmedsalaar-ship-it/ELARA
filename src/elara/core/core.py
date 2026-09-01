@@ -24,7 +24,7 @@ from elara.execution import (
     ExecutionPlanningService,
 )
 from elara.identity import ElaraIdentity
-from elara.logging import get_logger
+from elara.log import get_logger
 from elara.memory import MemoryProfileService, MemoryRetriever, MemoryStore
 from elara.memory.intent import MemoryIntentDetector
 from elara.memory.recall import MemoryRecallIntentDetector
