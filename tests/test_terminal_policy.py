@@ -104,3 +104,126 @@ def test_policy_allows_safe_git_read_operations():
 
         assert allowed is True
         assert error is None
+
+def test_terminal_blocks_python_script_execution():
+    policy = TerminalCommandPolicy()
+
+    allowed, error = policy.validate(
+        "python script.py"
+    )
+
+    assert allowed is False
+    assert error == "Python execution requires an approved module"
+
+
+def test_terminal_blocks_python_dash_c_module_execution():
+    policy = TerminalCommandPolicy()
+
+    allowed, error = policy.validate(
+        "python -m os"
+    )
+
+    assert allowed is False
+    assert error == "Python module not allowed: os"
+
+
+def test_terminal_blocks_git_destructive_operation():
+    policy = TerminalCommandPolicy()
+
+    for operation in (
+        "reset",
+        "clean",
+        "restore",
+        "rm",
+    ):
+        allowed, error = policy.validate(
+            f"git {operation}"
+        )
+
+        assert allowed is False
+        assert error == "Git operation is not allowed"
+
+
+def test_terminal_allows_safe_git_read_operation():
+    policy = TerminalCommandPolicy()
+
+    allowed, error = policy.validate(
+        "git status"
+    )
+
+    assert allowed is True
+    assert error is None
+
+
+def test_terminal_blocks_command_chaining_with_whitespace_variants():
+    policy = TerminalCommandPolicy()
+
+    for command in (
+        "Get-Date ; Get-Location",
+        "Get-Date | Get-Location",
+        "Get-Date & Get-Location",
+    ):
+        allowed, error = policy.validate(command)
+
+        assert allowed is False
+        assert error == "Command contains a blocked operation"
+
+
+def test_terminal_blocks_powershell_subexpression():
+    policy = TerminalCommandPolicy()
+
+    for command in (
+        "Get-Date $(Get-Location)",
+        "Get-Date ${HOME}",
+    ):
+        allowed, error = policy.validate(command)
+
+        assert allowed is False
+        assert error == "Command contains a blocked operation"
+
+def test_terminal_accepts_case_insensitive_safe_commands():
+    policy = TerminalCommandPolicy()
+
+    for command in (
+        "get-date",
+        "GET-DATE",
+        "Get-Date",
+        "gEt-DaTe",
+    ):
+        allowed, error = policy.validate(command)
+
+        assert allowed is True
+        assert error is None
+
+
+def test_terminal_accepts_case_insensitive_python_module_flag():
+    policy = TerminalCommandPolicy()
+
+    allowed, error = policy.validate(
+        "PYTHON -M py_compile test.py"
+    )
+
+    assert allowed is True
+    assert error is None
+
+
+def test_terminal_blocks_python_dash_c_case_insensitively():
+    policy = TerminalCommandPolicy()
+
+    allowed, error = policy.validate(
+        "python -C print(1)"
+    )
+
+    assert allowed is False
+    assert error == "python -c is not allowed"
+
+
+def test_terminal_blocks_git_operations_case_insensitively():
+    policy = TerminalCommandPolicy()
+
+    allowed, error = policy.validate(
+        "git PUSH origin main"
+    )
+
+    assert allowed is False
+    assert error == "Git operation is not allowed"

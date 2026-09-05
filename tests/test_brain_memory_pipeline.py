@@ -37,15 +37,12 @@ def test_core_processes_message_without_matching_memory() -> None:
     assert response.content == "NO MEMORY"
 
 
-def test_core_requires_brain_provider() -> None:
+def test_core_has_default_brain_provider() -> None:
     elara = ElaraCore()
 
-    try:
-        elara.process("Hello ELARA")
-    except RuntimeError as exc:
-        assert str(exc) == "No brain provider configured"
-    else:
-        raise AssertionError("Expected RuntimeError")
+    assert elara.provider_router.default_provider == "ollama"
+
+
 
 
 def test_core_rejects_empty_message() -> None:

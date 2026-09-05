@@ -1,4 +1,4 @@
-from elara.agents.context import AgentExecutionContext
+﻿from elara.agents.context import AgentExecutionContext
 from elara.brain import BrainProvider, BrainRequest
 from elara.execution.feedback import ExecutionFeedback
 from elara.execution.goal import ExecutionGoal
@@ -35,6 +35,7 @@ class BrainExecutionPlanner(ExecutionPlanner):
                 f"{goal.description}"
                 + self._build_agent_context(agent_context)
             ),
+            task_type="execution_planning",
             tool_context=tool_context,
             tool_protocol=self._build_protocol(),
             execution_feedback=execution_feedback,
@@ -106,5 +107,12 @@ class BrainExecutionPlanner(ExecutionPlanner):
             "Only use tools listed as available.\n"
             "Do not invent tools.\n"
             "Use dependencies when one step requires the result of another.\n"
-            "Keep the plan as small as possible."
+            "Keep the plan as small as possible.\n\n"
+            "Tool safety rules:\n"
+            "- file_read is strictly read-only. Never use it to modify, overwrite, replace, delete, move, or create files.\n"
+            "- file_edit is the only tool for editing file contents.\n"
+            "- If a file must be inspected before editing, use file_read first and file_edit afterward.\n"
+            "- Never claim that a read-only tool performed a modification.\n"
+            "- Do not add mutation behavior to a read step."
         )
+

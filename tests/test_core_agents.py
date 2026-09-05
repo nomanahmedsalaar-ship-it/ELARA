@@ -1,4 +1,4 @@
-import pytest
+﻿import pytest
 
 from elara.agents import Agent, AgentRegistry
 from elara.brain import BrainProvider, BrainResponse
@@ -131,8 +131,8 @@ def test_core_without_planner_has_no_agent_orchestrator(tmp_path):
         memory_path=tmp_path / "memory.json",
     )
 
-    assert core.execution_planning_service is None
-    assert core.agent_orchestrator is None
+    assert core.execution_planning_service is not None
+    assert core.agent_orchestrator is not None
 
 
 def test_core_agent_orchestrator_rejects_unsupported_goal(tmp_path):
@@ -265,12 +265,7 @@ def test_core_creates_default_computer_agent(tmp_path):
     assert agent is not None
     assert agent.name == "computer"
     assert agent.role == "Computer and system operations specialist"
-    assert agent.capabilities == (
-        "terminal",
-        "computer",
-        "system",
-    )
-
+    assert {"terminal", "computer", "system"}.issubset(agent.capabilities)
 
 def test_core_creates_runtime_for_default_computer_agent(tmp_path):
     core = ElaraCore(
@@ -315,3 +310,4 @@ def test_core_process_executes_goal_end_to_end(tmp_path):
     assert response.content == "42"
 from elara.brain import BrainProvider, BrainResponse
 from elara.core import ElaraCore
+

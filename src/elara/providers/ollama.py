@@ -1,4 +1,4 @@
-import json
+﻿import json
 from urllib.request import Request, urlopen
 
 from elara.brain import BrainProvider, BrainRequest, BrainResponse
@@ -15,13 +15,16 @@ class OllamaProvider(BrainProvider):
 
         prompt = self._build_prompt(request)
 
-        payload = json.dumps(
-            {
-                "model": self.settings.default_model,
-                "prompt": prompt,
-                "stream": False,
-            }
-        ).encode("utf-8")
+        payload_data = {
+            "model": self.settings.default_model,
+            "prompt": prompt,
+            "stream": False,
+        }
+
+        if request.task_type == "execution_planning":
+            payload_data["format"] = "json"
+
+        payload = json.dumps(payload_data).encode("utf-8")
 
         http_request = Request(
             f"{self.settings.ollama_url}/api/generate",
@@ -96,3 +99,4 @@ class OllamaProvider(BrainProvider):
         )
 
         return "\n\n".join(sections)
+

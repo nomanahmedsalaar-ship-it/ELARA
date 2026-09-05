@@ -29,8 +29,15 @@ from elara.memory import MemoryProfileService, MemoryRetriever, MemoryStore
 from elara.memory.intent import MemoryIntentDetector
 from elara.memory.recall import MemoryRecallIntentDetector
 from elara.personality import ElaraPersonality
-from elara.providers import AIProviderRouter
+from elara.providers import AIProviderRouter, create_provider_router
 from elara.state import StateManager
+from elara.tools.file_read import FileReadTool
+from elara.tools.file_edit import FileEditTool
+from elara.tools.file_list import FileListTool
+from elara.tools.file_search import FileSearchTool
+from elara.tools.file_info import FileInfoTool
+from elara.tools.file_delete import FileDeleteTool
+from elara.tools.file_move import FileMoveTool
 from elara.tools import (
     CalculatorTool,
     TerminalTool,
@@ -75,7 +82,10 @@ class ElaraCore:
         self.context_engine = ContextEngine()
 
         self.brain = brain
-        self.provider_router = provider_router or AIProviderRouter()
+        self.provider_router = (
+            provider_router
+            or create_provider_router(self.settings)
+        )
 
         if brain is not None:
             provider_name = (
@@ -264,6 +274,13 @@ class ElaraCore:
         registry = ToolRegistry()
         registry.register(CalculatorTool())
         registry.register(TerminalTool())
+        registry.register(FileReadTool(workspace=Path.cwd()))
+        registry.register(FileEditTool(workspace=Path.cwd()))
+        registry.register(FileListTool(workspace=Path.cwd()))
+        registry.register(FileSearchTool(workspace=Path.cwd()))
+        registry.register(FileInfoTool(workspace=Path.cwd()))
+        registry.register(FileDeleteTool(workspace=Path.cwd()))
+        registry.register(FileMoveTool(workspace=Path.cwd()))
         return registry
 
     @staticmethod
@@ -286,7 +303,9 @@ class ElaraCore:
                     "terminal",
                     "computer",
                     "system",
-                ),
+                      "file_read",
+                      "file_edit",
+                  ),
             )
         )
 
@@ -436,7 +455,7 @@ class ElaraCore:
         if not message.strip():
             raise ValueError("Message cannot be empty")
 
-        if not self.provider_router.default_provider:
+        if self.brain is None and not self.provider_router.default_provider:
             raise RuntimeError("No brain provider configured")
 
         route = self.task_router.route(
@@ -485,7 +504,7 @@ class ElaraCore:
                 state=self.state_manager.state,
             )
 
-            response = self.provider_router.generate(request)
+            response = self.brain.generate(request) if self.brain is not None else self.provider_router.generate(request)
 
             return normalize_response(response)
 
@@ -534,7 +553,29 @@ class ElaraCore:
             len(self.tool_catalog.schemas()),
         )
 
+        if self.brain is not None:
+            response = self.brain.generate(request)
+            return normalize_response(response)
+
         loop_result = self.tool_loop.run(request)
 
         return normalize_response(loop_result.response)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 

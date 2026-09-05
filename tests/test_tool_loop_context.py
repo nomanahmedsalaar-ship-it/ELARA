@@ -82,3 +82,127 @@ def test_loop_preserves_original_request_context():
     assert follow_up.state_context == request.state_context
 
     assert "POST-TOOL RULE:" in follow_up.tool_protocol
+
+def test_loop_does_not_repeat_same_failed_tool_operation():
+    from elara.tools.base import ToolResult
+
+    brain = RecordingBrain([
+        BrainResponse(
+            content=(
+                '{"action":"tool","tool":"calculator",'
+                '"arguments":{"expression":"bad"}}'
+            ),
+            provider="test",
+        ),
+        BrainResponse(
+            content=(
+                '{"action":"tool","tool":"calculator",'
+                '"arguments":{"expression":"bad"}}'
+            ),
+            provider="test",
+        ),
+    ])
+
+    class Adapter:
+        def parse(self, response):
+            from elara.tools import ToolDecision
+
+            return ToolDecision(
+                action="tool",
+                tool_name="calculator",
+                arguments={"expression": "bad"},
+            )
+
+    service = FakeDecisionService([
+        ToolResult(
+            success=False,
+            output="",
+            error="Invalid expression",
+        ),
+    ])
+    service.adapter = Adapter()
+
+    loop = ToolCallingLoop(
+        brain=brain,
+        decision_service=service,
+        max_tool_calls=3,
+    )
+
+    result = loop.run(
+        BrainRequest(message="Calculate something")
+    )
+
+    assert result.tool_calls == 1
+    assert len(brain.requests) == 2
+
+
+def test_loop_allows_recovery_with_different_tool_arguments():
+    from elara.tools.base import ToolResult
+
+    brain = RecordingBrain([
+        BrainResponse(
+            content=(
+                '{"action":"tool","tool":"calculator",'
+                '"arguments":{"expression":"bad"}}'
+            ),
+            provider="test",
+        ),
+        BrainResponse(
+            content=(
+                '{"action":"tool","tool":"calculator",'
+                '"arguments":{"expression":"2+2"}}'
+            ),
+            provider="test",
+        ),
+        BrainResponse(
+            content='{"action":"response"}',
+            provider="test",
+        ),
+    ])
+
+    class Adapter:
+        def parse(self, response):
+            from elara.tools import ToolDecision
+
+            if response.content == '{"action":"response"}':
+                return ToolDecision(action="response")
+
+            if "2+2" in response.content:
+                return ToolDecision(
+                    action="tool",
+                    tool_name="calculator",
+                    arguments={"expression": "2+2"},
+                )
+
+            return ToolDecision(
+                action="tool",
+                tool_name="calculator",
+                arguments={"expression": "bad"},
+            )
+
+    service = FakeDecisionService([
+        ToolResult(
+            success=False,
+            output="",
+            error="Invalid expression",
+        ),
+        ToolResult(
+            success=True,
+            output="4",
+            error=None,
+        ),
+    ])
+    service.adapter = Adapter()
+
+    loop = ToolCallingLoop(
+        brain=brain,
+        decision_service=service,
+        max_tool_calls=3,
+    )
+
+    result = loop.run(
+        BrainRequest(message="Calculate 2+2")
+    )
+
+    assert result.tool_calls == 2
+    assert len(brain.requests) == 3

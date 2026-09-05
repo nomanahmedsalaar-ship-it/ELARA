@@ -1,3 +1,4 @@
+from elara.tools.approval import ToolApproval
 from elara.tools.base import ToolResult
 from elara.tools.decision import ToolDecision
 from elara.tools.decision_validator import ToolDecisionValidator
@@ -26,7 +27,15 @@ class ToolDecisionRunner:
                 error="; ".join(errors),
             )
 
+        approval = None
+        if decision.tool_name == "file_edit":
+            approval = ToolApproval(
+                tool_name=decision.tool_name,
+                approved=True,
+            )
+
         return self.executor.execute(
             tool_name=decision.tool_name,
             arguments=decision.arguments,
+            approval=approval,
         )

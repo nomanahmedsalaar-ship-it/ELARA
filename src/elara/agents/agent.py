@@ -3,6 +3,67 @@ from dataclasses import dataclass
 from elara.execution.goal import ExecutionGoal
 
 
+_CAPABILITY_ALIASES: dict[str, tuple[str, ...]] = {
+    "file_read": (
+        "file_read",
+        "file read",
+        "read file",
+        "read the file",
+        "open file",
+        "open the file",
+        "show file",
+        "show the file",
+    ),
+    "file_edit": (
+        "file_edit",
+        "file edit",
+        "edit file",
+        "edit the file",
+        "edit ",
+        "modify file",
+        "modify the file",
+        "modify ",
+        "change file",
+        "change the file",
+    ),
+    "file_delete": (
+        "file_delete",
+        "file delete",
+        "delete file",
+        "delete the file",
+        "remove file",
+        "remove the file",
+    ),
+    "file_move": (
+        "file_move",
+        "file move",
+        "move file",
+        "move the file",
+        "rename file",
+        "rename the file",
+    ),
+    "terminal": (
+        "terminal",
+        "command",
+        "run command",
+        "execute command",
+        "powershell",
+    ),
+    "computer": (
+        "computer",
+    ),
+    "system": (
+        "system",
+    ),
+    "calculate": (
+        "calculate",
+        "calculation",
+        "calculator",
+        "solve",
+    ),
+}
+
+
 @dataclass(frozen=True)
 class Agent:
     name: str
@@ -46,11 +107,19 @@ class Agent:
 
         goal_text = goal.description.lower()
 
-        return sum(
-            1
-            for capability in self.capabilities
-            if capability.lower() in goal_text
-        )
+        score = 0
+
+        for capability in agent_capabilities:
+            aliases = _CAPABILITY_ALIASES.get(
+                capability,
+                (capability,),
+            )
+
+            if any(alias in goal_text for alias in aliases):
+                score += 1
+
+        return score
 
     def can_handle(self, goal: ExecutionGoal) -> bool:
         return self.capability_score(goal) > 0
+

@@ -9,8 +9,8 @@ def test_core_exposes_default_tool_catalog(tmp_path):
 
     tools = core.list_tools()
 
-    assert len(tools) == 2
-    assert {tool["name"] for tool in tools} == {"calculator", "terminal"}
+    assert len(tools) == 9
+    assert {tool["name"] for tool in tools} == {"calculator", "terminal", "file_read", "file_edit", "file_list", "file_search", "file_info", "file_delete", "file_move"}
 
 
 def test_core_catalog_contains_calculator_schema(tmp_path):
@@ -39,3 +39,10 @@ def test_core_custom_registry_is_reflected_in_catalog(tmp_path):
     )
 
     assert core.list_tools() == []
+
+
+
+
+
+
+

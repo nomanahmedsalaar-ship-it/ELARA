@@ -1,4 +1,5 @@
-﻿from elara.tools.base import Tool, ToolResult
+from elara.tools.base import Tool, ToolResult
+from elara.tools.approval import ToolApproval
 from elara.tools.calculator import CalculatorTool
 from elara.tools.catalog import ToolCatalog
 from elara.tools.decision import ToolDecision
@@ -7,6 +8,13 @@ from elara.tools.decision_adapter import ToolDecisionAdapter
 from elara.tools.decision_runner import ToolDecisionRunner
 from elara.tools.decision_service import ToolDecisionService
 from elara.tools.decision_validator import ToolDecisionValidator
+from elara.tools.file_edit import FileEditTool
+from elara.tools.file_read import FileReadTool
+from elara.tools.file_list import FileListTool
+from elara.tools.file_search import FileSearchTool
+from elara.tools.file_info import FileInfoTool
+from elara.tools.file_delete import FileDeleteTool
+from elara.tools.file_move import FileMoveTool
 from elara.tools.executor import ToolExecutor
 from elara.tools.ollama_decision import OllamaDecisionAdapter
 from elara.tools.protocol import ToolProtocol
@@ -17,6 +25,7 @@ from elara.tools.terminal import TerminalTool
 __all__ = [
     "Tool",
     "ToolResult",
+    "ToolApproval",
     "ToolRegistry",
     "ToolExecutor",
     "ToolParameter",
@@ -30,6 +39,13 @@ __all__ = [
     "ToolDecisionService",
     "OllamaDecisionAdapter",
     "ToolProtocol",
+    "FileEditTool",
+    "FileReadTool",
+    "FileListTool",
+    "FileSearchTool",
+    "FileInfoTool",
+    "FileDeleteTool",
+    "FileMoveTool",
     "CalculatorTool",
     "TerminalTool",
 ]

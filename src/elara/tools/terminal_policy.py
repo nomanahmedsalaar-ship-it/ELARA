@@ -83,18 +83,29 @@ class TerminalCommandPolicy:
             if re.search(pattern, command, re.IGNORECASE):
                 return False, "Command contains a blocked operation"
 
-        executable = command.split(maxsplit=1)[0]
+        parts = command.split()
 
-        if executable not in self._allowed_commands:
+        if not parts:
+            return False, "Command cannot be empty"
+
+        executable = parts[0]
+        executable_lower = executable.lower()
+
+        allowed_commands = {
+            name.lower(): name
+            for name in self._allowed_commands
+        }
+
+        if executable_lower not in allowed_commands:
             return False, f"Command not allowed: {executable}"
 
-        if executable == "python":
-            parts = command.split()
+        canonical_executable = allowed_commands[executable_lower]
 
-            if "-c" in parts:
+        if canonical_executable == "python":
+            if "-c" in {part.lower() for part in parts}:
                 return False, "python -c is not allowed"
 
-            if len(parts) < 3 or parts[1] != "-m":
+            if len(parts) < 3 or parts[1].lower() != "-m":
                 return False, "Python execution requires an approved module"
 
             module = parts[2]
@@ -102,7 +113,7 @@ class TerminalCommandPolicy:
             if module not in self._allowed_python_modules:
                 return False, f"Python module not allowed: {module}"
 
-        if executable == "pytest" and any(
+        if canonical_executable == "pytest" and any(
             token in command.lower()
             for token in (
                 "--pdb",
@@ -112,9 +123,7 @@ class TerminalCommandPolicy:
         ):
             return False, "Pytest option is not allowed"
 
-        if executable == "git":
-            parts = command.split()
-
+        if canonical_executable == "git":
             if len(parts) < 2:
                 return False, "Git operation is required"
 
