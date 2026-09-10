@@ -92,3 +92,119 @@ def test_bootstraps_when_needed(tmp_path):
         "device_type": "android",
         "install_model": True,
     }
+
+def test_manager_resumes_from_saved_checkpoint(tmp_path):
+    state_path = tmp_path / "bootstrap_state.json"
+
+    from elara.bootstrap.manager import BootstrapManager
+    from elara.bootstrap.state import (
+        BootstrapState,
+        BootstrapStateManager,
+    )
+
+    state_manager = BootstrapStateManager(state_path)
+
+    checkpoint = BootstrapState(
+        stage="dependencies",
+        success=True,
+        ready_for_command=False,
+        completed_stages=(
+            "environment",
+            "hardware",
+            "dependencies",
+        ),
+        started_at="2026-01-01T00:00:00+00:00",
+        updated_at="2026-01-01T00:01:00+00:00",
+    )
+
+    state_manager.save(checkpoint)
+
+    class FakeController:
+        def __init__(self):
+            self.called = False
+            self.kwargs = None
+
+        def is_ready(self):
+            return False
+
+        def run(self, **kwargs):
+            self.called = True
+            self.kwargs = kwargs
+            return type(
+                "Run",
+                (),
+                {
+                    "state": type(
+                        "State",
+                        (),
+                        {"ready_for_command": False},
+                    )()
+                },
+            )()
+
+    controller = FakeController()
+    manager = BootstrapManager(
+        controller=controller,
+        state_path=state_path,
+    )
+
+    assert manager.needs_bootstrap() is True
+    assert state_manager.next_stage(checkpoint).value == "model_selection"
+
+
+
+def test_manager_passes_resume_stage_to_controller(tmp_path):
+    state_path = tmp_path / "bootstrap_state.json"
+
+    from elara.bootstrap.manager import BootstrapManager
+    from elara.bootstrap.state import (
+        BootstrapState,
+        BootstrapStateManager,
+    )
+
+    state_manager = BootstrapStateManager(state_path)
+
+    state_manager.save(
+        BootstrapState(
+            stage="dependencies",
+            success=True,
+            ready_for_command=False,
+            completed_stages=(
+                "environment",
+                "hardware",
+                "dependencies",
+            ),
+        )
+    )
+
+    class FakeController:
+        def __init__(self):
+            self.kwargs = None
+
+        def is_ready(self):
+            return False
+
+        def run(self, **kwargs):
+            self.kwargs = kwargs
+            return type(
+                "Run",
+                (),
+                {
+                    "state": type(
+                        "State",
+                        (),
+                        {"ready_for_command": False},
+                    )()
+                },
+            )()
+
+    controller = FakeController()
+
+    manager = BootstrapManager(
+        controller=controller,
+        state_path=state_path,
+    )
+
+    manager.ensure_ready()
+
+    assert controller.kwargs["resume_stage"] == "model_selection"

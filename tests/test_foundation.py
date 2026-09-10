@@ -1,7 +1,12 @@
-﻿from elara.config import ElaraSettings
+from elara.config import ElaraSettings
 from elara.core import ElaraCore
 from elara.identity import ElaraIdentity
 from elara.state import StateManager
+
+
+class ReadyBootstrap:
+    def start(self, **kwargs):
+        return type("StartupResult", (), {"ready": True})()
 
 
 def test_identity_defaults() -> None:
@@ -41,7 +46,7 @@ def test_settings_defaults() -> None:
 
 
 def test_core_lifecycle() -> None:
-    core = ElaraCore()
+    core = ElaraCore(bootstrap_startup=ReadyBootstrap())
 
     assert core.online is False
 

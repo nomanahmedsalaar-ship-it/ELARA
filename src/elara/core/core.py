@@ -1,4 +1,7 @@
-﻿from pathlib import Path
+from elara.bootstrap.manager import BootstrapManager
+from elara.bootstrap.controller import BootstrapController
+from elara.bootstrap.startup import BootstrapStartup
+from pathlib import Path
 from typing import Any
 
 from elara.agents import Agent, AgentOrchestrator, AgentRegistry
@@ -74,6 +77,7 @@ class ElaraCore:
         execution_planner: ExecutionPlanner | None = None,
         max_replan_attempts: int = 0,
         agent_registry: AgentRegistry | None = None,
+        bootstrap_startup: BootstrapStartup | None = None,
     ) -> None:
         self.identity = identity or ElaraIdentity()
         self.personality = personality or ElaraPersonality()
@@ -236,8 +240,20 @@ class ElaraCore:
             )
         else:
             self.tool_loop = None
-
         self.task_router = TaskRouter()
+
+        self.bootstrap_startup = (
+            bootstrap_startup
+            or BootstrapStartup(
+                manager=BootstrapManager(
+                    controller=BootstrapController(
+                        ollama_url=self.settings.ollama_url,
+                    )
+                )
+            )
+        )
+
+        self.logger = get_logger
 
         self.logger = get_logger("elara.core")
 
@@ -321,6 +337,16 @@ class ElaraCore:
             return
 
         self.logger.info("ELARA INITIALIZING...")
+
+        startup = self.bootstrap_startup.start(
+            device_name="ELARA PC",
+            device_type="pc",
+            install_model=False,
+        )
+
+        if not startup.ready:
+            self.logger.error("ELARA bootstrap is not ready")
+            return
         self.logger.info("Identity loaded: %s", self.identity.name)
         self.logger.info("Creator: %s", self.identity.creator)
         self.logger.info("Role: %s", self.identity.role)
@@ -560,22 +586,3 @@ class ElaraCore:
         loop_result = self.tool_loop.run(request)
 
         return normalize_response(loop_result.response)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

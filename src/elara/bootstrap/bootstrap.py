@@ -1,4 +1,4 @@
-﻿from dataclasses import dataclass
+from dataclasses import dataclass
 from enum import Enum
 
 from .configurator import BootstrapConfig, Configurator
@@ -57,21 +57,36 @@ class BootstrapOrchestrator:
         self.configurator = Configurator()
         self.self_tester = BootstrapSelfTester()
         self.device_pairing = DevicePairing()
+        self.checkpoint_callback = None
 
     def run(
         self,
         device_name: str = "ELARA Phone",
         device_type: str = "phone",
         install_model: bool = False,
+        resume_stage: str | None = None,
+        checkpoint_callback=None,
     ) -> BootstrapResult:
         try:
+            if checkpoint_callback is not None:
+                self.checkpoint_callback = checkpoint_callback
+
             environment = self.environment_detector.detect()
 
+            if self.checkpoint_callback:
+                self.checkpoint_callback(BootstrapStage.ENVIRONMENT)
+
             hardware = self.hardware_detector.detect()
+
+            if self.checkpoint_callback:
+                self.checkpoint_callback(BootstrapStage.HARDWARE)
 
             dependencies = tuple(
                 self.dependency_auditor.audit()
             )
+
+            if self.checkpoint_callback:
+                self.checkpoint_callback(BootstrapStage.DEPENDENCIES)
 
             if not all(item.available for item in dependencies):
                 return BootstrapResult(
@@ -84,6 +99,9 @@ class BootstrapOrchestrator:
                 )
 
             model = self.model_selector.select(hardware)
+
+            if self.checkpoint_callback:
+                self.checkpoint_callback(BootstrapStage.MODEL_SELECTION)
 
             model_status = self.model_installer.check(model)
 

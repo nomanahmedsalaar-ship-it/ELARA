@@ -1,7 +1,8 @@
-﻿from dataclasses import dataclass
+from dataclasses import dataclass
 from pathlib import Path
 
 from .controller import BootstrapController
+from .state import BootstrapStateManager
 
 
 @dataclass
@@ -32,8 +33,26 @@ class BootstrapManager:
         if not self.needs_bootstrap():
             return None
 
-        return self.controller.run(
-            device_name=device_name,
-            device_type=device_type,
-            install_model=install_model,
+        state_manager = BootstrapStateManager(
+            self.state_path
         )
+
+        state = state_manager.load()
+        resume_stage = None
+
+        if state is not None:
+            next_stage = state_manager.next_stage(state)
+
+            if next_stage is not None:
+                resume_stage = next_stage.value
+
+        kwargs = {
+            "device_name": device_name,
+            "device_type": device_type,
+            "install_model": install_model,
+        }
+
+        if resume_stage is not None:
+            kwargs["resume_stage"] = resume_stage
+
+        return self.controller.run(**kwargs)

@@ -1,6 +1,5 @@
-﻿from dataclasses import dataclass
+from dataclasses import dataclass
 import json
-import subprocess
 import urllib.request
 
 from .models import ModelRecommendation
@@ -67,35 +66,32 @@ class ModelInstaller:
             return status
 
         try:
-            result = subprocess.run(
-                [
-                    "ollama",
-                    "pull",
-                    recommendation.model_name,
-                ],
-                capture_output=True,
-                text=True,
-                timeout=3600,
+            payload = json.dumps(
+                {
+                    "name": recommendation.model_name,
+                    "stream": False,
+                }
+            ).encode("utf-8")
+
+            request = urllib.request.Request(
+                f"{self.ollama_url}/api/pull",
+                data=payload,
+                headers={"Content-Type": "application/json"},
+                method="POST",
             )
 
-            if result.returncode != 0:
+            with urllib.request.urlopen(request, timeout=3600) as response:
+                data = json.loads(response.read().decode("utf-8"))
+
+            if data.get("error"):
                 return ModelStatus(
                     model_name=recommendation.model_name,
                     ollama_available=True,
                     installed=False,
-                    error=result.stderr.strip()
-                    or "Ollama model installation failed",
+                    error=str(data["error"]),
                 )
 
             return self.check(recommendation)
-
-        except FileNotFoundError:
-            return ModelStatus(
-                model_name=recommendation.model_name,
-                ollama_available=False,
-                installed=False,
-                error="Ollama executable was not found",
-            )
 
         except Exception as exc:
             return ModelStatus(
