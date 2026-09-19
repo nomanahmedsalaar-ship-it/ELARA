@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 import json
+from urllib.error import URLError
 import urllib.request
 
 from .models import ModelRecommendation
@@ -13,48 +14,76 @@ class ModelStatus:
     error: str | None = None
 
 
+@dataclass(frozen=True)
+class ModelInventory:
+    ollama_available: bool
+    models: tuple[str, ...] = ()
+    error: str | None = None
+
+
 class ModelInstaller:
     def __init__(self, ollama_url: str = "http://127.0.0.1:11434"):
         self.ollama_url = ollama_url.rstrip("/")
 
-    def check(self, recommendation: ModelRecommendation) -> ModelStatus:
-        if not self._ollama_available():
-            return ModelStatus(
-                model_name=recommendation.model_name,
-                ollama_available=False,
-                installed=False,
-                error="Ollama is not available",
-            )
-
+    def discover_models(self) -> ModelInventory:
+        """Return the validated model inventory exposed by Ollama."""
         try:
             request = urllib.request.Request(
                 f"{self.ollama_url}/api/tags",
                 method="GET",
             )
-
             with urllib.request.urlopen(request, timeout=3) as response:
                 data = json.loads(response.read().decode("utf-8"))
 
-            models = [
-                item.get("name", "")
-                for item in data.get("models", [])
-            ]
+            if not isinstance(data, dict) or not isinstance(
+                data.get("models"), list
+            ):
+                return ModelInventory(
+                    ollama_available=True,
+                    error="Invalid Ollama model inventory response",
+                )
 
-            installed = recommendation.model_name in models
+            models = []
+            for item in data["models"]:
+                if not isinstance(item, dict):
+                    return ModelInventory(
+                        ollama_available=True,
+                        error="Invalid Ollama model inventory response",
+                    )
+                name = item.get("name")
+                if not isinstance(name, str) or not name.strip():
+                    return ModelInventory(
+                        ollama_available=True,
+                        error="Invalid Ollama model inventory response",
+                    )
+                models.append(name.strip())
 
-            return ModelStatus(
-                model_name=recommendation.model_name,
+            return ModelInventory(
                 ollama_available=True,
-                installed=installed,
+                models=tuple(dict.fromkeys(models)),
+            )
+        except (OSError, TimeoutError, URLError, ValueError) as exc:
+            return ModelInventory(
+                ollama_available=False,
+                error=f"Ollama is unavailable: {exc}",
             )
 
-        except Exception as exc:
+    def check(self, recommendation: ModelRecommendation) -> ModelStatus:
+        inventory = self.discover_models()
+        if not inventory.ollama_available:
             return ModelStatus(
                 model_name=recommendation.model_name,
-                ollama_available=True,
+                ollama_available=False,
                 installed=False,
-                error=str(exc),
+                error=inventory.error,
             )
+
+        return ModelStatus(
+            model_name=recommendation.model_name,
+            ollama_available=True,
+            installed=recommendation.model_name in inventory.models,
+            error=inventory.error,
+        )
 
     def install(self, recommendation: ModelRecommendation) -> ModelStatus:
         status = self.check(recommendation)
@@ -83,6 +112,14 @@ class ModelInstaller:
             with urllib.request.urlopen(request, timeout=3600) as response:
                 data = json.loads(response.read().decode("utf-8"))
 
+            if not isinstance(data, dict):
+                return ModelStatus(
+                    model_name=recommendation.model_name,
+                    ollama_available=True,
+                    installed=False,
+                    error="Invalid Ollama pull response",
+                )
+
             if data.get("error"):
                 return ModelStatus(
                     model_name=recommendation.model_name,
@@ -93,7 +130,7 @@ class ModelInstaller:
 
             return self.check(recommendation)
 
-        except Exception as exc:
+        except (OSError, TimeoutError, URLError, ValueError) as exc:
             return ModelStatus(
                 model_name=recommendation.model_name,
                 ollama_available=True,
@@ -102,14 +139,5 @@ class ModelInstaller:
             )
 
     def _ollama_available(self) -> bool:
-        try:
-            request = urllib.request.Request(
-                f"{self.ollama_url}/api/tags",
-                method="GET",
-            )
-
-            with urllib.request.urlopen(request, timeout=3):
-                return True
-
-        except Exception:
-            return False
+        """Compatibility helper for callers using the original private API."""
+        return self.discover_models().ollama_available

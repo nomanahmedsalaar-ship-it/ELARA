@@ -8,7 +8,7 @@ from .controller import BootstrapController, BootstrapRun
 from .dependencies import DependencyAuditor, DependencyStatus
 from .environment import EnvironmentDetector, EnvironmentProfile
 from .hardware import HardwareDetector, HardwareProfile
-from .installer import ModelInstaller, ModelStatus
+from .installer import ModelInstaller, ModelInventory, ModelStatus
 from .models import ModelRecommendation, ModelSelector
 from .pairing import DevicePairing, DeviceRegistration
 from .self_test import (
@@ -33,6 +33,7 @@ __all__ = [
     "HardwareDetector",
     "HardwareProfile",
     "ModelInstaller",
+    "ModelInventory",
     "ModelStatus",
     "ModelRecommendation",
     "ModelSelector",

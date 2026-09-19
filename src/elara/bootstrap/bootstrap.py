@@ -9,6 +9,7 @@ from .installer import ModelInstaller, ModelStatus
 from .models import ModelRecommendation, ModelSelector
 from .pairing import DevicePairing, DeviceRegistration
 from .self_test import BootstrapSelfTester, SelfTestReport
+from elara.config import ElaraSettings
 
 
 class BootstrapStage(str, Enum):
@@ -46,6 +47,7 @@ class BootstrapOrchestrator:
         self,
         dependency_requirements: dict[str, str] | None = None,
         ollama_url: str = "http://127.0.0.1:11434",
+        default_model: str | None = None,
     ):
         self.environment_detector = EnvironmentDetector()
         self.hardware_detector = HardwareDetector()
@@ -54,6 +56,11 @@ class BootstrapOrchestrator:
         )
         self.model_selector = ModelSelector()
         self.model_installer = ModelInstaller(ollama_url)
+        self.default_model = (
+            ElaraSettings.from_environment().default_model
+            if default_model is None
+            else default_model
+        ).strip()
         self.configurator = Configurator()
         self.self_tester = BootstrapSelfTester()
         self.device_pairing = DevicePairing()
@@ -159,7 +166,12 @@ class BootstrapOrchestrator:
             current_stage = BootstrapStage.MODEL_SELECTION
             if should_run(BootstrapStage.MODEL_SELECTION):
                 checkpoint(BootstrapStage.MODEL_SELECTION)
-            model = self.model_selector.select(hardware)
+            inventory = self.model_installer.discover_models()
+            model = self.model_selector.select(
+                hardware,
+                preferred_model=self.default_model,
+                installed_models=inventory.models,
+            )
             complete(BootstrapStage.MODEL_SELECTION)
 
             current_stage = BootstrapStage.MODEL_INSTALLATION

@@ -114,3 +114,74 @@ def test_orchestrator_persists_ready_state_without_pairing_token(tmp_path):
     assert state.ready_for_command is True
     assert state.completed_stages[-2:] == ("pairing", "ready")
     assert token not in state_path.read_text(encoding="utf-8")
+
+
+def test_recovery_model_stage_reuses_model_after_interrupted_install(tmp_path):
+    state_path = tmp_path / "bootstrap_state.json"
+    manager = BootstrapStateManager(state_path)
+    state = manager.create_checkpoint()
+    for stage in (
+        BootstrapStage.ENVIRONMENT,
+        BootstrapStage.HARDWARE,
+        BootstrapStage.DEPENDENCIES,
+        BootstrapStage.MODEL_SELECTION,
+    ):
+        state = manager.complete_stage(stage, previous=state)
+    manager.record_stage(BootstrapStage.MODEL_INSTALLATION, previous=state)
+
+    class InstalledAfterRestart:
+        ollama_url = "http://127.0.0.1:11434"
+
+        def __init__(self):
+            self.install_calls = 0
+
+        def discover_models(self):
+            from elara.bootstrap import ModelInventory
+
+            return ModelInventory(True, ("qwen2.5:1.5b",))
+
+        def check(self, model):
+            return ModelStatus(model.model_name, True, True)
+
+        def install(self, model):
+            self.install_calls += 1
+            raise AssertionError("installed model must not be downloaded again")
+
+    orchestrator = BootstrapOrchestrator(dependency_requirements={})
+    orchestrator.state_manager = manager
+    installer = InstalledAfterRestart()
+    orchestrator.model_installer = installer
+
+    result = orchestrator.run(resume_stage="model_installation")
+
+    assert result.success is True
+    assert installer.install_calls == 0
+    assert manager.load().ready_for_command is True
+
+
+def test_failed_model_installation_leaves_stage_incomplete(tmp_path):
+    class FailingInstaller:
+        ollama_url = "http://127.0.0.1:11434"
+
+        def discover_models(self):
+            from elara.bootstrap import ModelInventory
+
+            return ModelInventory(True)
+
+        def check(self, model):
+            return ModelStatus(model.model_name, True, False)
+
+        def install(self, model):
+            return ModelStatus(model.model_name, True, False, "pull failed")
+
+    orchestrator = BootstrapOrchestrator(dependency_requirements={})
+    orchestrator.state_manager = BootstrapStateManager(tmp_path / "state.json")
+    orchestrator.model_installer = FailingInstaller()
+
+    result = orchestrator.run(install_model=True)
+    state = orchestrator.state_manager.load()
+
+    assert result.stage == BootstrapStage.MODEL_INSTALLATION
+    assert state.stage == "model_installation"
+    assert "model_installation" not in state.completed_stages
+    assert state.ready_for_command is False

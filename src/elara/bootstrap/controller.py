@@ -15,11 +15,13 @@ class BootstrapController:
         self,
         dependency_requirements: dict[str, str] | None = None,
         ollama_url: str = "http://127.0.0.1:11434",
+        default_model: str | None = None,
         state_path: str = "data/bootstrap_state.json",
     ):
         self.orchestrator = BootstrapOrchestrator(
             dependency_requirements=dependency_requirements,
             ollama_url=ollama_url,
+            default_model=default_model,
         )
 
         self.state_manager = BootstrapStateManager(
