@@ -33,35 +33,17 @@ class BootstrapController:
         install_model: bool = False,
         resume_stage: str | None = None,
     ) -> BootstrapRun:
-        def checkpoint(stage):
-            previous = self.state_manager.load()
-
-            if previous is None:
-                previous = self.state_manager.create_checkpoint()
-
-            completed = list(previous.completed_stages)
-
-            if stage.value not in completed:
-                completed.append(stage.value)
-
-            checkpoint_state = BootstrapState(
-                stage=stage.value,
-                success=True,
-                ready_for_command=False,
-                completed_stages=tuple(completed),
-                started_at=previous.started_at,
-                updated_at=self.state_manager._now(),
-                recovery_count=previous.recovery_count,
-            )
-
-            self.state_manager.save(checkpoint_state)
+        # The orchestrator owns stage transitions.  Sharing this manager keeps
+        # its atomic reached/completed/failure updates in the configured file.
+        if hasattr(self.orchestrator, "state_manager"):
+            self.orchestrator.state_manager = self.state_manager
 
         result = self.orchestrator.run(
             device_name=device_name,
             device_type=device_type,
             install_model=install_model,
             resume_stage=resume_stage,
-            checkpoint_callback=checkpoint,
+            checkpoint_callback=None,
         )
 
         previous = self.state_manager.load()

@@ -1,4 +1,4 @@
-﻿from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -55,13 +55,16 @@ class BootstrapStateManager:
         if result.success and stage not in completed:
             completed.append(stage)
 
+        ready = (
+            result.success
+            and result.stage == BootstrapStage.READY
+            and self.next_stage_from_completed(completed) is None
+        )
+
         return BootstrapState(
             stage=stage,
             success=result.success,
-            ready_for_command=(
-                result.success
-                and result.stage == BootstrapStage.READY
-            ),
+            ready_for_command=ready,
             error=result.error,
             completed_stages=tuple(completed),
             started_at=(
@@ -77,6 +80,110 @@ class BootstrapStateManager:
             ),
         )
 
+    def record_stage(
+        self,
+        stage: BootstrapStage,
+        *,
+        previous: BootstrapState | None = None,
+    ) -> BootstrapState:
+        previous = previous or self.load()
+        now = self._now()
+
+        state = BootstrapState(
+            stage=stage.value,
+            success=False,
+            ready_for_command=False,
+            error=None,
+            # Reaching a checkpoint only says that work is about to begin.
+            # Completion is recorded separately, after that work succeeds.
+            completed_stages=(
+                previous.completed_stages if previous else ()
+            ),
+            started_at=(
+                previous.started_at
+                if previous and previous.started_at
+                else now
+            ),
+            updated_at=now,
+            recovery_count=(
+                previous.recovery_count
+                if previous
+                else 0
+            ),
+        )
+
+        self.save(state)
+        return state
+
+    def complete_stage(
+        self,
+        stage: BootstrapStage,
+        *,
+        previous: BootstrapState | None = None,
+    ) -> BootstrapState:
+        """Persist a stage only after its operation completed successfully."""
+        previous = previous or self.load()
+        completed = list(
+            previous.completed_stages if previous else ()
+        )
+
+        if stage.value not in completed:
+            completed.append(stage.value)
+
+        now = self._now()
+        state = BootstrapState(
+            stage=stage.value,
+            success=True,
+            ready_for_command=(
+                stage == BootstrapStage.READY
+                and self.next_stage_from_completed(completed) is None
+            ),
+            error=None,
+            completed_stages=tuple(completed),
+            started_at=(
+                previous.started_at
+                if previous and previous.started_at
+                else now
+            ),
+            updated_at=now,
+            recovery_count=(
+                previous.recovery_count if previous else 0
+            ),
+        )
+        self.save(state)
+        return state
+
+    def record_failure(
+        self,
+        stage: BootstrapStage,
+        error: str | None,
+        *,
+        previous: BootstrapState | None = None,
+    ) -> BootstrapState:
+        """Persist failure without treating the active stage as complete."""
+        previous = previous or self.load()
+        now = self._now()
+        state = BootstrapState(
+            stage=stage.value,
+            success=False,
+            ready_for_command=False,
+            error=error,
+            completed_stages=(
+                previous.completed_stages if previous else ()
+            ),
+            started_at=(
+                previous.started_at
+                if previous and previous.started_at
+                else now
+            ),
+            updated_at=now,
+            recovery_count=(
+                (previous.recovery_count + 1) if previous else 0
+            ),
+        )
+        self.save(state)
+        return state
+
     def is_stage_completed(
         self,
         state: BootstrapState,
@@ -88,16 +195,21 @@ class BootstrapStateManager:
         self,
         state: BootstrapState,
     ) -> BootstrapStage | None:
+        return self.next_stage_from_completed(state.completed_stages)
+
+    @staticmethod
+    def next_stage_from_completed(
+        completed_stages: list[str] | tuple[str, ...],
+    ) -> BootstrapStage | None:
         for stage in BootstrapStage:
             if stage in (
                 BootstrapStage.NOT_STARTED,
                 BootstrapStage.FAILED,
+                BootstrapStage.READY,
             ):
                 continue
-
-            if not self.is_stage_completed(state, stage):
+            if stage.value not in completed_stages:
                 return stage
-
         return None
 
     def save(self, state: BootstrapState) -> Path:

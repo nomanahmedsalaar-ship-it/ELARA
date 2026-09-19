@@ -1,4 +1,4 @@
-﻿from elara.bootstrap import (
+from elara.bootstrap import (
     BootstrapResult,
     BootstrapStage,
     BootstrapState,
@@ -6,15 +6,22 @@
 )
 
 
-def test_state_manager_creates_ready_state():
-    result = BootstrapResult(
-        stage=BootstrapStage.READY,
-        success=True,
+def test_state_manager_creates_ready_state_after_all_stages_complete(tmp_path):
+    manager = BootstrapStateManager(tmp_path / "bootstrap_state.json")
+    previous = manager.create_checkpoint()
+
+    for stage in BootstrapStage:
+        if stage not in (
+            BootstrapStage.NOT_STARTED,
+            BootstrapStage.FAILED,
+            BootstrapStage.READY,
+        ):
+            previous = manager.complete_stage(stage, previous=previous)
+
+    state = manager.from_result(
+        BootstrapResult(stage=BootstrapStage.READY, success=True),
+        previous=previous,
     )
-
-    manager = BootstrapStateManager()
-
-    state = manager.from_result(result)
 
     assert isinstance(state, BootstrapState)
     assert state.stage == "ready"
@@ -24,16 +31,21 @@ def test_state_manager_creates_ready_state():
 
 
 def test_state_manager_persists_and_loads(tmp_path):
-    result = BootstrapResult(
-        stage=BootstrapStage.READY,
-        success=True,
-    )
-
     manager = BootstrapStateManager(
         tmp_path / "bootstrap_state.json"
     )
-
-    state = manager.from_result(result)
+    previous = manager.create_checkpoint()
+    for stage in BootstrapStage:
+        if stage not in (
+            BootstrapStage.NOT_STARTED,
+            BootstrapStage.FAILED,
+            BootstrapStage.READY,
+        ):
+            previous = manager.complete_stage(stage, previous=previous)
+    state = manager.from_result(
+        BootstrapResult(stage=BootstrapStage.READY, success=True),
+        previous=previous,
+    )
     path = manager.save(state)
 
     assert path.exists()
@@ -180,3 +192,59 @@ def test_state_manager_finds_next_incomplete_stage(tmp_path):
     )
 
     assert manager.next_stage(state) == BootstrapStage.DEPENDENCIES
+def test_state_manager_checkpoint_does_not_mark_stage_completed(tmp_path):
+    manager = BootstrapStateManager(
+        tmp_path / "bootstrap_state.json"
+    )
+
+    state = manager.record_stage(
+        BootstrapStage.ENVIRONMENT,
+    )
+
+    assert state.stage == "environment"
+    assert state.success is False
+    assert state.ready_for_command is False
+    assert state.completed_stages == ()
+
+    loaded = manager.load()
+
+    assert loaded == state
+
+
+def test_state_manager_records_multiple_completed_stages(tmp_path):
+    manager = BootstrapStateManager(
+        tmp_path / "bootstrap_state.json"
+    )
+
+    manager.record_stage(BootstrapStage.ENVIRONMENT)
+    manager.complete_stage(BootstrapStage.ENVIRONMENT)
+    manager.record_stage(BootstrapStage.HARDWARE)
+    state = manager.complete_stage(BootstrapStage.HARDWARE)
+
+    assert state.completed_stages == (
+        "environment",
+        "hardware",
+    )
+    assert state.stage == "hardware"
+
+
+def test_failed_stage_is_not_marked_completed(tmp_path):
+    manager = BootstrapStateManager(tmp_path / "bootstrap_state.json")
+
+    manager.complete_stage(BootstrapStage.ENVIRONMENT)
+    manager.record_stage(BootstrapStage.HARDWARE)
+    state = manager.record_failure(BootstrapStage.HARDWARE, "unavailable")
+
+    assert state.stage == "hardware"
+    assert state.completed_stages == ("environment",)
+    assert state.error == "unavailable"
+
+
+def test_ready_requires_all_required_stages(tmp_path):
+    manager = BootstrapStateManager(tmp_path / "bootstrap_state.json")
+
+    state = manager.from_result(
+        BootstrapResult(stage=BootstrapStage.READY, success=True)
+    )
+
+    assert state.ready_for_command is False

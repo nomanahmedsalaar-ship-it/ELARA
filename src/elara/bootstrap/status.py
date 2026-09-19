@@ -52,11 +52,6 @@ class BootstrapStatusService:
     def needs_recovery(self) -> bool:
         status = self.get_status()
 
-        return (
-            status.stage in {"failed", "corrupted"}
-            or (
-                status.exists
-                and not status.success
-                and not status.ready_for_command
-            )
+        return status.stage in {"failed", "corrupted"} or (
+            status.exists and not status.ready_for_command
         )

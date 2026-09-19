@@ -1,8 +1,10 @@
 ﻿from dataclasses import dataclass
 from pathlib import Path
 import json
+import shutil
 
 from .controller import BootstrapController
+from .state import BootstrapStateManager
 from .status import BootstrapStatusService
 
 
@@ -41,13 +43,32 @@ class BootstrapRecovery:
                 backup_path = self.state_path.with_suffix(
                     self.state_path.suffix + ".recovery"
                 )
-                self.state_path.replace(backup_path)
+                # Keep the active state in place: it contains the completed
+                # stages needed to restart at the correct operation.
+                shutil.copy2(self.state_path, backup_path)
 
-            run = self.controller.run(
-                device_name=device_name,
-                device_type=device_type,
-                install_model=install_model,
-            )
+            resume_stage = None
+            try:
+                state_manager = BootstrapStateManager(self.state_path)
+                state = state_manager.load()
+                if state is not None:
+                    next_stage = state_manager.next_stage(state)
+                    if next_stage is not None:
+                        resume_stage = next_stage.value
+            except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                # A fresh bootstrap is appropriate for corrupt state; the
+                # backup remains available for diagnosis.
+                pass
+
+            kwargs = {
+                "device_name": device_name,
+                "device_type": device_type,
+                "install_model": install_model,
+            }
+            if resume_stage is not None:
+                kwargs["resume_stage"] = resume_stage
+
+            run = self.controller.run(**kwargs)
 
             if run.state.ready_for_command:
                 return RecoveryResult(

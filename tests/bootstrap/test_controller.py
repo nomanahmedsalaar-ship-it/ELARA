@@ -78,7 +78,7 @@ def test_controller_preserves_previous_checkpoint(tmp_path):
     assert run.state.started_at == previous.started_at
 
 
-def test_controller_persists_stage_checkpoint(tmp_path):
+def test_controller_does_not_treat_checkpoint_callback_as_completion(tmp_path):
     state_path = tmp_path / "bootstrap_state.json"
 
     class FakeOrchestrator:
@@ -103,12 +103,9 @@ def test_controller_persists_stage_checkpoint(tmp_path):
 
     run = controller.run()
 
-    assert run.state.completed_stages == (
-        "environment",
-        "hardware",
-    )
+    assert run.state.completed_stages == ("hardware",)
 
-def test_controller_preserves_checkpoints_when_bootstrap_fails(tmp_path):
+def test_controller_does_not_persist_reached_stages_when_bootstrap_fails(tmp_path):
     state_path = tmp_path / "bootstrap_state.json"
 
     class FakeOrchestrator:
@@ -138,11 +135,7 @@ def test_controller_preserves_checkpoints_when_bootstrap_fails(tmp_path):
     assert run.result.success is False
     assert run.state.success is False
     assert run.state.ready_for_command is False
-    assert run.state.completed_stages == (
-        "environment",
-        "hardware",
-        "dependencies",
-    )
+    assert run.state.completed_stages == ()
     assert run.state.stage == "model_installation"
     assert run.state.error == "Model installation failed"
 

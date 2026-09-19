@@ -1,6 +1,7 @@
 ﻿import json
 
 from elara.bootstrap.recovery import BootstrapRecovery
+from elara.bootstrap.state import BootstrapState, BootstrapStateManager
 
 
 class FakeState:
@@ -91,3 +92,31 @@ def test_recovery_handles_corrupt_state(tmp_path):
     assert result.recovered is True
     assert controller.called is True
     assert path.exists()
+
+
+def test_recovery_resumes_from_first_incomplete_stage(tmp_path):
+    path = tmp_path / "bootstrap_state.json"
+    BootstrapStateManager(path).save(
+        BootstrapState(
+            stage="dependencies",
+            success=True,
+            ready_for_command=False,
+            completed_stages=(
+                "environment",
+                "hardware",
+                "dependencies",
+            ),
+        )
+    )
+
+    class RecordingController(FakeController):
+        def run(self, **kwargs):
+            self.kwargs = kwargs
+            return super().run(**kwargs)
+
+    controller = RecordingController(path)
+    result = BootstrapRecovery(controller, path).recover()
+
+    assert result.recovered is True
+    assert controller.kwargs["resume_stage"] == "model_selection"
+    assert path.with_suffix(".json.recovery").exists()
