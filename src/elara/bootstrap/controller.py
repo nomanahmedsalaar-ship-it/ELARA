@@ -33,6 +33,7 @@ class BootstrapController:
         device_name: str = "ELARA Phone",
         device_type: str = "phone",
         install_model: bool = False,
+        provision_dependencies: bool = False,
         resume_stage: str | None = None,
     ) -> BootstrapRun:
         # The orchestrator owns stage transitions.  Sharing this manager keeps
@@ -44,6 +45,7 @@ class BootstrapController:
             device_name=device_name,
             device_type=device_type,
             install_model=install_model,
+            provision_dependencies=provision_dependencies,
             resume_stage=resume_stage,
             checkpoint_callback=None,
         )

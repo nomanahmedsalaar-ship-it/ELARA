@@ -5,7 +5,12 @@
 )
 from .configurator import BootstrapConfig, Configurator
 from .controller import BootstrapController, BootstrapRun
-from .dependencies import DependencyAuditor, DependencyStatus
+from .dependencies import (
+    DependencyAuditor,
+    DependencyProvisioner,
+    DependencyStatus,
+    ProvisionResult,
+)
 from .environment import EnvironmentDetector, EnvironmentProfile
 from .hardware import HardwareDetector, HardwareProfile
 from .installer import ModelInstaller, ModelInventory, ModelStatus
@@ -27,7 +32,9 @@ __all__ = [
     "BootstrapController",
     "BootstrapRun",
     "DependencyAuditor",
+    "DependencyProvisioner",
     "DependencyStatus",
+    "ProvisionResult",
     "EnvironmentDetector",
     "EnvironmentProfile",
     "HardwareDetector",

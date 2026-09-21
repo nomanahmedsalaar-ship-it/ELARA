@@ -2,7 +2,11 @@ from dataclasses import dataclass
 from enum import Enum
 
 from .configurator import BootstrapConfig, Configurator
-from .dependencies import DependencyAuditor, DependencyStatus
+from .dependencies import (
+    DependencyAuditor,
+    DependencyProvisioner,
+    DependencyStatus,
+)
 from .environment import EnvironmentDetector, EnvironmentProfile
 from .hardware import HardwareDetector, HardwareProfile
 from .installer import ModelInstaller, ModelStatus
@@ -52,7 +56,10 @@ class BootstrapOrchestrator:
         self.environment_detector = EnvironmentDetector()
         self.hardware_detector = HardwareDetector()
         self.dependency_auditor = DependencyAuditor(
-            dependency_requirements or {}
+            dependency_requirements
+        )
+        self.dependency_provisioner = DependencyProvisioner(
+            self.dependency_auditor
         )
         self.model_selector = ModelSelector()
         self.model_installer = ModelInstaller(ollama_url)
@@ -75,6 +82,7 @@ class BootstrapOrchestrator:
         device_name: str = "ELARA Phone",
         device_type: str = "phone",
         install_model: bool = False,
+        provision_dependencies: bool = False,
         resume_stage: str | None = None,
         checkpoint_callback=None,
     ) -> BootstrapResult:
@@ -153,7 +161,26 @@ class BootstrapOrchestrator:
             dependencies = tuple(
                 self.dependency_auditor.audit()
             )
-            if not all(item.available for item in dependencies):
+            if not all(
+                item.available and item.compatible
+                for item in dependencies
+            ):
+                if provision_dependencies:
+                    provision = self.dependency_provisioner.provision()
+                    dependencies = provision.statuses
+                    if not provision.success:
+                        return failure(
+                            BootstrapStage.DEPENDENCIES,
+                            provision.error or "Dependency provisioning failed",
+                            environment=environment,
+                            hardware=hardware,
+                            dependencies=dependencies,
+                        )
+
+            if not all(
+                item.available and item.compatible
+                for item in dependencies
+            ):
                 return failure(
                     BootstrapStage.DEPENDENCIES,
                     "Required dependencies are missing",

@@ -34,6 +34,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     parser.add_argument(
+        "--provision-dependencies",
+        action="store_true",
+        help="Install or repair declared Python dependencies",
+    )
+
+    parser.add_argument(
         "--state-path",
         default="data/bootstrap_state.json",
         help="Path for persistent bootstrap state",
@@ -57,6 +63,7 @@ def main(argv=None) -> int:
         device_name=args.device_name,
         device_type=args.device_type,
         install_model=args.install_model,
+        provision_dependencies=args.provision_dependencies,
     )
 
     result = run.result
