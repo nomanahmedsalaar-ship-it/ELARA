@@ -5,8 +5,16 @@
 
 
 def test_bootstrap_orchestrator_stops_before_install_by_default():
+    from elara.bootstrap.installer import ModelInventory
+
     orchestrator = BootstrapOrchestrator(
         dependency_requirements={}
+    )
+    # Mock discover_models to return empty inventory so the orchestrator
+    # stops at MODEL_INSTALLATION (model not installed, install_model=False)
+    orchestrator.model_installer.discover_models = lambda: ModelInventory(
+        ollama_available=True,
+        models=(),
     )
 
     result = orchestrator.run()

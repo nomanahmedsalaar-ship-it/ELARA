@@ -8,14 +8,21 @@ from elara.bootstrap.pairing import DeviceRegistration
 
 
 def test_orchestrator_reports_stage_checkpoints():
+    from elara.bootstrap.installer import ModelInventory
+
     checkpoints = []
 
     orchestrator = BootstrapOrchestrator(
         dependency_requirements={}
     )
-
     orchestrator.checkpoint_callback = (
         lambda stage: checkpoints.append(stage)
+    )
+    # Mock discover_models to return empty inventory so the orchestrator
+    # stops at MODEL_INSTALLATION (model not installed, install_model=False)
+    orchestrator.model_installer.discover_models = lambda: ModelInventory(
+        ollama_available=True,
+        models=(),
     )
 
     result = orchestrator.run(
@@ -32,10 +39,18 @@ def test_orchestrator_reports_stage_checkpoints():
 
 
 def test_orchestrator_resume_starts_at_requested_stage():
+    from elara.bootstrap.installer import ModelInventory
+
     checkpoints = []
 
     orchestrator = BootstrapOrchestrator(
         dependency_requirements={}
+    )
+    # Mock discover_models to return empty inventory so the orchestrator
+    # stops at MODEL_INSTALLATION (model not installed, install_model=False)
+    orchestrator.model_installer.discover_models = lambda: ModelInventory(
+        ollama_available=True,
+        models=(),
     )
 
     result = orchestrator.run(
@@ -52,10 +67,18 @@ def test_orchestrator_resume_starts_at_requested_stage():
 
 
 def test_orchestrator_reports_pairing_checkpoint():
+    from elara.bootstrap.installer import ModelInventory
+
     checkpoints = []
 
     orchestrator = BootstrapOrchestrator(
         dependency_requirements={}
+    )
+    # Mock discover_models to return empty inventory so the orchestrator
+    # stops at MODEL_INSTALLATION (model not installed, install_model=False)
+    orchestrator.model_installer.discover_models = lambda: ModelInventory(
+        ollama_available=True,
+        models=(),
     )
 
     result = orchestrator.run(
@@ -69,9 +92,17 @@ def test_orchestrator_reports_pairing_checkpoint():
 
 
 def test_orchestrator_persists_failed_current_stage_without_completion(tmp_path):
+    from elara.bootstrap.installer import ModelInventory
+
     state_path = tmp_path / "bootstrap_state.json"
     orchestrator = BootstrapOrchestrator(dependency_requirements={})
     orchestrator.state_manager = BootstrapStateManager(state_path)
+    # Mock discover_models to return empty inventory so the orchestrator
+    # stops at MODEL_INSTALLATION (model not installed, install_model=False)
+    orchestrator.model_installer.discover_models = lambda: ModelInventory(
+        ollama_available=True,
+        models=(),
+    )
 
     result = orchestrator.run(install_model=False)
     state = orchestrator.state_manager.load()
