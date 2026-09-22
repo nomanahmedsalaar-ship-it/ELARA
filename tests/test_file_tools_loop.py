@@ -1,4 +1,4 @@
-﻿from pathlib import Path
+from pathlib import Path
 
 from elara.brain import (
     BrainProvider,
@@ -16,6 +16,7 @@ from elara.tools import (
     ToolExecutor,
     ToolRegistry,
 )
+from elara.tools.approval_manager import ApprovalManager
 
 
 class FilePipelineBrain(BrainProvider):
@@ -69,9 +70,11 @@ def test_tool_loop_supports_multiple_file_tools(tmp_path: Path):
     registry.register(FileReadTool(workspace=tmp_path))
     registry.register(FileEditTool(workspace=tmp_path))
 
+    approval_manager = ApprovalManager()
     runner = ToolDecisionRunner(
         validator=ToolDecisionValidator(registry),
         executor=ToolExecutor(registry),
+        approval_manager=approval_manager,
     )
 
     service = ToolDecisionService(
@@ -92,14 +95,22 @@ def test_tool_loop_supports_multiple_file_tools(tmp_path: Path):
         )
     )
 
+    # The brain returns file_read (tool_calls=1), then file_edit (blocked by approval)
+    # Loop sees file_edit fail with APPROVAL_REQUIRED, records it, then gets response
     assert result.tool_calls == 2
     assert len(brain.requests) == 3
 
+    # file_read result is in brain.requests[1]
     assert "Tool result:" in brain.requests[1].message
     assert "Original content" in brain.requests[1].message
 
-    assert "Tool result:" in brain.requests[2].message
-    assert "File written successfully: copy.txt" in brain.requests[2].message
+    # file_edit was blocked by approval gate
+    assert "APPROVAL_REQUIRED" in brain.requests[2].message
+
+    # Provide approval to execute the pending file_edit
+    approval_result = runner.provide_approval("YES")
+    assert approval_result.success is True
+    assert "File written successfully: copy.txt" in approval_result.output
 
     assert result.response.content == (
         '{"action":"response","message":"File pipeline completed."}'

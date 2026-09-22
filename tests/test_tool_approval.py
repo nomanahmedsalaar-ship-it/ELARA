@@ -24,7 +24,7 @@ def test_file_edit_requires_explicit_approval(tmp_path):
     assert "approval" in result.error.lower()
 
 
-def test_file_edit_accepts_trusted_approval(tmp_path):
+def test_file_edit_rejects_hardcoded_tool_approval(tmp_path):
     registry = ToolRegistry()
     registry.register(FileEditTool(tmp_path))
 
@@ -44,8 +44,8 @@ def test_file_edit_accepts_trusted_approval(tmp_path):
         approval=approval,
     )
 
-    assert result.success is True
-    assert (tmp_path / "test.txt").read_text(encoding="utf-8") == "hello"
+    assert result.success is False
+    assert "ApprovalManager" in result.error
 
 
 def test_model_confirm_argument_does_not_count_as_approval(tmp_path):

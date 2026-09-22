@@ -27,7 +27,7 @@ def test_executor_allows_read_only_tool(tmp_path):
     assert result.output == "hello"
 
 
-def test_executor_allows_controlled_file_edit(tmp_path):
+def test_executor_blocks_hardcoded_tool_approval(tmp_path):
     registry = ToolRegistry()
     registry.register(FileEditTool(tmp_path))
 
@@ -45,8 +45,8 @@ def test_executor_allows_controlled_file_edit(tmp_path):
         ),
     )
 
-    assert result.success is True
-    assert (tmp_path / "test.txt").read_text(encoding="utf-8") == "hello"
+    assert result.success is False
+    assert "ApprovalManager" in result.error
 
 
 def test_executor_rejects_invalid_controlled_file_edit(tmp_path):

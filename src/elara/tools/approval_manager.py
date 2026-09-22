@@ -160,16 +160,19 @@ class ApprovalManager:
             with self._lock:
                 if request_id in self._consumed_requests:
                     consumed_req = self._consumed_requests[request_id]
+                    # Evaluate the user_response to classify the token,
+                    # even though the request is already consumed.
+                    policy_result = self._policy.evaluate(user_response)
                     return ApprovalDecision(
                         request_id=request_id,
                         action=consumed_req.action,
                         target=consumed_req.target,
                         user_response=user_response,
-                        extracted_token=None,
-                        token_is_explicit_approval=False,
-                        token_is_conditional=False,
-                        token_is_uncertain=False,
-                        token_is_ambiguous=False,
+                        extracted_token=policy_result.token,
+                        token_is_explicit_approval=policy_result.is_explicit_approval,
+                        token_is_conditional=policy_result.contains_conditional_marker,
+                        token_is_uncertain=policy_result.contains_uncertain_marker,
+                        token_is_ambiguous=policy_result.is_ambiguous_and_rejected,
                         policy_result="CONSUMED",
                         timestamp=timestamp,
                         expiry_status="active" if not consumed_req.is_expired else "expired",
@@ -310,7 +313,18 @@ class ApprovalManager:
         with self._lock:
             if request_id in self._consumed_requests:
                 return f"Request {request_id} was already consumed"
-            
-            # Check if it might have expired
-            # (can't check without iterating, so give generic message)
             return f"No pending request found for ID '{request_id}'. It may be invalid, expired, or already consumed."
+
+
+def build_tool_approval(
+    tool_name: str,
+    decision: ApprovalDecision,
+) -> ToolApproval:
+    """Construct a ToolApproval from an ApprovalDecision."""
+    from elara.tools.approval import ToolApproval
+
+    return ToolApproval(
+        tool_name=tool_name,
+        approved=True,
+        approval_decision=decision,
+    )

@@ -7,7 +7,13 @@ from elara.tools.base import Tool
 
 
 class ToolSafetyPolicy:
-    """Central policy for deciding whether a tool may execute."""
+    """
+    Central policy for deciding whether a tool may execute.
+
+    This policy now enforces the deterministic approval gate.
+    A tool requires a valid ApprovalDecision from ApprovalManager
+    before it can execute — hard-coded approvals are rejected.
+    """
 
     READ_ONLY_TOOLS = frozenset(
         {
@@ -72,13 +78,26 @@ class ToolSafetyPolicy:
                 return False, "File deletion requires arguments"
             return False, f"{tool.name} requires arguments"
 
-        if approval is not None:
-            if approval.tool_name != tool.name:
-                return False, "Approval does not match requested tool"
+        # Enforce deterministic approval gate.
+        # A hard-coded approved=True is NOT sufficient.
+        # The approval must have a valid ApprovalDecision from ApprovalManager.
+        if approval is None:
+            return False, f"{tool.name} requires explicit approval"
 
-            if approval.approved is not True:
-                return False, f"{tool.name} requires explicit approval"
+        if approval.tool_name != tool.name:
+            return False, "Approval does not match requested tool"
 
+        # Check for deterministic approval — this is the security gate.
+        # Hard-coded ToolApproval(approved=True) will have
+        # approval_decision=None → is_deterministically_approved=False → BLOCKED.
+        if not approval.is_deterministically_approved:
+            if approval.approval_decision is not None:
+                decision = approval.approval_decision
+                reason = decision.reason or f"{tool.name} requires explicit approval"
+                return False, reason
+            return False, f"{tool.name} requires explicit approval via ApprovalManager"
+
+        # Additional argument-level checks for specific tools.
         if tool.name == "file_move":
             if arguments.get("confirm") is not True:
                 return False, "File move requires explicit confirmation"

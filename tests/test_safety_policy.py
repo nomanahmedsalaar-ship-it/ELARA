@@ -1,17 +1,31 @@
-﻿from elara.tools import (
-    CalculatorTool,
-    FileEditTool,
-    FileInfoTool,
-    FileListTool,
-    FileReadTool,
-    FileSearchTool,
-    TerminalTool,
-)
+from pathlib import Path
+
+from elara.tools import FileEditTool, FileMoveTool
+from elara.tools.approval import ToolApproval
+from elara.tools.approval_manager import ApprovalManager
+from elara.tools.approval_manager import build_tool_approval as bta
 from elara.tools.safety_policy import ToolSafetyPolicy
+
+
+def _make_approval(tmp_path, action, target, tool_name):
+    manager = ApprovalManager()
+    request = manager.create_request(
+        action=action,
+        target=target,
+        description=f"{action} on {target}",
+    )
+    decision = manager.check_approval(request.request_id, "YES")
+    return ToolApproval(
+        tool_name=tool_name,
+        approved=True,
+        approval_decision=decision,
+    )
 
 
 def test_policy_allows_read_only_tools(tmp_path):
     policy = ToolSafetyPolicy()
+
+    from elara.tools import CalculatorTool, FileReadTool, FileListTool, FileSearchTool, FileInfoTool
 
     tools = (
         CalculatorTool(),
@@ -32,12 +46,15 @@ def test_policy_allows_controlled_file_edit(tmp_path):
     policy = ToolSafetyPolicy()
     tool = FileEditTool(tmp_path)
 
+    approval = _make_approval(tmp_path, "file_edit", "test.txt", "file_edit")
+
     allowed, error = policy.validate(
         tool,
         {
             "path": "test.txt",
             "content": "hello",
         },
+        approval=approval,
     )
 
     assert allowed is True
@@ -56,6 +73,7 @@ def test_policy_rejects_empty_file_edit_arguments(tmp_path):
 
 def test_policy_allows_valid_terminal_command():
     policy = ToolSafetyPolicy()
+    from elara.tools import TerminalTool
     tool = TerminalTool()
 
     allowed, error = policy.validate(
@@ -69,6 +87,7 @@ def test_policy_allows_valid_terminal_command():
 
 def test_policy_rejects_empty_terminal_command():
     policy = ToolSafetyPolicy()
+    from elara.tools import TerminalTool
     tool = TerminalTool()
 
     allowed, error = policy.validate(
@@ -81,10 +100,10 @@ def test_policy_rejects_empty_terminal_command():
 
 
 def test_policy_rejects_unknown_tool():
+    policy = ToolSafetyPolicy()
+
     class UnknownTool:
         name = "unknown"
-
-    policy = ToolSafetyPolicy()
 
     allowed, error = policy.validate(
         UnknownTool(),

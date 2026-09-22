@@ -1,4 +1,4 @@
-﻿from pathlib import Path
+from pathlib import Path
 
 from elara.execution.bridge import ExecutionBridge
 from elara.execution.plan import ExecutionGoal, ExecutionPlan, ExecutionStep
@@ -9,6 +9,7 @@ from elara.tools import (
     ToolExecutor,
     ToolRegistry,
 )
+from elara.tools.approval_manager import ApprovalManager
 
 
 def make_file_service(workspace: Path) -> ExecutionService:
@@ -16,9 +17,11 @@ def make_file_service(workspace: Path) -> ExecutionService:
     registry.register(FileReadTool(workspace=workspace))
     registry.register(FileEditTool(workspace=workspace))
 
+    approval_manager = ApprovalManager()
     return ExecutionService(
         bridge=ExecutionBridge(
-            ToolExecutor(registry)
+            ToolExecutor(registry),
+            approval_manager=approval_manager,
         )
     )
 
@@ -60,16 +63,25 @@ def test_execution_service_reads_then_edits_file(tmp_path: Path):
         ),
     )
 
+    # Execute the plan — file_read succeeds, file_edit needs approval
     result = service.execute(plan)
 
-    assert result.state.status.value == "completed"
-    assert result.state.completed_steps == ("read", "write")
-    assert len(result.results) == 2
-
+    # The file_read step should have succeeded
     assert result.results[0].success is True
     assert result.results[0].output == "ELARA file pipeline\n"
 
-    assert result.results[1].success is True
+    # The file_edit step should be blocked by approval gate
+    assert result.results[1].success is False
+    assert result.results[1].error.startswith("APPROVAL_REQUIRED:")
+
+    # Overall plan status should reflect the blocked step
+    assert result.state.status.value != "completed"
+
+    # Provide approval for the pending file_edit
+    bridge = service.bridge
+    approval_result = bridge.provide_approval("YES")
+    assert approval_result.success is True
+    assert approval_result.output == "File written successfully: copy.txt"
 
     assert target.exists()
     assert target.read_text(encoding="utf-8") == "ELARA file pipeline\n"

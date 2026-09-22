@@ -1,4 +1,4 @@
-﻿from pathlib import Path
+from pathlib import Path
 
 from elara.brain import (
     BrainProvider,
@@ -16,6 +16,7 @@ from elara.tools import (
     ToolExecutor,
     ToolRegistry,
 )
+from elara.tools.approval_manager import ApprovalManager
 
 
 class ChainedFileBrain(BrainProvider):
@@ -77,9 +78,11 @@ def test_tool_loop_chains_file_read_edit_and_verify(tmp_path: Path):
     registry.register(FileReadTool(workspace=tmp_path))
     registry.register(FileEditTool(workspace=tmp_path))
 
+    approval_manager = ApprovalManager()
     runner = ToolDecisionRunner(
         validator=ToolDecisionValidator(registry),
         executor=ToolExecutor(registry),
+        approval_manager=approval_manager,
     )
 
     service = ToolDecisionService(
@@ -100,12 +103,24 @@ def test_tool_loop_chains_file_read_edit_and_verify(tmp_path: Path):
         )
     )
 
+    # Chain: file_read (ok), file_edit (blocked by approval), file_read (ok)
+    # The loop sees 3 tool calls: file_read, file_edit (blocked), file_read
     assert result.tool_calls == 3
     assert len(brain.requests) == 4
 
+    # First file_read result
     assert "ELARA chained content" in brain.requests[1].message
-    assert "File written successfully: copy.txt" in brain.requests[2].message
-    assert "ELARA chained content" in brain.requests[3].message
+
+    # file_edit was blocked by approval gate
+    assert "APPROVAL_REQUIRED" in brain.requests[2].message
+
+    # Second file_read result  
+    assert "Tool result:" in brain.requests[3].message
+
+    # Provide approval to execute the pending file_edit
+    approval_result = runner.provide_approval("YES")
+    assert approval_result.success is True
+    assert "File written successfully: copy.txt" in approval_result.output
 
     assert result.response.content == (
         '{"action":"response","message":"File copied and verified."}'
