@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +49,7 @@ class TaskStore:
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS schedules (
                     id TEXT PRIMARY KEY,
+                    name TEXT,
                     task_template TEXT NOT NULL,
                     cron_expression TEXT NOT NULL,
                     enabled INTEGER NOT NULL DEFAULT 1,
@@ -230,17 +231,25 @@ class TaskStore:
 
     # ── Schedule CRUD ──────────────────────────────────────────
 
-    def create_schedule(self, schedule_id: str, task_template: str,
-                        cron_expression: str) -> None:
+    def create_schedule(
+        self, schedule_id: str, task_template: str,
+        cron_expression: str, name: str | None = None,
+    ) -> None:
         with self._connect() as conn:
             now = datetime.now(timezone.utc)
             conn.execute(
                 """INSERT INTO schedules
-                   (id, task_template, cron_expression, enabled,
+                   (id, name, task_template, cron_expression, enabled,
                     created_at, updated_at, last_run_at, next_run_at)
-                   VALUES (?, ?, ?, 1, ?, ?, NULL, NULL)""",
-                (schedule_id, task_template, cron_expression,
-                 _fmt(now)),
+                   VALUES (?, ?, ?, ?, 1, ?, ?, NULL, NULL)""",
+                (
+                    schedule_id,
+                    name,
+                    task_template,
+                    cron_expression,
+                    _fmt(now),
+                    _fmt(now),
+                ),
             )
             conn.commit()
 
@@ -261,29 +270,33 @@ class TaskStore:
         return [_row_to_schedule(row) for row in rows]
 
     def update_schedule(
-        self, schedule_id: str, enabled: bool | None = None,
-        last_run_at: datetime | None = None,
-        next_run_at: datetime | None = None,
-    ) -> None:
+        self, schedule_id: str,
+        name: str | None = None,
+        task_template: str | None = None,
+        cron_expression: str | None = None,
+        enabled: bool | None = None,
+    ) -> dict[str, Any] | None:
         with self._connect() as conn:
+            now = datetime.now(timezone.utc)
             sets: list[str] = []
             params: list[Any] = []
 
+            if name is not None:
+                sets.append("name = ?")
+                params.append(name)
+            if task_template is not None:
+                sets.append("task_template = ?")
+                params.append(task_template)
+            if cron_expression is not None:
+                sets.append("cron_expression = ?")
+                params.append(cron_expression)
             if enabled is not None:
                 sets.append("enabled = ?")
                 params.append(1 if enabled else 0)
 
-            if last_run_at is not None:
-                sets.append("last_run_at = ?")
-                params.append(_fmt(last_run_at))
-
-            if next_run_at is not None:
-                sets.append("next_run_at = ?")
-                params.append(_fmt(next_run_at))
-
             if sets:
                 sets.append("updated_at = ?")
-                params.append(_fmt(datetime.now(timezone.utc)))
+                params.append(_fmt(now))
                 params.append(schedule_id)
 
                 conn.execute(
@@ -291,6 +304,11 @@ class TaskStore:
                     params,
                 )
                 conn.commit()
+
+            row = conn.execute(
+                "SELECT * FROM schedules WHERE id = ?", (schedule_id,)
+            ).fetchone()
+        return _row_to_schedule(row) if row else None
 
     def delete_schedule(self, schedule_id: str) -> bool:
         with self._connect() as conn:
@@ -341,23 +359,31 @@ class TaskStore:
 
     def update_trigger(
         self, trigger_id: str, enabled: bool | None = None,
-        lastTriggered_at: datetime | None = None,
-    ) -> None:
+        cooldown_seconds: int | None = None,
+        max_per_window: int | None = None,
+        window_seconds: int | None = None,
+    ) -> dict[str, Any] | None:
         with self._connect() as conn:
+            now = datetime.now(timezone.utc)
             sets: list[str] = []
             params: list[Any] = []
 
             if enabled is not None:
                 sets.append("enabled = ?")
                 params.append(1 if enabled else 0)
-
-            if lastTriggered_at is not None:
-                sets.append("lastTriggered_at = ?")
-                params.append(_fmt(lastTriggered_at))
+            if cooldown_seconds is not None:
+                sets.append("cooldown_seconds = ?")
+                params.append(cooldown_seconds)
+            if max_per_window is not None:
+                sets.append("max_per_window = ?")
+                params.append(max_per_window)
+            if window_seconds is not None:
+                sets.append("window_seconds = ?")
+                params.append(window_seconds)
 
             if sets:
                 sets.append("updated_at = ?")
-                params.append(_fmt(datetime.now(timezone.utc)))
+                params.append(_fmt(now))
                 params.append(trigger_id)
 
                 conn.execute(
@@ -365,6 +391,11 @@ class TaskStore:
                     params,
                 )
                 conn.commit()
+
+            row = conn.execute(
+                "SELECT * FROM triggers WHERE id = ?", (trigger_id,)
+            ).fetchone()
+        return _row_to_trigger(row) if row else None
 
     def delete_trigger(self, trigger_id: str) -> bool:
         with self._connect() as conn:
@@ -391,55 +422,51 @@ class TaskStore:
             conn.commit()
             return cursor.lastrowid
 
-    def check_trigger_cooldown(
-        self, trigger_id: str
-    ) -> tuple[bool, datetime | None]:
-        """Check if trigger is within cooldown period.
+    def get_recent_events(
+        self, trigger_id: str, window_seconds: int, limit: int = 100
+    ) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            since = _fmt(
+                datetime.now(timezone.utc)
+                - datetime.timedelta(seconds=window_seconds)
+            )
+            rows = conn.execute(
+                """SELECT * FROM trigger_events
+                   WHERE trigger_id = ? AND created_at >= ?
+                   ORDER BY created_at DESC LIMIT ?""",
+                (trigger_id, since, limit),
+            ).fetchall()
+        return [_row_to_trigger_event(row) for row in rows]
 
-        Returns (can_fire, last_fired_at).
-        """
+    def get_last_fired_at(self, trigger_id: str) -> datetime | None:
         with self._connect() as conn:
             row = conn.execute(
                 "SELECT lastTriggered_at FROM triggers WHERE id = ?",
                 (trigger_id,),
             ).fetchone()
+        return _parse(row[0]) if row and row[0] else None
 
-        if row is None or row["lastTriggered_at"] is None:
-            return True, None
-
-        last = datetime.fromisoformat(row["lastTriggered_at"])
-        return False, last
-
-    def check_trigger_rate_limit(
-        self, trigger_id: str, window_seconds: int, max_per_window: int
-    ) -> bool:
-        """Check if trigger is within rate limit window.
-
-        Returns True if allowed, False if limit exceeded.
-        """
-        if max_per_window <= 0 or window_seconds <= 0:
-            return True
-
+    def set_last_fired_at(self, trigger_id: str) -> None:
         with self._connect() as conn:
             now = datetime.now(timezone.utc)
-            window_start = now.timestamp() - window_seconds
-
-            count = conn.execute(
-                """SELECT COUNT(*) FROM trigger_events
-                   WHERE trigger_id = ? AND created_at >= ?""",
-                (trigger_id, _fmt(datetime.fromtimestamp(window_start))),
-            ).fetchone()[0]
-
-        return count < max_per_window
+            conn.execute(
+                "UPDATE triggers SET lastTriggered_at = ?, updated_at = ? WHERE id = ?",
+                (_fmt(now), _fmt(now), trigger_id),
+            )
+            conn.commit()
 
     # ── Recovery helpers ───────────────────────────────────────
 
     def get_recoverable_tasks(self) -> list[Task]:
-        """Get tasks that need recovery after restart."""
+        """Get tasks that need recovery after restart.
+
+        Returns tasks in PENDING, RUNNING, or WAITING_APPROVAL states.
+        Terminal states (COMPLETED, FAILED, CANCELLED) are excluded.
+        """
         with self._connect() as conn:
             rows = conn.execute(
                 """SELECT * FROM tasks
-                   WHERE status IN ('running', 'waiting_approval')
+                   WHERE status IN ('pending', 'running', 'waiting_approval')
                    ORDER BY priority DESC, created_at ASC"""
             ).fetchall()
         return [_row_to_task(row) for row in rows]
@@ -466,6 +493,7 @@ def _fmt(dt: datetime | None) -> str | None:
 
 def _fmt_json(obj: Any) -> str:
     import json
+
     return json.dumps(obj, default=_json_serializer)
 
 
@@ -477,6 +505,7 @@ def _json_serializer(obj: Any) -> Any:
 
 def _row_to_task(row: sqlite3.Row) -> Task:
     import json
+
     return Task(
         id=row["id"],
         goal=row["goal"],
@@ -503,6 +532,7 @@ def _row_to_task(row: sqlite3.Row) -> Task:
 def _row_to_schedule(row: sqlite3.Row) -> dict[str, Any]:
     return {
         "id": row["id"],
+        "name": row["name"],
         "task_template": row["task_template"],
         "cron_expression": row["cron_expression"],
         "enabled": bool(row["enabled"]),
@@ -523,6 +553,7 @@ def _row_to_schedule(row: sqlite3.Row) -> dict[str, Any]:
 
 def _row_to_trigger(row: sqlite3.Row) -> dict[str, Any]:
     import json
+
     return {
         "id": row["id"],
         "trigger_type": row["trigger_type"],
@@ -539,3 +570,23 @@ def _row_to_trigger(row: sqlite3.Row) -> dict[str, Any]:
             else None
         ),
     }
+
+
+def _row_to_trigger_event(row: sqlite3.Row) -> dict[str, Any]:
+    import json
+
+    return {
+        "id": row["id"],
+        "trigger_id": row["trigger_id"],
+        "event_type": row["event_type"],
+        "event_data": (
+            json.loads(row["event_data"]) if row["event_data"] else {}
+        ),
+        "created_at": datetime.fromisoformat(row["created_at"]),
+    }
+
+
+def _parse(dt_str: str | None) -> datetime | None:
+    if dt_str is None:
+        return None
+    return datetime.fromisoformat(dt_str)

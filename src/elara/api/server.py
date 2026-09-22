@@ -1,4 +1,4 @@
-﻿from functools import lru_cache
+from functools import lru_cache
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
@@ -9,11 +9,36 @@ from elara.config import ElaraSettings
 from elara.core import ElaraCore
 from elara.providers import create_provider_router
 
-
 app = FastAPI(
     title="ELARA API",
     version="0.1.0",
 )
+
+# ── Task engine store (initialized lazily) ─────────────────────────
+task_store = None
+
+
+def init_task_store(db_path: str = "data/tasks.db") -> None:
+    """Initialize the task store. Call once at startup."""
+    global task_store
+    from elara.tasks.repository import TaskStore
+    task_store = TaskStore(db_path=db_path)
+
+
+def get_task_store() -> "TaskStore":
+    """Get the shared task store instance."""
+    from elara.api import server as _server_module
+    if _server_module.task_store is None:
+        raise RuntimeError("Task store not initialized. Call init_task_store() first.")
+    return _server_module.task_store
+
+
+# ── Import and register task routes ────────────────────────────────
+# Module-level import is fine now that app is defined above.
+# The task_routes module doesn't import from server directly.
+from elara.api.task_routes import register_routes  # noqa: E402
+
+register_routes(app, get_task_store)  # noqa: E402
 
 
 class ChatRequest(BaseModel):
@@ -221,5 +246,3 @@ async def live(websocket: WebSocket) -> None:
             })
         except Exception:
             pass
-
-

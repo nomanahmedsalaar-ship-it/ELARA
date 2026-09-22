@@ -1,0 +1,372 @@
+"""Task API — REST endpoints for task management."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, Query, status
+from pydantic import BaseModel, Field
+
+from elara.tasks import (
+    Task,
+    TaskPriority,
+    TaskStatus,
+    create_task,
+    get_task,
+    list_tasks,
+    cancel_task,
+    resume_task,
+    get_pending_tasks,
+    get_recoverable_tasks,
+)
+from elara.tasks.repository import TaskStore
+from elara.tasks.service import _TaskNotFoundError, _InvalidTransitionError, fail_task
+
+# ── Pydantic Models ────────────────────────────────────────────────
+
+class TaskCreateRequest(BaseModel):
+    goal: str = Field(min_length=1, max_length=10000)
+    priority: TaskPriority = Field(default=TaskPriority.MEDIUM)
+    metadata: dict[str, Any] | None = Field(default=None)
+
+
+class TaskUpdateRequest(BaseModel):
+    goal: str | None = Field(default=None, max_length=10000)
+    priority: TaskPriority | None = None
+    metadata: dict[str, Any] | None = None
+
+
+class TaskResponse(BaseModel):
+    id: str
+    goal: str
+    status: TaskStatus
+    priority: TaskPriority
+    created_at: str
+    updated_at: str
+    started_at: str | None
+    completed_at: str | None
+    result: str | None
+    error: str | None
+    metadata: dict[str, Any]
+
+
+class TaskListResponse(BaseModel):
+    tasks: list[TaskResponse]
+    total: int
+    page: int = 1
+    page_size: int = 50
+
+
+class ScheduleCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    cron: str = Field(min_length=1, max_length=500)
+    task_goal: str = Field(min_length=1, max_length=10000)
+    enabled: bool = Field(default=True)
+
+
+class ScheduleUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, max_length=200)
+    cron: str | None = Field(default=None, max_length=500)
+    task_goal: str | None = Field(default=None, max_length=10000)
+    enabled: bool | None = None
+
+
+class ScheduleResponse(BaseModel):
+    id: str
+    name: str
+    cron: str
+    task_goal: str
+    enabled: bool
+    last_run_at: str | None
+    next_run_at: str | None
+    created_at: str
+    updated_at: str
+
+
+class ApprovalRequest(BaseModel):
+    response: str = Field(min_length=1, max_length=100)
+
+
+class ApprovalResponse(BaseModel):
+    task_id: str
+    status: TaskStatus
+    message: str
+
+
+class ErrorResponse(BaseModel):
+    error: str
+    detail: str | None = None
+
+
+# ── Priority conversion helpers ─────────────────────────────────────
+# TaskPriority is a StrEnum ("low"/"medium"/"high").
+# The service/repository layer uses int (0/1/2).
+# These helpers bridge the two representations at the API boundary.
+
+
+def priority_to_int(p: TaskPriority) -> int:
+    """Convert a TaskPriority StrEnum to the int used by the service layer."""
+    return {"low": 0, "medium": 1, "high": 2}.get(p.value, 0)
+
+
+def int_to_priority(v: int) -> TaskPriority:
+    """Convert an int (0/1/2) to the corresponding TaskPriority StrEnum."""
+    return TaskPriority("low") if v == 0 else TaskPriority("medium") if v == 1 else TaskPriority("high")
+
+
+# ── Route Registration ─────────────────────────────────────────────
+
+
+def register_routes(app: FastAPI, get_store: callable) -> None:
+    """Register all task-related routes on the given FastAPI app.
+
+    Args:
+        app: The FastAPI application instance.
+        get_store: A callable that returns the TaskStore instance.
+    """
+
+    # ── Health (registered FIRST to avoid being captured by /tasks/{task_id})
+    @app.get("/tasks/health")
+    def task_health() -> dict[str, Any]:
+        """Get task engine health status."""
+        store = get_store()
+        pending = len(get_pending_tasks(store))
+        recoverable = len(get_recoverable_tasks(store))
+        return {
+            "status": "ok",
+            "pending_tasks": pending,
+            "recoverable_tasks": recoverable,
+            "store_path": str(store.db_path),
+        }
+
+    # ── Task Endpoints ──────────────────────────────────────────────
+
+    @app.post("/tasks", response_model=TaskResponse, status_code=status.HTTP_201_CREATED)
+    def create_new_task(request: TaskCreateRequest) -> TaskResponse:
+        """Create a new background task."""
+        store = get_store()
+        try:
+            task = create_task(
+                store,
+                goal=request.goal.strip(),
+                priority=priority_to_int(request.priority),
+                metadata=request.metadata,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return _task_to_response(task)
+
+    @app.get("/tasks", response_model=TaskListResponse)
+    def list_tasks_endpoint(
+        status_filter: TaskStatus | None = Query(default=None, alias="status"),
+        priority: TaskPriority | None = Query(default=None),
+        page: int = Query(default=1, ge=1),
+        page_size: int = Query(default=50, ge=1, le=200),
+    ) -> TaskListResponse:
+        """List tasks with optional filters."""
+        store = get_store()
+        tasks = list_tasks(
+            store,
+            status=status_filter,
+            priority_min=0 if priority is None else priority_to_int(priority),
+            priority_max=2 if priority is None else priority_to_int(priority),
+            limit=page_size,
+        )
+        start = (page - 1) * page_size
+        end = start + page_size
+        paginated = tasks[start:end]
+        return TaskListResponse(
+            tasks=[_task_to_response(t) for t in paginated],
+            total=len(tasks),
+            page=page,
+            page_size=page_size,
+        )
+
+    @app.get("/tasks/{task_id}", response_model=TaskResponse)
+    def get_task_endpoint(task_id: str) -> TaskResponse:
+        """Get a single task by ID."""
+        store = get_store()
+        task = get_task(store, task_id)
+        if task is None:
+            raise HTTPException(status_code=404, detail="Task not found")
+        return _task_to_response(task)
+
+    @app.delete("/tasks/{task_id}", response_model=dict[str, Any])
+    def cancel_task_endpoint(task_id: str) -> dict[str, Any]:
+        """Cancel a pending or running task."""
+        store = get_store()
+        try:
+            task = cancel_task(store, task_id)
+        except _InvalidTransitionError:
+            raise HTTPException(
+                status_code=409,
+                detail="Task cannot be cancelled in its current state",
+            ) from None
+        except _TaskNotFoundError:
+            raise HTTPException(status_code=404, detail="Task not found") from None
+        if task is None:
+            raise HTTPException(status_code=404, detail="Task not found")
+        return {"id": task.id, "status": task.status, "message": "Task cancelled"}
+
+    @app.post("/tasks/{task_id}/approval", response_model=ApprovalResponse)
+    def approve_task_endpoint(
+        task_id: str,
+        request: ApprovalRequest,
+    ) -> ApprovalResponse:
+        """Provide approval for a WAITING_APPROVAL task and resume it."""
+        store = get_store()
+        task = get_task(store, task_id)
+        if task is None:
+            raise HTTPException(status_code=404, detail="Task not found")
+
+        if task.status != TaskStatus.WAITING_APPROVAL:
+            raise HTTPException(
+                status_code=409,
+                detail="Task is not waiting for approval",
+            )
+
+        resp = request.response.strip().lower()
+        if resp not in ("yes", "no", "approved", "denied"):
+            raise HTTPException(
+                status_code=400,
+                detail="Approval response must be 'yes' or 'no'",
+            )
+
+        approved = resp in ("yes", "approved")
+
+        if not approved:
+            fail_task(store, task_id, "Approval denied by user")
+            updated = get_task(store, task_id)
+            return ApprovalResponse(
+                task_id=task_id,
+                status=updated.status,
+                message="Approval denied. Task marked as failed.",
+            )
+
+        try:
+            resume_task(store, task_id)
+            updated = get_task(store, task_id)
+            return ApprovalResponse(
+                task_id=task_id,
+                status=updated.status,
+                message="Approval granted. Task resumed.",
+            )
+        except _InvalidTransitionError:
+            raise HTTPException(
+                status_code=409,
+                detail="Cannot resume task in its current state",
+            ) from None
+
+    # ── Schedule Endpoints ─────────────────────────────────────────
+
+    @app.post("/schedules", response_model=ScheduleResponse, status_code=status.HTTP_201_CREATED)
+    def create_schedule_endpoint(request: ScheduleCreateRequest) -> ScheduleResponse:
+        """Create a new scheduled task."""
+        store = get_store()
+        try:
+            schedule_id = _generate_schedule_id(request.name)
+            store.create_schedule(
+                schedule_id=schedule_id,
+                name=request.name,
+                task_template=request.task_goal.strip(),
+                cron_expression=request.cron.strip(),
+            )
+            sched = store.get_schedule(schedule_id)
+            if sched is None:
+                raise RuntimeError("Failed to create schedule")
+            return _schedule_to_response(sched)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/schedules", response_model=list[ScheduleResponse])
+    def list_schedules_endpoint(enabled_only: bool = Query(default=True)) -> list[ScheduleResponse]:
+        """List all schedules."""
+        store = get_store()
+        schedules = store.list_schedules(enabled_only=enabled_only)
+        return [_schedule_to_response(s) for s in schedules]
+
+    @app.get("/schedules/{schedule_id}", response_model=ScheduleResponse)
+    def get_schedule_endpoint(schedule_id: str) -> ScheduleResponse:
+        """Get a single schedule by ID."""
+        store = get_store()
+        sched = store.get_schedule(schedule_id)
+        if sched is None:
+            raise HTTPException(status_code=404, detail="Schedule not found")
+        return _schedule_to_response(sched)
+
+    @app.delete("/schedules/{schedule_id}", response_model=dict[str, Any])
+    def delete_schedule_endpoint(schedule_id: str) -> dict[str, Any]:
+        """Delete a schedule."""
+        store = get_store()
+        deleted = store.delete_schedule(schedule_id)
+        if not deleted:
+            raise HTTPException(status_code=404, detail="Schedule not found")
+        return {"id": schedule_id, "message": "Schedule deleted"}
+
+    @app.patch("/schedules/{schedule_id}", response_model=ScheduleResponse)
+    def update_schedule_endpoint(
+        schedule_id: str,
+        request: ScheduleUpdateRequest,
+    ) -> ScheduleResponse:
+        """Update a schedule."""
+        store = get_store()
+        sched = store.update_schedule(
+            schedule_id=schedule_id,
+            name=request.name,
+            task_template=request.task_goal.strip() if request.task_goal else None,
+            cron_expression=request.cron.strip() if request.cron else None,
+            enabled=request.enabled,
+        )
+        if sched is None:
+            raise HTTPException(status_code=404, detail="Schedule not found")
+        return _schedule_to_response(sched)
+
+
+# ── Helpers ────────────────────────────────────────────────────────
+
+
+def _task_to_response(task: Task) -> TaskResponse:
+    return TaskResponse(
+        id=task.id,
+        goal=task.goal,
+        status=task.status,
+        priority=int_to_priority(task.priority),
+        created_at=_fmt_iso(task.created_at),
+        updated_at=_fmt_iso(task.updated_at),
+        started_at=_fmt_iso(task.started_at),
+        completed_at=_fmt_iso(task.completed_at),
+        result=task.result,
+        error=task.error,
+        metadata=task.metadata,
+    )
+
+
+def _schedule_to_response(sched: dict[str, Any]) -> ScheduleResponse:
+    return ScheduleResponse(
+        id=sched["id"],
+        name=sched.get("name", sched["id"]),
+        cron=sched["cron_expression"],
+        task_goal=sched["task_template"],
+        enabled=sched["enabled"],
+        last_run_at=_fmt_iso(sched.get("last_run_at")),
+        next_run_at=_fmt_iso(sched.get("next_run_at")),
+        created_at=_fmt_iso(sched["created_at"]),
+        updated_at=_fmt_iso(sched["updated_at"]),
+    )
+
+
+def _fmt_iso(dt: Any) -> str | None:
+    if dt is None:
+        return None
+    if isinstance(dt, str):
+        return dt
+    return dt.isoformat()
+
+
+def _generate_schedule_id(name: str) -> str:
+    import hashlib
+    import re
+    safe = re.sub(r"[^a-zA-Z0-9_-]", "_", name.strip())
+    short = safe[:60]
+    hash_suffix = hashlib.sha256(name.encode()).hexdigest()[:8]
+    return f"sched_{short}_{hash_suffix}"

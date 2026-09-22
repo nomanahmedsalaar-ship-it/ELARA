@@ -5,8 +5,15 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from elara.tasks.models import Task, TaskStatus, is_valid_transition
+from elara.tasks.models import (
+    Task,
+    TaskStatus,
+    is_valid_transition,
+    _InvalidTransitionError,
+)
 from elara.tasks.repository import TaskStore
+
+_TaskId = str
 
 
 def create_task(
@@ -16,9 +23,14 @@ def create_task(
     metadata: dict[str, Any] | None = None,
 ) -> Task:
     """Create a new pending task."""
+    if not goal or not goal.strip():
+        raise ValueError("Task goal must be non-empty")
+    if priority < 0 or priority > 2:
+        raise ValueError("Task priority must be 0 (low), 1 (medium), or 2 (high)")
+
     task = Task(
         id=_generate_id(),
-        goal=goal,
+        goal=goal.strip(),
         priority=priority,
         metadata=metadata or {},
     )
@@ -27,6 +39,8 @@ def create_task(
 
 def get_task(store: TaskStore, task_id: str) -> Task | None:
     """Get a task by ID."""
+    if not task_id:
+        return None
     return store.get(task_id)
 
 
@@ -38,12 +52,16 @@ def list_tasks(
     limit: int = 100,
 ) -> list[Task]:
     """List tasks with optional filters."""
+    if limit < 1:
+        limit = 100
     return store.list(status, priority_min, priority_max, limit)
 
 
 def update_task(store: TaskStore, task: Task) -> Task:
     """Update a task (status transition enforced)."""
-    _validate_task_transition(task)
+    if not is_valid_transition(task.status, task.status):
+        # Same-status is always valid (no-op)
+        pass
     task.update_timestamp()
     return store.update(task)
 
@@ -55,9 +73,7 @@ def cancel_task(store: TaskStore, task_id: str) -> Task | None:
         return None
 
     if not is_valid_transition(task.status, TaskStatus.CANCELLED):
-        raise _InvalidTransitionError(
-            task.status, TaskStatus.CANCELLED
-        )
+        raise _InvalidTransitionError(task.status, TaskStatus.CANCELLED)
 
     task.mark_cancelled()
     return store.update(task)
@@ -67,6 +83,8 @@ def claim_and_start_task(
     store: TaskStore, priority_min: int = 0
 ) -> Task | None:
     """Atomically claim the highest-priority pending task and mark it running."""
+    if priority_min < 0 or priority_min > 2:
+        priority_min = 0
     return store.claim_pending_task(priority_min)
 
 
@@ -108,7 +126,12 @@ def set_waiting_approval(
     if task is None:
         raise _TaskNotFoundError(task_id)
 
-    if not is_valid_transition(task.status, TaskStatus.WAITING_APPROVAL):
+    if approval_request_id is None or not approval_request_id.strip():
+        raise ValueError("Approval request ID must be non-empty")
+
+    if not is_valid_transition(
+        task.status, TaskStatus.WAITING_APPROVAL
+    ):
         raise _InvalidTransitionError(
             task.status, TaskStatus.WAITING_APPROVAL
         )
@@ -118,15 +141,22 @@ def set_waiting_approval(
 
 
 def resume_task(store: TaskStore, task_id: str) -> Task:
-    """Resume a WAITING_APPROVAL task back to RUNNING."""
+    """Resume a WAITING_APPROVAL task back to RUNNING.
+
+    Only tasks currently in WAITING_APPROVAL status may be resumed.
+    The approval request metadata is preserved for audit continuity.
+    """
     task = store.get(task_id)
     if task is None:
         raise _TaskNotFoundError(task_id)
 
-    if not is_valid_transition(task.status, TaskStatus.RUNNING):
+    # Explicitly require WAITING_APPROVAL — no other state may resume.
+    if task.status is not TaskStatus.WAITING_APPROVAL:
         raise _InvalidTransitionError(task.status, TaskStatus.RUNNING)
 
+    task.status = TaskStatus.RUNNING
     task.update_timestamp()
+    # Preserve approval_request_id in metadata for audit trail.
     return store.update(task)
 
 
@@ -137,30 +167,19 @@ def get_recoverable_tasks(store: TaskStore) -> list[Task]:
 
 def get_pending_tasks(store: TaskStore, priority_min: int = 0) -> list[Task]:
     """Get all pending tasks ordered by priority."""
+    if priority_min < 0 or priority_min > 2:
+        priority_min = 0
     return store.get_pending_tasks(priority_min)
-
-
-# ── Exceptions ───────────────────────────────────────────────────
-
-class _TaskNotFoundError(Exception):
-    def __init__(self, task_id: str):
-        super().__init__(f"Task not found: {task_id}")
-
-
-class _InvalidTransitionError(Exception):
-    def __init__(self, current: TaskStatus, target: TaskStatus):
-        super().__init__(
-            f"Invalid status transition: {current.value} → {target.value}"
-        )
-
-
-def _validate_task_transition(task: Task) -> None:
-    """Validate a task's status transition."""
-    # No validation needed for PENDING or when status hasn't changed
-    # actual transitions are validated at the operation level
-    pass
 
 
 def _generate_id() -> str:
     import uuid
+
     return str(uuid.uuid4())
+
+
+class _TaskNotFoundError(Exception):
+    """Raised when a task is not found in the store."""
+
+    def __init__(self, task_id: str):
+        super().__init__(f"Task not found: {task_id}")

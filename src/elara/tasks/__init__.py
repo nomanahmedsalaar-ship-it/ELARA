@@ -1,6 +1,6 @@
 """Task Engine — background task execution system for ELARA."""
 
-from elara.tasks.models import Task, TaskStatus, is_valid_transition
+from elara.tasks.models import Task, TaskStatus, TaskPriority, is_valid_transition
 from elara.tasks.repository import TaskStore
 from elara.tasks.service import (
     cancel_task,
@@ -16,10 +16,13 @@ from elara.tasks.service import (
     set_waiting_approval,
     update_task,
 )
+from elara.tasks.triggers import TriggerRegistry, TriggerEngine
+from elara.tasks.scheduler import TaskScheduler
 
 __all__ = [
     "Task",
     "TaskStatus",
+    "TaskPriority",
     "is_valid_transition",
     "TaskStore",
     "create_task",
@@ -34,4 +37,7 @@ __all__ = [
     "get_recoverable_tasks",
     "resume_task",
     "set_waiting_approval",
+    "TriggerRegistry",
+    "TriggerEngine",
+    "TaskScheduler",
 ]
