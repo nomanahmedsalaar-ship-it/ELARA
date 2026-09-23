@@ -2,17 +2,14 @@ from functools import lru_cache
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
 
 from elara.config import ElaraSettings
 from elara.core import ElaraCore
 from elara.providers import create_provider_router
-
-app = FastAPI(
-    title="ELARA API",
-    version="0.1.0",
-)
 
 # ── Task engine store (initialized lazily) ─────────────────────────
 task_store = None
@@ -32,6 +29,24 @@ def get_task_store() -> "TaskStore":
         raise RuntimeError("Task store not initialized. Call init_task_store() first.")
     return _server_module.task_store
 
+
+# ── Lifespan: auto-initialize task store on startup ─────────────────
+# Ensures task routes work without manual init_task_store() call.
+# Preserves existing behavior: production environments may call
+# init_task_store() explicitly before the server starts.
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_task_store()
+    yield
+
+
+app = FastAPI(
+    title="ELARA API",
+    version="0.1.0",
+    lifespan=lifespan,
+)
 
 # ── Import and register task routes ────────────────────────────────
 # Module-level import is fine now that app is defined above.
