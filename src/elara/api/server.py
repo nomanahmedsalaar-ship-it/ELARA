@@ -1,4 +1,4 @@
-from functools import lru_cache
+﻿from functools import lru_cache
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
@@ -11,8 +11,9 @@ from elara.config import ElaraSettings
 from elara.core import ElaraCore
 from elara.providers import create_provider_router
 
-# ── Task engine store (initialized lazily) ─────────────────────────
+# â”€â”€ Task engine store (initialized lazily) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 task_store = None
+task_worker = None
 
 
 def init_task_store(db_path: str = "data/tasks.db") -> None:
@@ -22,6 +23,12 @@ def init_task_store(db_path: str = "data/tasks.db") -> None:
     task_store = TaskStore(db_path=db_path)
 
 
+def get_task_worker():
+    from elara.api import server as _server_module
+    if _server_module.task_worker is None:
+        raise RuntimeError("Task worker not initialized. Call startup first.")
+    return _server_module.task_worker
+
 def get_task_store() -> "TaskStore":
     """Get the shared task store instance."""
     from elara.api import server as _server_module
@@ -30,7 +37,7 @@ def get_task_store() -> "TaskStore":
     return _server_module.task_store
 
 
-# ── Lifespan: auto-initialize task store on startup ─────────────────
+# â”€â”€ Lifespan: auto-initialize task store on startup â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 # Ensures task routes work without manual init_task_store() call.
 # Preserves existing behavior: production environments may call
 # init_task_store() explicitly before the server starts.
@@ -38,8 +45,27 @@ def get_task_store() -> "TaskStore":
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    global task_worker
     init_task_store()
-    yield
+    core = get_core()
+    if core.execution_planning_service is not None:
+        from elara.tasks.worker import TaskWorker
+        task_worker = TaskWorker(
+            store=get_task_store(),
+            planning_service=core.execution_planning_service,
+            execution_service=core.execution_service,
+            bridge=core.execution_bridge,
+            tool_decision_service=core.tool_decision_service,
+            tool_loop=core.tool_loop,
+            agent_orchestrator=core.agent_orchestrator,
+        )
+        task_worker.start()
+    try:
+        yield
+    finally:
+        if task_worker is not None:
+            task_worker.stop()
+            task_worker = None
 
 
 app = FastAPI(
@@ -48,12 +74,12 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# ── Import and register task routes ────────────────────────────────
+# â”€â”€ Import and register task routes â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 # Module-level import is fine now that app is defined above.
 # The task_routes module doesn't import from server directly.
 from elara.api.task_routes import register_routes  # noqa: E402
 
-register_routes(app, get_task_store)  # noqa: E402
+register_routes(app, get_task_store, get_task_worker)  # noqa: E402
 
 
 class ChatRequest(BaseModel):

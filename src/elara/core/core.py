@@ -1,4 +1,4 @@
-from elara.bootstrap.manager import BootstrapManager
+﻿from elara.bootstrap.manager import BootstrapManager
 from elara.bootstrap.controller import BootstrapController
 from elara.bootstrap.startup import BootstrapStartup
 from pathlib import Path
@@ -56,6 +56,7 @@ from elara.tools import (
     ToolProtocol,
 )
 from elara.core.task_router import TaskRouter
+from elara.tools.approval_manager import ApprovalManager
 
 
 class ElaraCore:
@@ -138,7 +139,11 @@ class ElaraCore:
         self.tool_protocol = ToolProtocol()
         self.tool_executor = ToolExecutor(self.tool_registry)
 
-        self.execution_bridge = ExecutionBridge(self.tool_executor)
+        self.approval_manager = ApprovalManager()
+        self.execution_bridge = ExecutionBridge(
+            self.tool_executor,
+            approval_manager=self.approval_manager,
+        )
 
         if execution_planner is not None:
             self.execution_planner = execution_planner

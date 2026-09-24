@@ -69,7 +69,7 @@ class ExecutionBridge:
 
         arguments = dict(step.arguments)
 
-        if self.approval_manager is not None and self._is_controlled_tool(step.tool_name):
+        if self.approval_manager is not None and self._is_approval_required_tool(step.tool_name):
             target = self._extract_target(step.tool_name, arguments)
             request = self.approval_manager.create_request(
                 action=step.tool_name,
@@ -170,16 +170,13 @@ class ExecutionBridge:
         self._pending_request = None
         self._pending_step = None
 
-    def _is_controlled_tool(self, tool_name: str) -> bool:
+    def _is_approval_required_tool(self, tool_name: str) -> bool:
         if tool_name is None:
             return False
         from elara.tools.safety_policy import ToolSafetyPolicy
 
         policy = ToolSafetyPolicy()
-        return (
-            tool_name in policy.CONTROLLED_WRITE_TOOLS
-            or tool_name in policy.RESTRICTED_TOOLS
-        )
+        return tool_name in policy.CONTROLLED_WRITE_TOOLS
 
     def _extract_target(self, tool_name: str, arguments: dict) -> str:
         if tool_name in ("file_edit", "file_delete"):

@@ -1,4 +1,4 @@
-"""Task API — REST endpoints for task management."""
+﻿"""Task API â€” REST endpoints for task management."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from elara.tasks import (
 from elara.tasks.repository import TaskStore
 from elara.tasks.service import _TaskNotFoundError, _InvalidTransitionError, fail_task
 
-# ── Pydantic Models ────────────────────────────────────────────────
+# â”€â”€ Pydantic Models â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 class TaskCreateRequest(BaseModel):
     goal: str = Field(min_length=1, max_length=10000)
@@ -98,7 +98,7 @@ class ErrorResponse(BaseModel):
     detail: str | None = None
 
 
-# ── Priority conversion helpers ─────────────────────────────────────
+# â”€â”€ Priority conversion helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 # TaskPriority is a StrEnum ("low"/"medium"/"high").
 # The service/repository layer uses int (0/1/2).
 # These helpers bridge the two representations at the API boundary.
@@ -114,18 +114,19 @@ def int_to_priority(v: int) -> TaskPriority:
     return TaskPriority("low") if v == 0 else TaskPriority("medium") if v == 1 else TaskPriority("high")
 
 
-# ── Route Registration ─────────────────────────────────────────────
+# â”€â”€ Route Registration â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 
-def register_routes(app: FastAPI, get_store: callable) -> None:
+def register_routes(app: FastAPI, get_store: callable, get_worker: callable | None = None) -> None:
     """Register all task-related routes on the given FastAPI app.
 
     Args:
         app: The FastAPI application instance.
         get_store: A callable that returns the TaskStore instance.
+        get_worker: Optional callable that returns the TaskWorker instance.
     """
 
-    # ── Health (registered FIRST to avoid being captured by /tasks/{task_id})
+    # â”€â”€ Health (registered FIRST to avoid being captured by /tasks/{task_id})
     @app.get("/tasks/health")
     def task_health() -> dict[str, Any]:
         """Get task engine health status."""
@@ -139,7 +140,7 @@ def register_routes(app: FastAPI, get_store: callable) -> None:
             "store_path": str(store.db_path),
         }
 
-    # ── Task Endpoints ──────────────────────────────────────────────
+    # â”€â”€ Task Endpoints â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     @app.post("/tasks", response_model=TaskResponse, status_code=status.HTTP_201_CREATED)
     def create_new_task(request: TaskCreateRequest) -> TaskResponse:
@@ -244,7 +245,16 @@ def register_routes(app: FastAPI, get_store: callable) -> None:
             )
 
         try:
-            resume_task(store, task_id)
+            worker = None
+            if get_worker is not None:
+                try:
+                    worker = get_worker()
+                except RuntimeError:
+                    worker = None
+            if worker is not None and task.metadata.get("current_step_id"):
+                worker.resume_approved_task(task_id, resp)
+            else:
+                resume_task(store, task_id)
             updated = get_task(store, task_id)
             return ApprovalResponse(
                 task_id=task_id,
@@ -257,7 +267,7 @@ def register_routes(app: FastAPI, get_store: callable) -> None:
                 detail="Cannot resume task in its current state",
             ) from None
 
-    # ── Schedule Endpoints ─────────────────────────────────────────
+    # â”€â”€ Schedule Endpoints â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     @app.post("/schedules", response_model=ScheduleResponse, status_code=status.HTTP_201_CREATED)
     def create_schedule_endpoint(request: ScheduleCreateRequest) -> ScheduleResponse:
@@ -322,7 +332,7 @@ def register_routes(app: FastAPI, get_store: callable) -> None:
         return _schedule_to_response(sched)
 
 
-# ── Helpers ────────────────────────────────────────────────────────
+# â”€â”€ Helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 
 def _task_to_response(task: Task) -> TaskResponse:
