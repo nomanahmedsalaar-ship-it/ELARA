@@ -115,6 +115,7 @@ class TaskWorker:
             # Select the agent through the canonical agent router.
             # The worker retains its approval-aware execution loop.
             agent_runtime = None
+            agent_context = None
             if self.agent_orchestrator is not None:
                 agent = self.agent_orchestrator.select_agent(goal)
                 agent_context = self.agent_orchestrator.build_agent_context(agent)
@@ -126,7 +127,7 @@ class TaskWorker:
                 self.store.update(task)
 
             # Plan the execution
-            plan = self.planning_service.plan(goal)
+            plan = self.planning_service.plan(goal, agent_context=agent_context)
 
             # Execute the plan step by step, handling approval pauses
             result = self._execute_plan_with_approval(
