@@ -91,3 +91,106 @@ def test_planning_service_forwards_execute_time_context():
 
     assert result.context is context
     assert context.require("calculate") == result.results[0]
+
+def test_planning_service_retries_when_first_plan_is_invalid():
+    goal = ExecutionGoal(description="Calculate 6 * 7")
+
+    invalid_plan = ExecutionPlan(
+        goal=goal,
+        steps=(
+            ExecutionStep(
+                id="report",
+                description="Report the result",
+                tool_name=None,
+            ),
+        ),
+    )
+
+    valid_plan = ExecutionPlan(
+        goal=goal,
+        steps=(
+            ExecutionStep(
+                id="calculate",
+                description="Run calculator",
+                tool_name="calculator",
+                arguments=(("expression", "6 * 7"),),
+            ),
+        ),
+    )
+
+    class RetryingPlanner:
+        def __init__(self):
+            self.calls = []
+
+        def plan(self, goal, execution_feedback=None, agent_context=None):
+            self.calls.append(execution_feedback)
+            if len(self.calls) == 1:
+                return invalid_plan
+            return valid_plan
+
+    planner = RetryingPlanner()
+    registry = ToolRegistry()
+    registry.register(CalculatorTool())
+    executor = ToolExecutor(registry)
+    bridge = ExecutionBridge(executor)
+
+    service = ExecutionPlanningService(
+        planner=planner,
+        validator=ExecutionPlanValidator(),
+        execution_service=ExecutionService(bridge),
+        max_validation_retries=1,
+    )
+
+    assert service.plan(goal) == valid_plan
+    assert len(planner.calls) == 2
+    assert planner.calls[0] is None
+    assert planner.calls[1] is not None
+    assert planner.calls[1].success is False
+    assert planner.calls[1].status.value == "failed"
+    assert "no tool" in planner.calls[1].error.lower()
+
+
+def test_planning_service_stops_after_validation_retry_limit():
+    goal = ExecutionGoal(description="Calculate 6 * 7")
+
+    invalid_plan = ExecutionPlan(
+        goal=goal,
+        steps=(
+            ExecutionStep(
+                id="report",
+                description="Report the result",
+                tool_name=None,
+            ),
+        ),
+    )
+
+    class AlwaysInvalidPlanner:
+        def __init__(self):
+            self.calls = 0
+
+        def plan(self, goal, execution_feedback=None, agent_context=None):
+            self.calls += 1
+            return invalid_plan
+
+    planner = AlwaysInvalidPlanner()
+
+    registry = ToolRegistry()
+    registry.register(CalculatorTool())
+    executor = ToolExecutor(registry)
+    bridge = ExecutionBridge(executor)
+
+    service = ExecutionPlanningService(
+        planner=planner,
+        validator=ExecutionPlanValidator(),
+        execution_service=ExecutionService(bridge),
+        max_validation_retries=1,
+    )
+
+    try:
+        service.plan(goal)
+    except ValueError as exc:
+        assert "no tool" in str(exc).lower()
+    else:
+        raise AssertionError("Expected validation failure")
+
+    assert planner.calls == 2

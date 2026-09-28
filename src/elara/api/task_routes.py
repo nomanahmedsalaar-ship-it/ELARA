@@ -236,14 +236,29 @@ def register_routes(app: FastAPI, get_store: callable, get_worker: callable | No
         approved = resp in ("yes", "approved")
 
         if not approved:
-            fail_task(store, task_id, "Approval denied by user")
+            try:
+                worker = None
+                if get_worker is not None:
+                    try:
+                        worker = get_worker()
+                    except RuntimeError:
+                        worker = None
+                if worker is not None and task.metadata.get("current_step_id"):
+                    worker.resume_approved_task(task_id, resp)
+                else:
+                    cancel_task(store, task_id)
+            except _InvalidTransitionError:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Cannot cancel task in its current state",
+                ) from None
+
             updated = get_task(store, task_id)
             return ApprovalResponse(
                 task_id=task_id,
                 status=updated.status,
-                message="Approval denied. Task marked as failed.",
+                message="Approval denied. Task cancelled.",
             )
-
         try:
             worker = None
             if get_worker is not None:

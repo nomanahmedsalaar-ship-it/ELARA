@@ -81,3 +81,78 @@ def test_runtime_rejects_heartbeat_before_start():
         assert str(exc) == "Agent must be running"
     else:
         raise AssertionError("Expected RuntimeError")
+
+def test_runtime_start_is_idempotent_when_already_running():
+    bus = AgentSignalBus()
+    events = []
+    bus.subscribe(events.append)
+
+    runtime = AgentRuntime(make_agent(), signal_bus=bus)
+    runtime.start()
+    runtime.start()
+
+    assert runtime.status == AgentStatus.RUNNING
+    assert [event.event_type for event in events] == ["agent.started"]
+
+def test_runtime_rejects_complete_before_start():
+    runtime = AgentRuntime(make_agent())
+
+    try:
+        runtime.complete()
+    except RuntimeError as exc:
+        assert str(exc) == "Agent must be running"
+    else:
+        raise AssertionError("Expected RuntimeError")
+
+def test_runtime_rejects_failure_before_start():
+    runtime = AgentRuntime(make_agent())
+
+    try:
+        runtime.fail("Test failure")
+    except RuntimeError as exc:
+        assert str(exc) == "Agent must be running"
+    else:
+        raise AssertionError("Expected RuntimeError")
+
+def test_runtime_rejects_restart_after_failure():
+    runtime = AgentRuntime(make_agent())
+
+    runtime.start()
+    runtime.fail("Test failure")
+
+    try:
+        runtime.start()
+    except RuntimeError as exc:
+        assert str(exc) == "Cannot start agent from state: failed"
+    else:
+        raise AssertionError("Expected RuntimeError")
+
+def test_runtime_can_restart_after_completion():
+    bus = AgentSignalBus()
+    events = []
+    bus.subscribe(events.append)
+
+    runtime = AgentRuntime(make_agent(), signal_bus=bus)
+    runtime.start()
+    runtime.complete("First task completed")
+    runtime.start()
+
+    assert runtime.status == AgentStatus.RUNNING
+    assert [event.event_type for event in events] == [
+        "agent.started",
+        "agent.completed",
+        "agent.started",
+    ]
+
+def test_runtime_rejects_heartbeat_after_failure():
+    runtime = AgentRuntime(make_agent())
+
+    runtime.start()
+    runtime.fail("Test failure")
+
+    try:
+        runtime.heartbeat()
+    except RuntimeError as exc:
+        assert str(exc) == "Agent must be running"
+    else:
+        raise AssertionError("Expected RuntimeError")

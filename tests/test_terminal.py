@@ -53,3 +53,11 @@ def test_terminal_tool_reports_command_failure():
 
     assert result.success is False
     assert result.error
+
+def test_terminal_schema_exposes_policy_allowed_commands():
+    tool = TerminalTool()
+
+    description = tool.schema.parameters[0].description
+
+    for command in tool.policy._allowed_commands:
+        assert command in description

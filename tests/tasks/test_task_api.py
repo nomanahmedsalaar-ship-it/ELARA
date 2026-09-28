@@ -1,4 +1,4 @@
-"""Tests for the Task API endpoints."""
+﻿"""Tests for the Task API endpoints."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from elara.api.server import app, init_task_store, get_task_store
+import elara.api.server as server
 from elara.tasks import TaskStatus, TaskPriority
 from elara.tasks.repository import TaskStore
 
@@ -173,6 +174,58 @@ class TestTaskApproval:
         assert data["status"] == "running"
         assert data["message"] == "Approval granted. Task resumed."
 
+    def test_deny_waiting_approval_task_cancels(self, client):
+        create_resp = client.post("/tasks", json={"goal": "Approval denial test"})
+        task_id = create_resp.json()["id"]
+
+        store = get_task_store()
+        from elara.tasks import set_waiting_approval
+        set_waiting_approval(store, task_id, "req-deny-api")
+
+        response = client.post(
+            f"/tasks/{task_id}/approval",
+            json={"response": "no"},
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["status"] == "cancelled"
+        assert data["message"] == "Approval denied. Task cancelled."
+    def test_deny_waiting_approval_with_worker_delegates_to_worker(self, client, monkeypatch):
+        create_resp = client.post("/tasks", json={"goal": "Worker denial test"})
+        task_id = create_resp.json()["id"]
+
+        store = get_task_store()
+        from elara.tasks import set_waiting_approval
+        set_waiting_approval(store, task_id, "req-worker-deny")
+
+        task = store.get(task_id)
+        task.metadata["current_step_id"] = "step-1"
+        store.update(task)
+
+        class FakeWorker:
+            def __init__(self):
+                self.calls = []
+
+            def resume_approved_task(self, received_task_id, response):
+                self.calls.append((received_task_id, response))
+                from elara.tasks import cancel_task
+                cancel_task(store, received_task_id)
+
+        worker = FakeWorker()
+        monkeypatch.setattr(server, "task_worker", worker)
+
+        response = client.post(
+            f"/tasks/{task_id}/approval",
+            json={"response": "no"},
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["status"] == "cancelled"
+        assert data["message"] == "Approval denied. Task cancelled."
+        assert worker.calls == [(task_id, "no")]
+
     def test_approve_non_waiting_task(self, client):
         # Create a pending task (not waiting_approval)
         create_resp = client.post("/tasks", json={"goal": "Wrong state"})
@@ -290,3 +343,5 @@ class TestTaskHealth:
         assert data["status"] == "ok"
         assert "pending_tasks" in data
         assert "recoverable_tasks" in data
+
+

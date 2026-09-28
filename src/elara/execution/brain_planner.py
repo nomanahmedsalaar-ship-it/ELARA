@@ -1,4 +1,4 @@
-﻿from elara.agents.context import AgentExecutionContext
+from elara.agents.context import AgentExecutionContext
 from elara.brain import BrainProvider, BrainRequest
 from elara.execution.feedback import ExecutionFeedback
 from elara.execution.goal import ExecutionGoal
@@ -101,13 +101,18 @@ class BrainExecutionPlanner(ExecutionPlanner):
             "Each step must have:\n"
             '- "id": unique step identifier\n'
             '- "description": what the step does\n'
-            '- "tool": available tool name, or null when no tool is required\n'
+            '- "tool": an available tool name; never use null\n'
             '- "arguments": object containing tool arguments\n'
             '- "depends_on": array of step ids this step depends on\n\n'
             "Only use tools listed as available.\n"
             "Do not invent tools.\n"
             "Use dependencies when one step requires the result of another.\n"
-            "Keep the plan as small as possible.\n\n"
+            "Keep the plan as small as possible.\n"
+            "Every execution step must invoke an available tool.\n"
+            "Do not create tool-less steps for reporting, summarizing, or explaining results.\n"
+            "If a tool call already produces the information required by the goal, "
+            "do not add another tool step merely to report, format, display, or repeat that result.\n"
+            "Do not use terminal commands for reporting when the preceding tool output already contains the requested result.\n\n"
             "Tool safety rules:\n"
             "- file_read is strictly read-only. Never use it to modify, overwrite, replace, delete, move, or create files.\n"
             "- file_edit is the only tool for editing file contents.\n"
@@ -115,4 +120,5 @@ class BrainExecutionPlanner(ExecutionPlanner):
             "- Never claim that a read-only tool performed a modification.\n"
             "- Do not add mutation behavior to a read step."
         )
+
 

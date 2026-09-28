@@ -1,4 +1,4 @@
-﻿from elara.agents.agent import Agent
+from elara.agents.agent import Agent
 from elara.agents.context import AgentExecutionContext
 from elara.agents.registry import AgentRegistry
 from elara.agents.runtime import AgentRuntime
@@ -40,7 +40,7 @@ class AgentOrchestrator:
 
         runtime = self.runtimes.get(key)
 
-        if runtime is None:
+        if runtime is None or runtime.status.value in {"failed", "blocked"}:
             runtime = AgentRuntime(
                 agent,
                 signal_bus=self.signal_bus,
@@ -80,3 +80,4 @@ class AgentOrchestrator:
         except Exception as exc:
             runtime.fail(str(exc))
             raise
+

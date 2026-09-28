@@ -189,10 +189,7 @@ class TriggerRegistry:
             )
 
             # Update last triggered time for cooldown
-            self.store.update_trigger(
-                trigger_id=trigger_id,
-                lastTriggered_at=now,
-            )
+            self.store.set_last_fired_at(trigger_id)
 
         if created_tasks:
             return created_tasks[0]
@@ -239,7 +236,10 @@ class TriggerRegistry:
         if last_fired is None:
             return True
 
-        last_dt = datetime.fromisoformat(last_fired)
+        if isinstance(last_fired, datetime):
+            last_dt = last_fired
+        else:
+            last_dt = datetime.fromisoformat(last_fired)
         elapsed = (now - last_dt).total_seconds()
 
         # If fired within 5 seconds, check for duplicates

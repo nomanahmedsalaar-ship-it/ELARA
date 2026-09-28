@@ -34,7 +34,8 @@ class TerminalTool(Tool):
                     type="string",
                     description=(
                         "A permitted Windows PowerShell command. "
-                        "Only approved commands are executable."
+                        "Only approved commands are executable. "
+                        f"Allowed commands: {', '.join(sorted(self.policy._allowed_commands))}."
                     ),
                     required=True,
                 ),
@@ -110,3 +111,4 @@ class TerminalTool(Tool):
                 output="",
                 error=f"Terminal execution failed: {exc}",
             )
+

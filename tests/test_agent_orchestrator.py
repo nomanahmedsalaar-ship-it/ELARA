@@ -3,6 +3,7 @@ import pytest
 from elara.agents.agent import Agent
 from elara.agents.orchestrator import AgentOrchestrator
 from elara.agents.runtime import AgentRuntime
+from elara.agents.status import AgentStatus
 from elara.agents.registry import AgentRegistry
 from elara.execution.goal import ExecutionGoal
 from elara.execution.planning_service import ExecutionPlanningService
@@ -157,3 +158,122 @@ def test_orchestrator_selects_highest_scoring_agent():
     )
 
     assert selected == advanced
+
+def test_get_runtime_replaces_failed_runtime():
+    registry = make_registry()
+    planning_service = FakePlanningService()
+
+    orchestrator = AgentOrchestrator(
+        registry=registry,
+        planning_service=planning_service,
+    )
+
+    agent = orchestrator.select_agent(ExecutionGoal("calculate 10 + 20"))
+
+    first_runtime = orchestrator._get_runtime(agent)
+    first_runtime.start()
+    first_runtime.fail("test failure")
+
+    second_runtime = orchestrator._get_runtime(agent)
+
+    assert second_runtime is not first_runtime
+    assert second_runtime.status == AgentStatus.CREATED
+    assert orchestrator.runtimes["calculator"] is second_runtime
+
+
+def test_execute_completes_runtime_after_successful_planning():
+    registry = make_registry()
+    planning_service = FakePlanningService()
+
+    orchestrator = AgentOrchestrator(
+        registry=registry,
+        planning_service=planning_service,
+    )
+
+    goal = ExecutionGoal("calculate 10 + 20")
+
+    orchestrator.execute(goal)
+
+    runtime = orchestrator.runtimes["calculator"]
+
+    assert runtime.status == AgentStatus.COMPLETED
+
+def test_execute_fails_runtime_when_planning_raises():
+    class FailingPlanningService:
+        def execute(self, goal, agent_context=None):
+            raise RuntimeError("planner failure")
+
+    registry = make_registry()
+
+    orchestrator = AgentOrchestrator(
+        registry=registry,
+        planning_service=FailingPlanningService(),
+    )
+
+    goal = ExecutionGoal("calculate 10 + 20")
+
+    with pytest.raises(RuntimeError, match="planner failure"):
+        orchestrator.execute(goal)
+
+    runtime = orchestrator.runtimes["calculator"]
+
+    assert runtime.status == AgentStatus.FAILED
+
+def test_execute_fails_runtime_when_result_state_is_failed():
+    from elara.execution.service import ExecutionResult
+    from elara.execution.context import ExecutionContext
+    from elara.execution.state import ExecutionState, ExecutionStatus
+
+    class FailedPlanningService:
+        def execute(self, goal, agent_context=None):
+            return ExecutionResult(
+                state=ExecutionState(
+                    status=ExecutionStatus.FAILED,
+                    error="execution failed",
+                ),
+                context=ExecutionContext(),
+            )
+
+    registry = make_registry()
+
+    orchestrator = AgentOrchestrator(
+        registry=registry,
+        planning_service=FailedPlanningService(),
+    )
+
+    goal = ExecutionGoal("calculate 10 + 20")
+
+    result = orchestrator.execute(goal)
+
+    assert result.state.status == ExecutionStatus.FAILED
+    assert orchestrator.runtimes["calculator"].status == AgentStatus.FAILED
+
+
+
+def test_execute_completes_runtime_when_result_state_is_completed():
+    from elara.execution.context import ExecutionContext
+    from elara.execution.service import ExecutionResult
+    from elara.execution.state import ExecutionState, ExecutionStatus
+
+    class CompletedPlanningService:
+        def execute(self, goal, agent_context=None):
+            return ExecutionResult(
+                state=ExecutionState(
+                    status=ExecutionStatus.COMPLETED,
+                ),
+                context=ExecutionContext(),
+            )
+
+    registry = make_registry()
+
+    orchestrator = AgentOrchestrator(
+        registry=registry,
+        planning_service=CompletedPlanningService(),
+    )
+
+    goal = ExecutionGoal("calculate 10 + 20")
+
+    result = orchestrator.execute(goal)
+
+    assert result.state.status == ExecutionStatus.COMPLETED
+    assert orchestrator.runtimes["calculator"].status == AgentStatus.COMPLETED

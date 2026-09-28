@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timedelta, timezone, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -337,7 +337,7 @@ class TaskStore:
                 (
                     trigger_id, trigger_type, _fmt_json(config),
                     cooldown_seconds, max_per_window, window_seconds,
-                    _fmt(now),
+                    _fmt(now), _fmt(now),
                 ),
             )
             conn.commit()
@@ -422,13 +422,49 @@ class TaskStore:
             conn.commit()
             return cursor.lastrowid
 
+    def check_trigger_cooldown(
+        self,
+        trigger_id: str,
+    ) -> tuple[bool, datetime | None]:
+        """Return whether a trigger may fire under its cooldown."""
+        trigger = self.get_trigger(trigger_id)
+        if trigger is None:
+            return False, None
+
+        last_fired = self.get_last_fired_at(trigger_id)
+        cooldown_seconds = int(trigger.get("cooldown_seconds", 0) or 0)
+
+        if last_fired is None or cooldown_seconds <= 0:
+            return True, last_fired
+
+        now = datetime.now(timezone.utc)
+        elapsed = (now - last_fired).total_seconds()
+        return elapsed >= cooldown_seconds, last_fired
+
+    def check_trigger_rate_limit(
+        self,
+        trigger_id: str,
+        window_seconds: int,
+        max_per_window: int,
+    ) -> bool:
+        """Return whether another event may fire within the rate window."""
+        if window_seconds <= 0 or max_per_window <= 0:
+            return True
+
+        events = self.get_recent_events(
+            trigger_id,
+            window_seconds,
+            limit=max_per_window,
+        )
+        return len(events) < max_per_window
+
     def get_recent_events(
         self, trigger_id: str, window_seconds: int, limit: int = 100
     ) -> list[dict[str, Any]]:
         with self._connect() as conn:
             since = _fmt(
                 datetime.now(timezone.utc)
-                - datetime.timedelta(seconds=window_seconds)
+                - timedelta(seconds=window_seconds)
             )
             rows = conn.execute(
                 """SELECT * FROM trigger_events

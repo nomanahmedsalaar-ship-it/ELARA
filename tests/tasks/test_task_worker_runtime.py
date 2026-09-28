@@ -1,0 +1,321 @@
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+from elara.tasks.models import Task, TaskStatus
+from elara.tasks.worker import TaskWorker
+
+
+class FakeStore:
+    def __init__(self, task):
+        self.task = task
+
+    def update(self, task):
+        self.task = task
+
+    def get(self, task_id):
+        if self.task.id == task_id:
+            return self.task
+        return None
+
+
+class FakePlanningService:
+    def plan(self, goal, agent_context=None):
+        raise RuntimeError("planning exploded")
+
+
+class FakeAgentRuntime:
+    def __init__(self):
+        self.started = False
+        self.completed = False
+        self.failed = None
+
+    def start(self):
+        self.started = True
+
+    def complete(self, message):
+        self.completed = True
+
+    def fail(self, message):
+        self.failed = message
+
+
+class FakeAgentOrchestrator:
+    def __init__(self, runtime):
+        self.runtime = runtime
+
+    def select_agent(self, goal):
+        return SimpleNamespace(
+            name="test_agent",
+            role="Test agent",
+            capabilities=("test",),
+        )
+
+    def build_agent_context(self, agent):
+        return SimpleNamespace(
+            agent_name=agent.name,
+            agent_role=agent.role,
+            capabilities=agent.capabilities,
+        )
+
+    def _get_runtime(self, agent):
+        return self.runtime
+
+
+def test_execute_task_marks_agent_runtime_failed_on_unexpected_exception():
+    task = Task(
+        id="task-runtime-failure",
+        goal="trigger planning failure",
+    )
+
+    store = FakeStore(task)
+    runtime = FakeAgentRuntime()
+    orchestrator = FakeAgentOrchestrator(runtime)
+
+    worker = TaskWorker(
+        store=store,
+        planning_service=FakePlanningService(),
+        execution_service=object(),
+        bridge=object(),
+        tool_decision_service=object(),
+        tool_loop=object(),
+        agent_orchestrator=orchestrator,
+    )
+
+    worker._execute_task(task)
+
+    assert task.status == TaskStatus.FAILED
+    assert runtime.started is True
+    assert runtime.failed == "Execution exception: planning exploded"
+    assert runtime.completed is False
+
+class FakePlanningStep:
+    def __init__(self, step_id):
+        self.id = step_id
+
+
+class FakePlan:
+    def __init__(self, *steps):
+        self.steps = list(steps)
+
+
+class FakeApprovalPlanningService:
+    def __init__(self, *plans):
+        self.plans = list(plans)
+        self.calls = 0
+
+    def plan(self, goal, agent_context=None):
+        plan = self.plans[min(self.calls, len(self.plans) - 1)]
+        self.calls += 1
+        return plan
+
+
+class FakeExecutionResult:
+    def __init__(self, success, error=None):
+        self.success = success
+        self.error = error
+
+
+class FakeApprovalBridge:
+    def __init__(self, results, approval_success=True):
+        self.results = list(results)
+        self.approval_success = approval_success
+        self.execute_calls = []
+        self.approval_calls = []
+
+    def execute(self, step):
+        self.execute_calls.append(step.id)
+        return self.results.pop(0)
+
+    def provide_approval(self, user_response):
+        self.approval_calls.append(user_response)
+        return FakeExecutionResult(self.approval_success)
+
+
+def _build_approval_worker(task, planning_service, bridge, runtime):
+    return TaskWorker(
+        store=FakeStore(task),
+        planning_service=planning_service,
+        execution_service=object(),
+        bridge=bridge,
+        tool_decision_service=object(),
+        tool_loop=object(),
+        agent_orchestrator=FakeAgentOrchestrator(runtime),
+    )
+
+
+def test_approval_required_moves_task_to_waiting_approval():
+    task = Task(
+        id="task-approval-wait",
+        goal="run controlled action",
+    )
+    task.mark_started()
+
+    plan = FakePlan(FakePlanningStep("step-approval"))
+    bridge = FakeApprovalBridge([
+        FakeExecutionResult(
+            False,
+            "APPROVAL_REQUIRED: request_id=req-123:tool=controlled",
+        )
+    ])
+
+    worker = _build_approval_worker(
+        task,
+        FakeApprovalPlanningService(plan),
+        bridge,
+        FakeAgentRuntime(),
+    )
+
+    result = worker._execute_plan_with_approval(plan, task)
+
+    assert result is None
+    assert task.status == TaskStatus.WAITING_APPROVAL
+    assert task.metadata["approval_request_id"] == "req-123"
+    assert task.metadata["approval_managed"] is True
+    assert task.metadata["current_step"] == 0
+    assert task.metadata["current_step_id"] == "step-approval"
+
+
+def test_approved_task_resumes_and_completes():
+    task = Task(
+        id="task-approval-complete",
+        goal="run controlled action",
+    )
+    task.mark_started()
+    task.mark_waiting_approval("req-123")
+    task.metadata["approval_request_id"] = "req-123"
+    task.metadata["approval_managed"] = True
+    task.metadata["current_step"] = 0
+    task.metadata["current_step_id"] = "step-approval"
+
+    plan = FakePlan(
+        FakePlanningStep("step-approval"),
+        FakePlanningStep("step-after-approval"),
+    )
+    planning = FakeApprovalPlanningService(plan)
+    bridge = FakeApprovalBridge([
+        FakeExecutionResult(True),
+    ])
+    runtime = FakeAgentRuntime()
+
+    worker = _build_approval_worker(
+        task,
+        planning,
+        bridge,
+        runtime,
+    )
+
+    worker.resume_approved_task(task.id, "approved")
+
+    assert task.status == TaskStatus.COMPLETED
+    assert bridge.approval_calls == ["approved"]
+    assert bridge.execute_calls == ["step-after-approval"]
+    assert task.metadata.get("approval_request_id") is None
+    assert task.metadata.get("approval_managed") is None
+    assert runtime.started is True
+    assert runtime.completed is True
+    assert runtime.failed is None
+
+
+def test_approved_task_step_failure_marks_agent_runtime_failed():
+    task = Task(
+        id="task-approval-failure",
+        goal="run controlled action",
+    )
+    task.mark_started()
+    task.mark_waiting_approval("req-456")
+    task.metadata["approval_request_id"] = "req-456"
+    task.metadata["approval_managed"] = True
+    task.metadata["current_step"] = 0
+    task.metadata["current_step_id"] = "step-approval"
+
+    plan = FakePlan(
+        FakePlanningStep("step-approval"),
+        FakePlanningStep("step-after-approval"),
+    )
+    planning = FakeApprovalPlanningService(plan)
+    bridge = FakeApprovalBridge([
+        FakeExecutionResult(False, "controlled step failed"),
+    ])
+    runtime = FakeAgentRuntime()
+
+    worker = _build_approval_worker(
+        task,
+        planning,
+        bridge,
+        runtime,
+    )
+
+    worker.resume_approved_task(task.id, "approved")
+
+    assert task.status == TaskStatus.FAILED
+    assert task.error == "controlled step failed"
+    assert runtime.started is True
+    assert runtime.completed is False
+    assert runtime.failed == "controlled step failed"
+
+def test_approval_denial_cancels_waiting_task_without_worker_exception():
+    task = Task(
+        id="task-approval-denied",
+        goal="run controlled action",
+    )
+    task.mark_started()
+    task.mark_waiting_approval("req-denied")
+
+    runtime = FakeAgentRuntime()
+    bridge = FakeApprovalBridge(
+        [],
+        approval_success=False,
+    )
+
+    worker = _build_approval_worker(
+        task,
+        FakeApprovalPlanningService(
+            FakePlan(FakePlanningStep("unused"))
+        ),
+        bridge,
+        runtime,
+    )
+
+    worker.resume_approved_task(task.id, "denied")
+
+    assert task.status == TaskStatus.CANCELLED
+    assert bridge.approval_calls == ["denied"]
+    assert runtime.started is False
+    assert runtime.failed is None
+
+
+
+def test_approved_task_rejects_saved_step_mismatch_and_fails_runtime():
+    task = Task(
+        id="task-approval-step-mismatch",
+        goal="run controlled action",
+    )
+    task.mark_started()
+    task.mark_waiting_approval("req-mismatch")
+    task.metadata["approval_request_id"] = "req-mismatch"
+    task.metadata["approval_managed"] = True
+    task.metadata["current_step"] = 0
+    task.metadata["current_step_id"] = "saved-step"
+
+    plan = FakePlan(
+        FakePlanningStep("different-step"),
+    )
+    planning = FakeApprovalPlanningService(plan)
+    bridge = FakeApprovalBridge([])
+    runtime = FakeAgentRuntime()
+
+    worker = _build_approval_worker(
+        task,
+        planning,
+        bridge,
+        runtime,
+    )
+
+    worker.resume_approved_task(task.id, "approved")
+
+    assert task.status == TaskStatus.FAILED
+    assert task.error == "Resumed plan does not match the saved approval step"
+    assert runtime.started is True
+    assert runtime.completed is False
+    assert runtime.failed == "Resumed plan does not match the saved approval step"
