@@ -194,3 +194,54 @@ def test_planning_service_stops_after_validation_retry_limit():
         raise AssertionError("Expected validation failure")
 
     assert planner.calls == 2
+
+def test_planning_service_forwards_agent_context():
+    goal = ExecutionGoal(description="Calculate 6 * 7")
+
+    plan = ExecutionPlan(
+        goal=goal,
+        steps=(
+            ExecutionStep(
+                id="calculate",
+                description="Run calculator",
+                tool_name="calculator",
+                arguments=(("expression", "6 * 7"),),
+            ),
+        ),
+    )
+
+    class ContextCapturingPlanner:
+        def __init__(self):
+            self.received_context = None
+
+        def plan(self, goal, execution_feedback=None, agent_context=None):
+            self.received_context = agent_context
+            return plan
+
+    planner = ContextCapturingPlanner()
+
+    registry = ToolRegistry()
+    registry.register(CalculatorTool())
+    executor = ToolExecutor(registry)
+    bridge = ExecutionBridge(executor)
+
+    service = ExecutionPlanningService(
+        planner=planner,
+        validator=ExecutionPlanValidator(),
+        execution_service=ExecutionService(bridge),
+    )
+
+    from elara.agents.context import AgentExecutionContext
+
+    agent_context = AgentExecutionContext(
+        agent_name="calculator",
+        agent_role="Calculation specialist",
+        capabilities=("calculate",),
+    )
+
+    assert service.plan(
+        goal,
+        agent_context=agent_context,
+    ) == plan
+
+    assert planner.received_context is agent_context

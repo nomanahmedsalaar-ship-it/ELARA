@@ -20,7 +20,11 @@ class FakeStore:
 
 
 class FakePlanningService:
+    def __init__(self):
+        self.received_context = None
+
     def plan(self, goal, agent_context=None):
+        self.received_context = agent_context
         raise RuntimeError("planning exploded")
 
 
@@ -71,10 +75,11 @@ def test_execute_task_marks_agent_runtime_failed_on_unexpected_exception():
     store = FakeStore(task)
     runtime = FakeAgentRuntime()
     orchestrator = FakeAgentOrchestrator(runtime)
+    planning = FakePlanningService()
 
     worker = TaskWorker(
         store=store,
-        planning_service=FakePlanningService(),
+        planning_service=planning,
         execution_service=object(),
         bridge=object(),
         tool_decision_service=object(),
@@ -85,6 +90,9 @@ def test_execute_task_marks_agent_runtime_failed_on_unexpected_exception():
     worker._execute_task(task)
 
     assert task.status == TaskStatus.FAILED
+    assert planning.received_context.agent_name == "test_agent"
+    assert planning.received_context.agent_role == "Test agent"
+    assert planning.received_context.capabilities == ("test",)
     assert runtime.started is True
     assert runtime.failed == "Execution exception: planning exploded"
     assert runtime.completed is False
@@ -319,3 +327,5 @@ def test_approved_task_rejects_saved_step_mismatch_and_fails_runtime():
     assert runtime.started is True
     assert runtime.completed is False
     assert runtime.failed == "Resumed plan does not match the saved approval step"
+
+
