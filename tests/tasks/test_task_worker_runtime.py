@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from types import SimpleNamespace
 
 from elara.tasks.models import Task, TaskStatus
@@ -89,16 +90,11 @@ def test_execute_task_marks_agent_runtime_failed_on_unexpected_exception():
     assert runtime.failed == "Execution exception: planning exploded"
     assert runtime.completed is False
 
+@dataclass(frozen=True)
 class FakePlanningStep:
-    def __init__(
-        self,
-        step_id,
-        tool_name="controlled",
-        arguments=(),
-    ):
-        self.id = step_id
-        self.tool_name = tool_name
-        self.arguments = arguments
+    id: str
+    tool_name: str = "controlled"
+    arguments: tuple = ()
 
 
 class FakePlan:
@@ -396,3 +392,60 @@ def test_approved_task_fails_when_saved_step_is_out_of_range():
     assert bridge.approval_calls == []
     assert runtime.started is False
     assert runtime.failed == "Saved task step is outside the resumed plan"
+
+def test_repeated_approval_persists_exact_step_metadata():
+    task = Task(
+        id="task-repeated-approval",
+        goal="run multiple controlled actions",
+    )
+    task.mark_started()
+    task.mark_waiting_approval("req-first")
+    task.metadata["approval_request_id"] = "req-first"
+    task.metadata["approval_managed"] = True
+    task.metadata["current_step"] = 0
+    task.metadata["current_step_id"] = "step-first"
+    task.metadata["step_tool_name"] = "controlled"
+    task.metadata["step_arguments"] = {"value": "first"}
+
+    plan = FakePlan(
+        FakePlanningStep(
+            "step-first",
+            tool_name="controlled",
+            arguments=(("value", "first"),),
+        ),
+        FakePlanningStep(
+            "step-second",
+            tool_name="controlled",
+            arguments=(("value", "second"),),
+        ),
+    )
+
+    planning = FakeApprovalPlanningService(plan)
+    bridge = FakeApprovalBridge([
+        FakeExecutionResult(
+            False,
+            "APPROVAL_REQUIRED: request_id=req-second:tool=controlled",
+        ),
+    ])
+    runtime = FakeAgentRuntime()
+
+    worker = _build_approval_worker(
+        task,
+        planning,
+        bridge,
+        runtime,
+    )
+
+    worker.resume_approved_task(task.id, "approved")
+
+    assert task.status == TaskStatus.WAITING_APPROVAL
+    assert task.metadata["approval_request_id"] == "req-second"
+    assert task.metadata["approval_managed"] is True
+    assert task.metadata["current_step"] == 1
+    assert task.metadata["current_step_id"] == "step-second"
+    assert task.metadata["step_tool_name"] == "controlled"
+    assert task.metadata["step_arguments"] == {"value": "second"}
+    assert bridge.approval_calls == ["approved"]
+    assert bridge.execute_calls == ["step-second"]
+
+
