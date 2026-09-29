@@ -1,4 +1,4 @@
-﻿"""Background task worker â€” executes tasks asynchronously."""
+﻿"""Background task worker ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â executes tasks asynchronously."""
 
 from __future__ import annotations
 
@@ -21,9 +21,9 @@ class TaskWorker:
     """Single background worker that executes tasks from the queue.
 
     Flow:
-        Task Queue â†’ ExecutionPlanningService â†’ ExecutionService â†’
-        ToolCallingLoop â†’ ApprovalManager (when required) â†’ Tool execution
-        â†’ result â†’ Task status update
+        Task Queue ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢ ExecutionPlanningService ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢ ExecutionService ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢
+        ToolCallingLoop ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢ ApprovalManager (when required) ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢ Tool execution
+        ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢ result ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢ Task status update
 
     When a controlled tool requires approval, the task enters
     WAITING_APPROVAL and persists all necessary state to resume.
@@ -69,7 +69,7 @@ class TaskWorker:
             self._thread.join(timeout=10.0)
 
     def _run_loop(self) -> None:
-        """Main worker loop â€” poll and execute tasks."""
+        """Main worker loop ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â poll and execute tasks."""
         while self._running:
             task = self._claim_next_task()
             if task is None:
@@ -102,6 +102,7 @@ class TaskWorker:
         self,
         goal: Any,
         task: Task | None = None,
+        start_runtime: bool = True,
     ) -> Any:
         if self.agent_orchestrator is None:
             return None
@@ -109,7 +110,8 @@ class TaskWorker:
         agent = self.agent_orchestrator.select_agent(goal)
         agent_context = self.agent_orchestrator.build_agent_context(agent)
         runtime = self.agent_orchestrator._get_runtime(agent)
-        runtime.start()
+        if start_runtime:
+            runtime.start()
 
         if task is not None:
             task.metadata["agent_name"] = agent.name
@@ -208,27 +210,30 @@ class TaskWorker:
                 request_id = result.error.split("request_id=")[1].split(":")[0]
 
                 # Mark task as waiting for approval
-                set_waiting_approval(
+                updated_task = set_waiting_approval(
                     self.store, task.id, approval_request_id=request_id
                 )
+                if updated_task is not None:
+                    task = updated_task
 
                 # Store the approval request ID and current step for resumption
                 task.metadata["approval_request_id"] = request_id
                 task.metadata["approval_managed"] = True
                 task.metadata["current_step"] = current_step_index
                 task.metadata["current_step_id"] = step.id
+                task.metadata["step_tool_name"] = getattr(step, "tool_name", None)
+                task.metadata["step_arguments"] = dict(getattr(step, "arguments", ()))
                 self.store.update(task)
-
-                # Wait for approval â€” the worker will pick up the resumed task
+                # Wait for approval Ã¢â‚¬â€ the worker will pick up the resumed task
                 # when the approval endpoint is called
                 return self._wait_for_approval(plan, task, current_step_index)
 
-            # Other errors â€” fail the task
+
             self._task_failed(
                 task,
                 result.error or f"Step {step.id} failed",
             )
-            return result
+            return None
 
         # All steps completed
         return type("ExecutionResult", (), {
@@ -249,8 +254,7 @@ class TaskWorker:
     ) -> Any:
         """Wait for approval and resume execution.
 
-        This method returns immediately â€” the worker will re-claim
-        the task when it's resumed via the approval API endpoint.
+        The task remains in WAITING_APPROVAL status until it's resumed via the approval API endpoint.
         The task remains in WAITING_APPROVAL status in the database.
         """
         # The task is now in WAITING_APPROVAL status
@@ -267,25 +271,10 @@ class TaskWorker:
         agent_runtime = None
 
         try:
-            if not hasattr(self.bridge, "provide_approval"):
-                self._task_failed(task, "Approval resume is unavailable")
-                return
+            # Approval is consumed only after the persisted request and
+            # regenerated execution step have been validated.
+            # The durable approval path is inserted below after plan validation.
 
-            approval_result = self.bridge.provide_approval(user_response)
-
-            if not approval_result.success:
-                from elara.tasks.service import cancel_task
-
-                cancel_task(
-                    self.store,
-                    task.id,
-                )
-                return
-
-            # Approval was granted; transition the task back to RUNNING
-            # before validating or resuming the saved execution step.
-            task.mark_started()
-            self.store.update(task)
 
             current_step_index = task.metadata.get("current_step", 0)
 
@@ -299,7 +288,11 @@ class TaskWorker:
             )
 
             agent_context = None
-            runtime_result = self._prepare_agent_runtime(goal, task)
+            runtime_result = self._prepare_agent_runtime(
+                goal,
+                task,
+                start_runtime=False,
+            )
 
             if runtime_result is not None:
                 agent_context, agent_runtime = runtime_result
@@ -311,7 +304,7 @@ class TaskWorker:
 
             if current_step_index >= len(plan.steps):
                 error = "Saved task step is outside the resumed plan"
-                self._task_failed(task, error)
+                self._resume_task_failed(task, error)
                 if agent_runtime is not None:
                     agent_runtime.fail(error)
                 return
@@ -319,12 +312,65 @@ class TaskWorker:
             saved_step_id = task.metadata.get("current_step_id")
             resumed_step = plan.steps[current_step_index]
 
+            saved_tool_name = task.metadata.get("step_tool_name")
+            saved_arguments = task.metadata.get("step_arguments")
+
             if saved_step_id and resumed_step.id != saved_step_id:
-                error = "Resumed plan does not match the saved approval step"
-                self._task_failed(task, error)
+                if not (saved_tool_name and saved_arguments is not None):
+                    error = "Resumed plan does not match the saved approval step"
+                    self._resume_task_failed(task, error)
+                    if agent_runtime is not None:
+                        agent_runtime.fail(error)
+                    return
+
+            if saved_tool_name and resumed_step.tool_name != saved_tool_name:
+                error = "Resumed plan tool does not match the saved approval step"
+                self._resume_task_failed(task, error)
                 if agent_runtime is not None:
                     agent_runtime.fail(error)
                 return
+
+            saved_arguments = task.metadata.get("step_arguments")
+            if saved_arguments is not None:
+                from dataclasses import replace
+
+                resumed_step = replace(
+                    resumed_step,
+                    arguments=tuple(saved_arguments.items()),
+                )
+
+            approval_request_id = task.metadata.get("approval_request_id")
+            if not approval_request_id:
+                error = "Saved approval request ID is missing"
+                self._resume_task_failed(task, error)
+                if agent_runtime is not None:
+                    agent_runtime.fail(error)
+                return
+
+            if not hasattr(self.bridge, "provide_approval_for_step"):
+                self._resume_task_failed(task, "Approval resume is unavailable")
+                return
+
+            approval_result = self.bridge.provide_approval_for_step(
+                approval_request_id,
+                resumed_step,
+                user_response,
+            )
+
+            if not approval_result.success:
+                from elara.tasks.service import cancel_task
+
+                cancel_task(
+                    self.store,
+                    task.id,
+                )
+                return
+
+            # Approval was granted and the exact saved step was executed.
+            if agent_runtime is not None:
+                agent_runtime.start()
+            task.mark_started()
+            self.store.update(task)
 
             task.metadata.pop("approval_request_id", None)
             task.metadata.pop("approval_managed", None)
@@ -363,7 +409,7 @@ class TaskWorker:
                     return
 
                 error = result.error or f"Step {step.id} failed"
-                self._task_failed(task, error)
+                self._resume_task_failed(task, error)
 
                 if agent_runtime is not None:
                     agent_runtime.fail(error)
@@ -377,10 +423,17 @@ class TaskWorker:
 
         except Exception as exc:
             error = f"Resume exception: {exc}"
-            self._task_failed(task, error)
+            self._resume_task_failed(task, error)
 
             if agent_runtime is not None:
                 agent_runtime.fail(error)
+    def _resume_task_failed(self, task: Task, error: str) -> None:
+        """Fail a resumed task through a valid WAITING_APPROVAL lifecycle."""
+        if task.status == TaskStatus.WAITING_APPROVAL:
+            task.mark_started()
+            self.store.update(task)
+
+        self._task_failed(task, error)
 
     def _task_completed(self, task: Task, result: Any = None) -> None:
         """Mark a task as completed."""

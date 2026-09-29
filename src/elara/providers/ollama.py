@@ -33,7 +33,7 @@ class OllamaProvider(BrainProvider):
             method="POST",
         )
 
-        with urlopen(http_request, timeout=60) as response:
+        with urlopen(http_request, timeout=self.settings.ollama_timeout) as response:
             data = json.loads(response.read().decode("utf-8"))
 
         return BrainResponse(

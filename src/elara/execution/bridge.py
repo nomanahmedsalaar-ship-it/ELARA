@@ -1,4 +1,4 @@
-"""Execution bridge — connects execution steps to the tool executor.
+﻿"""Execution bridge â€” connects execution steps to the tool executor.
 
 This bridge NO LONGER hard-codes approval for any tool.
 All approvals must come from the deterministic ApprovalManager.
@@ -166,6 +166,66 @@ class ExecutionBridge:
     # Internal helpers
     # ------------------------------------------------------------------
 
+    def provide_approval_for_step(
+        self,
+        request_id: str,
+        step: ExecutionStep,
+        user_response: str,
+    ) -> ToolResult:
+        """Consume a persisted approval request and execute its saved step."""
+        if self.approval_manager is None:
+            return ToolResult(
+                success=False,
+                output="",
+                error="Approval manager is unavailable",
+            )
+
+        if step.tool_name is None:
+            return ToolResult(
+                success=False,
+                output="",
+                error=f"Execution step has no tool: {step.id}",
+            )
+
+        request = self.approval_manager.get_pending_request(request_id)
+        if request is None:
+            return ToolResult(
+                success=False,
+                output="",
+                error=f"No pending approval request found: {request_id}",
+            )
+
+        target = self._extract_target(
+            step.tool_name,
+            dict(step.arguments),
+        )
+
+        if request.action != step.tool_name or request.target != target:
+            return ToolResult(
+                success=False,
+                output="",
+                error="Approval request does not match resumed execution step",
+            )
+
+        approval_decision = self.approval_manager.check_approval(
+            request_id,
+            user_response,
+        )
+
+        if not approval_decision.execution_decision:
+            return ToolResult(
+                success=False,
+                output="",
+                error=f"Approval denied: {approval_decision.reason}",
+            )
+
+        approval = ToolApproval(
+            tool_name=step.tool_name,
+            approved=True,
+            approval_decision=approval_decision,
+        )
+
+        return self.execute_with_approval(step, approval)
     def _clear_pending(self):
         self._pending_request = None
         self._pending_step = None

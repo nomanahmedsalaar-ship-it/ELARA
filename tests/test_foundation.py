@@ -43,6 +43,7 @@ def test_settings_defaults() -> None:
     assert settings.app_name == "ELARA"
     assert settings.environment == "development"
     assert settings.log_level == "INFO"
+    assert settings.ollama_timeout == 180
 
 
 def test_core_lifecycle() -> None:

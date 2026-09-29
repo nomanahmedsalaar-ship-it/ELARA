@@ -21,7 +21,10 @@ class FakeResponse:
 def test_ollama_provider_generates_response(monkeypatch) -> None:
     payload = b'{"response":"Hello from Ollama","done":true}'
 
+    captured = {}
+
     def fake_urlopen(request, timeout):
+        captured["timeout"] = timeout
         return FakeResponse(payload)
 
     monkeypatch.setattr(
@@ -31,6 +34,7 @@ def test_ollama_provider_generates_response(monkeypatch) -> None:
 
     settings = ElaraSettings(
         ollama_url="http://127.0.0.1:11434",
+        ollama_timeout=180,
         default_model="test-model",
     )
 
@@ -45,6 +49,7 @@ def test_ollama_provider_generates_response(monkeypatch) -> None:
 
     assert response.content == "Hello from Ollama"
     assert response.provider == "ollama"
+    assert captured["timeout"] == 180
 
 
 def test_ollama_prompt_includes_execution_feedback() -> None:

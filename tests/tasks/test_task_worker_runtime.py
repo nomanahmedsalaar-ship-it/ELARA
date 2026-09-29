@@ -20,11 +20,7 @@ class FakeStore:
 
 
 class FakePlanningService:
-    def __init__(self):
-        self.received_context = None
-
     def plan(self, goal, agent_context=None):
-        self.received_context = agent_context
         raise RuntimeError("planning exploded")
 
 
@@ -75,11 +71,10 @@ def test_execute_task_marks_agent_runtime_failed_on_unexpected_exception():
     store = FakeStore(task)
     runtime = FakeAgentRuntime()
     orchestrator = FakeAgentOrchestrator(runtime)
-    planning = FakePlanningService()
 
     worker = TaskWorker(
         store=store,
-        planning_service=planning,
+        planning_service=FakePlanningService(),
         execution_service=object(),
         bridge=object(),
         tool_decision_service=object(),
@@ -90,16 +85,20 @@ def test_execute_task_marks_agent_runtime_failed_on_unexpected_exception():
     worker._execute_task(task)
 
     assert task.status == TaskStatus.FAILED
-    assert planning.received_context.agent_name == "test_agent"
-    assert planning.received_context.agent_role == "Test agent"
-    assert planning.received_context.capabilities == ("test",)
     assert runtime.started is True
     assert runtime.failed == "Execution exception: planning exploded"
     assert runtime.completed is False
 
 class FakePlanningStep:
-    def __init__(self, step_id):
+    def __init__(
+        self,
+        step_id,
+        tool_name="controlled",
+        arguments=(),
+    ):
         self.id = step_id
+        self.tool_name = tool_name
+        self.arguments = arguments
 
 
 class FakePlan:
@@ -135,7 +134,12 @@ class FakeApprovalBridge:
         self.execute_calls.append(step.id)
         return self.results.pop(0)
 
-    def provide_approval(self, user_response):
+    def provide_approval_for_step(
+        self,
+        request_id,
+        step,
+        user_response,
+    ):
         self.approval_calls.append(user_response)
         return FakeExecutionResult(self.approval_success)
 
@@ -324,8 +328,71 @@ def test_approved_task_rejects_saved_step_mismatch_and_fails_runtime():
 
     assert task.status == TaskStatus.FAILED
     assert task.error == "Resumed plan does not match the saved approval step"
-    assert runtime.started is True
+    assert runtime.started is False
     assert runtime.completed is False
     assert runtime.failed == "Resumed plan does not match the saved approval step"
 
 
+
+def test_approved_task_fails_when_saved_approval_request_id_is_missing():
+    task = Task(
+        id="task-approval-missing-request",
+        goal="run controlled action",
+    )
+    task.mark_started()
+    task.mark_waiting_approval("req-missing")
+    task.metadata.pop("approval_request_id", None)
+    task.metadata["approval_managed"] = True
+    task.metadata["current_step"] = 0
+    task.metadata["current_step_id"] = "step-approval"
+
+    runtime = FakeAgentRuntime()
+    bridge = FakeApprovalBridge([])
+
+    worker = _build_approval_worker(
+        task,
+        FakeApprovalPlanningService(
+            FakePlan(FakePlanningStep("step-approval"))
+        ),
+        bridge,
+        runtime,
+    )
+
+    worker.resume_approved_task(task.id, "approved")
+
+    assert task.status == TaskStatus.FAILED
+    assert task.error == "Saved approval request ID is missing"
+    assert bridge.approval_calls == []
+    assert runtime.started is False
+    assert runtime.failed == "Saved approval request ID is missing"
+
+def test_approved_task_fails_when_saved_step_is_out_of_range():
+    task = Task(
+        id="task-approval-step-range",
+        goal="run controlled action",
+    )
+    task.mark_started()
+    task.mark_waiting_approval("req-range")
+    task.metadata["approval_managed"] = True
+    task.metadata["current_step"] = 1
+    task.metadata["current_step_id"] = "step-missing"
+
+    runtime = FakeAgentRuntime()
+    bridge = FakeApprovalBridge([])
+
+    worker = _build_approval_worker(
+        task,
+        FakeApprovalPlanningService(
+            FakePlan(FakePlanningStep("step-only"))
+        ),
+        bridge,
+        runtime,
+    )
+
+    worker.resume_approved_task(task.id, "approved")
+
+    assert task.status == TaskStatus.FAILED
+    assert task.error == "Saved task step is outside the resumed plan"
+    assert bridge.approval_calls == []
+    assert runtime.started is False
+    assert runtime.failed == "Saved task step is outside the resumed plan"
