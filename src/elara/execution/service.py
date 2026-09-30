@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
 
+from elara.agents.context import AgentExecutionContext
 from elara.execution.bridge import ExecutionBridge
 from elara.execution.context import ExecutionContext
 from elara.execution.executable import ExecutableOrchestrator
@@ -57,6 +58,7 @@ class ExecutionService:
         self,
         plan: ExecutionPlan,
         context: ExecutionContext | None = None,
+        agent_context: AgentExecutionContext | None = None,
     ) -> ExecutionResult:
         original_goal = plan.goal
         self.validator.validate_or_raise(plan)
@@ -88,6 +90,7 @@ class ExecutionService:
             proposed_plan = self.replanning_service.replan(
                 original_goal,
                 current_result.outcome.to_feedback(),
+                agent_context=agent_context,
             )
 
             self.validator.validate_or_raise(proposed_plan)

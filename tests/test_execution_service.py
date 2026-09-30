@@ -291,11 +291,11 @@ class RecordingReplanningService:
         self.proposed_plans = list(proposed_plans)
         self.feedback = []
 
-    def replan(self, goal, previous_feedback: ExecutionFeedback):
+    def replan(self, goal, previous_feedback: ExecutionFeedback, agent_context=None):
         self.feedback.append(previous_feedback)
         return self.proposed_plans.pop(0)
 
-    def plan(self, goal, execution_feedback=None):
+    def plan(self, goal, execution_feedback=None, agent_context=None):
         self.feedback.append(execution_feedback)
         return self.proposed_plans.pop(0)
 
@@ -315,6 +315,34 @@ def make_calculation_plan(
             ),
         ),
     )
+
+
+def test_execution_service_forwards_agent_context_to_replanning():
+    from elara.agents.context import AgentExecutionContext
+
+    class ContextRecordingReplanningService(RecordingReplanningService):
+        def __init__(self, proposed_plans):
+            super().__init__(proposed_plans)
+            self.agent_context = None
+
+        def replan(self, goal, previous_feedback, agent_context=None):
+            self.agent_context = agent_context
+            return self.proposed_plans.pop(0)
+
+    original_plan = make_calculation_plan("broken", 123)
+    revised_plan = make_calculation_plan("recovered", "2 + 2")
+    replanning_service = ContextRecordingReplanningService([revised_plan])
+    service = make_service(replanning_service, max_replan_attempts=1)
+    agent_context = AgentExecutionContext(
+        agent_name="builder",
+        agent_role="software engineer",
+        capabilities=("file_edit", "terminal"),
+    )
+
+    result = service.execute(original_plan, agent_context=agent_context)
+
+    assert result.state.status.value == "completed"
+    assert replanning_service.agent_context == agent_context
 
 
 def test_execution_service_replans_after_failure_and_executes_successful_plan():

@@ -1,3 +1,4 @@
+from elara.agents.context import AgentExecutionContext
 from elara.execution.feedback import ExecutionFeedback
 from elara.execution.goal import ExecutionGoal
 from elara.execution.plan import ExecutionPlan
@@ -18,10 +19,12 @@ class ExecutionReplanningService:
         self,
         goal: ExecutionGoal,
         previous_feedback: ExecutionFeedback,
+        agent_context: AgentExecutionContext | None = None,
     ) -> ExecutionPlan:
         proposed_plan = self.planner.plan(
             goal,
             execution_feedback=previous_feedback,
+            agent_context=agent_context,
         )
 
         self.validator.validate_or_raise(proposed_plan)

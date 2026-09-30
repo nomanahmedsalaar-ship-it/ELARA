@@ -14,12 +14,14 @@ class RecordingPlanner:
         self.plan_to_return = plan
         self.goal = None
         self.feedback = None
+        self.agent_context = None
         self.calls = 0
 
-    def plan(self, goal, execution_feedback=None):
+    def plan(self, goal, execution_feedback=None, agent_context=None):
         self.calls += 1
         self.goal = goal
         self.feedback = execution_feedback
+        self.agent_context = agent_context
         return self.plan_to_return
 
 
@@ -48,6 +50,32 @@ def make_feedback() -> ExecutionFeedback:
         current_step_id="calculate",
         error="bad input",
     )
+
+
+def test_replanning_forwards_agent_context():
+    from elara.agents.context import AgentExecutionContext
+
+    goal = make_goal()
+    proposed_plan = make_plan(goal)
+    planner = RecordingPlanner(proposed_plan)
+    service = ExecutionReplanningService(
+        planner=planner,
+        validator=ExecutionPlanValidator(),
+    )
+    agent_context = AgentExecutionContext(
+        agent_name="builder",
+        agent_role="software engineer",
+        capabilities=("file_edit", "terminal"),
+    )
+
+    result = service.replan(
+        goal,
+        make_feedback(),
+        agent_context=agent_context,
+    )
+
+    assert result is proposed_plan
+    assert planner.agent_context == agent_context
 
 
 def test_replanning_passes_previous_feedback_and_returns_new_plan():
