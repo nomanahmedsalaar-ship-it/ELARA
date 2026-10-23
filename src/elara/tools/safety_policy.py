@@ -22,6 +22,9 @@ class ToolSafetyPolicy:
             "file_list",
             "file_search",
             "file_info",
+            "browser_navigate",
+            "browser_extract",
+            "browser_screenshot",
         }
     )
 
@@ -30,6 +33,8 @@ class ToolSafetyPolicy:
             "file_edit",
             "file_delete",
             "file_move",
+            "browser_click",
+            "browser_type",
         }
     )
 

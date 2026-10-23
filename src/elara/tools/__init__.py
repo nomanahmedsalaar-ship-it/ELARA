@@ -1,5 +1,12 @@
 from elara.tools.base import Tool, ToolResult
 from elara.tools.approval import ToolApproval
+from elara.tools.browser import (
+    BrowserNavigateTool,
+    BrowserClickTool,
+    BrowserTypeTool,
+    BrowserScreenshotTool,
+    BrowserExtractTool,
+)
 from elara.tools.calculator import CalculatorTool
 from elara.tools.catalog import ToolCatalog
 from elara.tools.decision import ToolDecision
@@ -48,4 +55,9 @@ __all__ = [
     "FileMoveTool",
     "CalculatorTool",
     "TerminalTool",
+    "BrowserNavigateTool",
+    "BrowserClickTool",
+    "BrowserTypeTool",
+    "BrowserScreenshotTool",
+    "BrowserExtractTool",
 ]
