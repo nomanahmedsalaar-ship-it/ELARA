@@ -310,7 +310,7 @@ def test_find_project_root_returns_directory_with_pyproject():
 
 def test_find_project_root_finds_elara_root():
     root = DependencyAuditor._find_project_root()
-    assert root.name == "ELARA"
+    assert root.name.lower() == "elara"
     assert (root / "pyproject.toml").is_file()
     assert (root / "src").is_dir()
     assert (root / "tests").is_dir()

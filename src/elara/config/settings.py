@@ -18,6 +18,11 @@ class ElaraSettings:
     gemini_model: str = "gemini-2.5-flash"
     gemini_live_model: str = "gemini-2.5-flash-native-audio-latest"
 
+    freellm_base_url: str = ""
+    freellm_model: str = ""
+    freellm_api_key: str = ""
+    freellm_timeout: int = 180
+
     memory_path: str = "data/memories.json"
 
     @classmethod
@@ -51,6 +56,19 @@ class ElaraSettings:
                 "GEMINI_LIVE_MODEL",
                 "gemini-2.5-flash-native-audio-latest",
             ),
+            freellm_base_url=os.getenv(
+                "ELARA_FREE_LLM_BASE_URL",
+                "",
+            ),
+            freellm_model=os.getenv(
+                "ELARA_FREE_LLM_MODEL",
+                "",
+            ),
+            freellm_api_key=os.getenv(
+                "ELARA_FREE_LLM_API_KEY",
+                "",
+            ),
+            freellm_timeout=int(os.getenv("ELARA_FREE_LLM_TIMEOUT", "180")),
             memory_path=os.getenv(
                 "ELARA_MEMORY_PATH",
                 "data/memories.json",
