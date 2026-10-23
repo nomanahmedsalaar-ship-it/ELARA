@@ -5,6 +5,7 @@ from elara.agents.router import AgentRouter
 from elara.agents.receiver import MainSignalReceiver
 from elara.agents.runtime import AgentRuntime
 from elara.agents.status import AgentStatus
+from elara.agents.supervisor import SupervisorAgent, Subtask
 
 __all__ = [
     "Agent",
@@ -14,4 +15,6 @@ __all__ = [
     "MainSignalReceiver",
     "AgentRuntime",
     "AgentStatus",
+    "SupervisorAgent",
+    "Subtask",
 ]
