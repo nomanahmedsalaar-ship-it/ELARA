@@ -7,6 +7,22 @@ from typing import Any
 from elara.bio.organelle import Organelle
 
 
+class CellKind(str, Enum):
+    """Named cell types in the ELARA colony."""
+    NUCLEUS = "nucleus"        # Core identity + registry
+    CYTOPLASM = "cytoplasm"    # Morphogenesis + energy
+    SENTINEL = "sentinel"      # Immune + communication
+    EXECUTOR = "executor"      # Task execution
+    HIPPOCAMPUS = "hippocampus" # Memory management
+    CORTEX = "cortex"          # Master orchestration
+    SENSORY = "sensory"        # Voice/perception
+    SCOUT = "scout"            # Browser/research
+    ARTISAN = "artisan"        # Coding
+    QUALITY = "quality"        # Verification
+    LIMB = "limb"              # Device management
+    GENERIC = "generic"
+
+
 class CellState(str, Enum):
     BIRTH = "birth"
     ACTIVE = "active"
