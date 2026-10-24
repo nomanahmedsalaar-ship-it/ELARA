@@ -20,6 +20,7 @@ class CellKind(str, Enum):
     ARTISAN = "artisan"        # Coding
     QUALITY = "quality"        # Verification
     LIMB = "limb"              # Device management
+    CREATOR = "creator"        # YouTube/content creation
     GENERIC = "generic"
 
 
@@ -149,6 +150,7 @@ _CELL_KIND_CAPABILITIES: dict[CellKind, set[str]] = {
     CellKind.ARTISAN: {"coding", "code_generation", "software_development"},
     CellKind.QUALITY: {"verification", "testing", "validation", "quality_assurance"},
     CellKind.LIMB: {"device_management", "hardware_control", "peripheral_access"},
+    CellKind.CREATOR: {"youtube", "video_upload", "analytics", "content_management", "seo_optimization"},
     CellKind.GENERIC: {"generic_task", "basic_processing"},
 }
 

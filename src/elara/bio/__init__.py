@@ -12,8 +12,16 @@ ELARA Colony Cells:
 - Artisan: Code generation
 - Quality: Testing/validation
 - Limb: Device management
+- Creator: YouTube/content creation
 """
 
+from elara.bio.artisan import (
+    ArtisanCell,
+    CodeOrganelle,
+    CodeOrganelleState,
+    TDDCycle,
+    TDDPhase,
+)
 from elara.bio.cell import (
     BioCell,
     CellKind,
@@ -22,12 +30,31 @@ from elara.bio.cell import (
     get_capabilities_for_cell_kind,
     get_cell_kinds_for_capability,
 )
+from elara.bio.hippocampus import HippocampusCell, MemoryQueryResult
 from elara.bio.organelle import (
     CommunicationOrganelle,
     ImmuneOrganelle,
     MemoryOrganelle,
     Organelle,
     ProcessingOrganelle,
+)
+from elara.memory import MemoryLayer
+from elara.bio.scout import (
+    BrowserOrganelle,
+    ResearchReport,
+    ScoutCell,
+    WebSearchOrganelle,
+)
+from elara.bio.youtube import (
+    AnalyticsData,
+    PrivacyStatus,
+    ScheduledVideo,
+    UploadProgress,
+    UploadStatus,
+    VideoMetadata,
+    YouTubeAPIError,
+    YouTubeCell,
+    YouTubeOrganelle,
 )
 
 __all__ = [
@@ -37,9 +64,34 @@ __all__ = [
     "CellRegistry",
     "CellState",
     "Organelle",
+    "MemoryLayer",
+    # Artisan (coding cell)
+    "ArtisanCell",
+    "CodeOrganelle",
+    "CodeOrganelleState",
+    "TDDCycle",
+    "TDDPhase",
+    # Hippocampus cell
+    "HippocampusCell",
+    "MemoryQueryResult",
     # Organelle types
     "MemoryOrganelle",
     "ProcessingOrganelle",
     "CommunicationOrganelle",
     "ImmuneOrganelle",
+    # Scout (research cell)
+    "ScoutCell",
+    "BrowserOrganelle",
+    "WebSearchOrganelle",
+    "ResearchReport",
+    # YouTube/creator
+    "YouTubeCell",
+    "YouTubeOrganelle",
+    "YouTubeAPIError",
+    "UploadStatus",
+    "PrivacyStatus",
+    "VideoMetadata",
+    "UploadProgress",
+    "AnalyticsData",
+    "ScheduledVideo",
 ]
