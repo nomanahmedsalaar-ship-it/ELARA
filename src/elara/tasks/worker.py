@@ -1,4 +1,4 @@
-"""Background task worker ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â executes tasks asynchronously."""
+"""Background task worker – executes tasks asynchronously."""
 
 from __future__ import annotations
 
@@ -28,43 +28,43 @@ class TaskWorker:
     """Single background worker that executes tasks from the queue.
 
     Flow:
-        Task Queue ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ ExecutionPlanningService ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ ExecutionService ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢
-        ToolCallingLoop ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ ApprovalManager (when required) ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ Tool execution
-        ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ result ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ Task status update
+        Task Queue → ExecutionPlanningService → ExecutionService → ExecutionBridge
+        ToolCallingLoop → ApprovalManager (when required) → Tool execution
+        → result → Task status update
 
     When a controlled tool requires approval, the task enters
     WAITING_APPROVAL and persists all necessary state to resume.
     """
 
     def __init__(
-            self,
-            store: TaskStore,
-            planning_service: Any,  # ExecutionPlanningService
-            execution_service: Any,  # ExecutionService
-            bridge: Any,  # ExecutionBridge
-            tool_decision_service: Any,  # ToolDecisionService
-            tool_loop: Any,  # ToolCallingLoop
-            agent_orchestrator: Any = None,  # AgentOrchestrator
-            poll_interval_seconds: float = 2.0,
-            checkpoint_store: CheckpointStore | None = None,
-            retry_policy: RetryPolicy | None = None,
-        ) -> None:
-            self.store = store
-            self.planning_service = planning_service
-            self.execution_service = execution_service
-            self.bridge = bridge
-            self.tool_decision_service = tool_decision_service
-            self.tool_loop = tool_loop
-            self.agent_orchestrator = agent_orchestrator
-            self.poll_interval = poll_interval_seconds
-            self.checkpoint_store = checkpoint_store or CheckpointStore()
-            self.retry_policy = retry_policy or RetryPolicy()
-            self.monitor = ExecutionMonitor()
-            self.duplicate_guard = DuplicateActionGuard()
-            self._running = False
-            self._thread: threading.Thread | None = None
-            self._current_task: Task | None = None
-            self._task_lock = threading.Lock()
+        self,
+        store: TaskStore,
+        planning_service: Any,  # ExecutionPlanningService
+        execution_service: Any,  # ExecutionService
+        bridge: Any,  # ExecutionBridge
+        tool_decision_service: Any,  # ToolDecisionService
+        tool_loop: Any,  # ToolCallingLoop
+        agent_orchestrator: Any = None,  # AgentOrchestrator
+        poll_interval_seconds: float = 2.0,
+        checkpoint_store: CheckpointStore | None = None,
+        retry_policy: RetryPolicy | None = None,
+    ) -> None:
+        self.store = store
+        self.planning_service = planning_service
+        self.execution_service = execution_service
+        self.bridge = bridge
+        self.tool_decision_service = tool_decision_service
+        self.tool_loop = tool_loop
+        self.agent_orchestrator = agent_orchestrator
+        self.poll_interval = poll_interval_seconds
+        self.checkpoint_store = checkpoint_store or CheckpointStore()
+        self.retry_policy = retry_policy or RetryPolicy()
+        self.monitor = ExecutionMonitor()
+        self.duplicate_guard = DuplicateActionGuard()
+        self._running = False
+        self._thread: threading.Thread | None = None
+        self._current_task: Task | None = None
+        self._task_lock = threading.Lock()
 
     def start(self) -> None:
         """Start the worker background thread."""
@@ -82,7 +82,7 @@ class TaskWorker:
             self._thread.join(timeout=10.0)
 
     def _run_loop(self) -> None:
-        """Main worker loop ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â poll and execute tasks."""
+        """Main worker loop – poll and execute tasks."""
         while self._running:
             task = self._claim_next_task()
             if task is None:
@@ -135,113 +135,109 @@ class TaskWorker:
         return agent_context, runtime
 
     def _execute_task(self, task: Task) -> None:
-            """Execute a single task from start to finish with checkpointing."""
-            from elara.execution.goal import ExecutionGoal
-            from elara.execution.context import ExecutionContext
+        """Execute a single task from start to finish with checkpointing."""
+        from elara.execution.goal import ExecutionGoal
+        from elara.execution.context import ExecutionContext
 
-            agent_runtime = None
+        agent_runtime = None
 
-            # Check for existing checkpoint (restart recovery)
-            checkpoint = self.checkpoint_store.get_latest(task.id)
-            start_step_index = 0
-            if checkpoint is not None:
-                start_step_index = checkpoint.current_step_index
-                task.metadata["recovered_from_checkpoint"] = checkpoint.id
-                task.metadata["recovery_attempt"] = checkpoint.attempt_count
+        # Check for existing checkpoint (restart recovery)
+        checkpoint = self.checkpoint_store.get_latest(task.id)
+        start_step_index = 0
+        if checkpoint is not None:
+            start_step_index = checkpoint.current_step_index
+            task.metadata["recovered_from_checkpoint"] = checkpoint.id
+            task.metadata["recovery_attempt"] = checkpoint.attempt_count
 
-            try:
-                # Create execution goal from task goal
-                goal = ExecutionGoal(
-                    description=task.goal,
-                    capabilities=tuple(
-                        task.metadata.get("capabilities", ())
-                    ),
-                )
+        try:
+            # Create execution goal from task goal
+            goal = ExecutionGoal(
+                description=task.goal,
+                capabilities=tuple(
+                    task.metadata.get("capabilities", ())
+                ),
+            )
 
-                agent_context = None
-                runtime_result = self._prepare_agent_runtime(goal, task)
+            agent_context = None
+            runtime_result = self._prepare_agent_runtime(goal, task)
 
-                if runtime_result is not None:
-                    agent_context, agent_runtime = runtime_result
+            if runtime_result is not None:
+                agent_context, agent_runtime = runtime_result
 
-                # Plan the execution
-                plan = self.planning_service.plan(goal, agent_context=agent_context)
+            # Plan the execution
+            plan = self.planning_service.plan(goal, agent_context=agent_context)
 
-                # Execute the plan step by step, handling approval pauses
-                result = self._execute_plan_with_approval(
-                    plan, task, start_step_index=start_step_index
-                )
+            # Execute the plan step by step, handling approval pauses
+            result = self._execute_plan_with_approval(
+                plan, task, start_step_index=start_step_index
+            )
 
-                if result is None:
-                    return
-                if result.outcome.success:
-                    self._task_completed(task, result)
-                    # Clean up checkpoint on success
-                    self.checkpoint_store.delete(task.id)
-                    if agent_runtime is not None:
-                        agent_runtime.complete("Background task completed")
-                else:
-                    error = result.outcome.error or "Execution failed"
-                    self._task_failed(task, error)
-                    if agent_runtime is not None:
-                        agent_runtime.fail(error)
-
-            except Exception as exc:
-                error = f"Execution exception: {exc}"
+            if result is None:
+                return
+            if result.outcome.success:
+                self._task_completed(task, result)
+                # Clean up checkpoint on success
+                self.checkpoint_store.delete(task.id)
+                if agent_runtime is not None:
+                    agent_runtime.complete("Background task completed")
+            else:
+                error = result.outcome.error or "Execution failed"
                 self._task_failed(task, error)
-
                 if agent_runtime is not None:
                     agent_runtime.fail(error)
 
+        except Exception as exc:
+            error = f"Execution exception: {exc}"
+            self._task_failed(task, error)
+
+            if agent_runtime is not None:
+                agent_runtime.fail(error)
+
     def _execute_plan_with_approval(
-            self, plan: Any, task: Task, start_step_index: int = 0
-        ) -> Any:
-            """Execute a plan, pausing for approval when required.
+        self, plan: Any, task: Task, start_step_index: int = 0
+    ) -> Any:
+        """Execute a plan, pausing for approval when required.
 
-            This is the core integration point with C3 ApprovalManager.
-            When a controlled tool requires approval, the task enters
-            WAITING_APPROVAL and the worker waits for external approval.
-            """
-            from elara.execution.context import ExecutionContext
-            from elara.execution.state import ExecutionStatus
+        This is the core integration point with C3 ApprovalManager.
+        When a controlled tool requires approval, the task enters
+        WAITING_APPROVAL and the worker waits for external approval.
+        """
+        from elara.execution.context import ExecutionContext
+        from elara.execution.state import ExecutionStatus
 
-            context = ExecutionContext()
-            orchestrator = plan.orchestrator if hasattr(plan, "orchestrator") else None
+        current_step_index = start_step_index
+        results: list[Any] = []
 
-            # Use the execution service but with approval-aware step execution
-            current_step_index = start_step_index
-            results: list[Any] = []
+        while current_step_index < len(plan.steps):
+            step = plan.steps[current_step_index]
 
-            while current_step_index < len(plan.steps):
-                step = plan.steps[current_step_index]
+            # Heartbeat and progress monitoring
+            self.monitor.heartbeat(task.id)
+            self.monitor.update_progress(
+                task.id,
+                current_step=current_step_index,
+                total_steps=len(plan.steps),
+                status="running",
+            )
 
-                # Heartbeat and progress monitoring
-                self.monitor.heartbeat(task.id)
-                self.monitor.update_progress(
-                    task.id,
-                    current_step=current_step_index,
-                    total_steps=len(plan.steps),
-                    status="running",
-                )
+            # Update task metadata with current step
+            task.metadata["current_step"] = current_step_index
+            task.metadata["current_step_id"] = step.id
+            self.store.update(task)
 
-                # Update task metadata with current step
-                task.metadata["current_step"] = current_step_index
-                task.metadata["current_step_id"] = step.id
-                self.store.update(task)
+            # Save checkpoint before executing step
+            checkpoint = ExecutionCheckpoint(
+                task_id=task.id,
+                current_step_index=current_step_index,
+                current_step_id=step.id,
+                completed_step_ids=[s.id for s in plan.steps[:current_step_index]],
+                metadata=dict(task.metadata),
+                attempt_count=task.metadata.get("recovery_attempt", 0),
+            )
+            self.checkpoint_store.save(checkpoint)
 
-                # Save checkpoint before executing step
-                checkpoint = ExecutionCheckpoint(
-                    task_id=task.id,
-                    current_step_index=current_step_index,
-                    current_step_id=step.id,
-                    completed_step_ids=[s.id for s in plan.steps[:current_step_index]],
-                    metadata=dict(task.metadata),
-                    attempt_count=task.metadata.get("recovery_attempt", 0),
-                )
-                self.checkpoint_store.save(checkpoint)
-
-                # Execute the step via the bridge
-                result = self.bridge.execute(step)
+            # Execute the step via the bridge
+            result = self.bridge.execute(step)
 
             if result.success:
                 results.append(result)
@@ -267,10 +263,32 @@ class TaskWorker:
                 task.metadata["step_tool_name"] = getattr(step, "tool_name", None)
                 task.metadata["step_arguments"] = dict(getattr(step, "arguments", ()))
                 self.store.update(task)
-                # Wait for approval â€” the worker will pick up the resumed task
-                # when the approval endpoint is called
                 return self._wait_for_approval(plan, task, current_step_index)
 
+            # Check duplicate action guard
+            if hasattr(step, "tool_name") and hasattr(step, "arguments"):
+                action_key = self.duplicate_guard.generate_key(
+                    "tool_execution",
+                    step.tool_name,
+                    dict(step.arguments),
+                )
+                if self.duplicate_guard.is_duplicate(action_key):
+                    # Skip duplicate action
+                    results.append(result)
+                    current_step_index += 1
+                    continue
+                self.duplicate_guard.mark_executed(action_key)
+
+            # Retry with backoff on failure
+            attempt = task.metadata.get("recovery_attempt", 0)
+            if self.retry_policy.should_retry(attempt):
+                delay = self.retry_policy.get_delay(attempt)
+                import time
+                time.sleep(delay)
+                task.metadata["recovery_attempt"] = attempt + 1
+                self.store.update(task)
+                # Retry the same step
+                continue
 
             self._task_failed(
                 task,
@@ -317,7 +335,6 @@ class TaskWorker:
             # Approval is consumed only after the persisted request and
             # regenerated execution step have been validated.
             # The durable approval path is inserted below after plan validation.
-
 
             current_step_index = task.metadata.get("current_step", 0)
 
@@ -472,6 +489,7 @@ class TaskWorker:
 
             if agent_runtime is not None:
                 agent_runtime.fail(error)
+
     def _resume_task_failed(self, task: Task, error: str) -> None:
         """Fail a resumed task through a valid WAITING_APPROVAL lifecycle."""
         if task.status == TaskStatus.WAITING_APPROVAL:
@@ -503,5 +521,3 @@ class TaskWorker:
         if self.bridge is None or not hasattr(self.bridge, "_is_controlled_tool"):
             return False
         return self.bridge._is_controlled_tool(tool_name)
-
-
