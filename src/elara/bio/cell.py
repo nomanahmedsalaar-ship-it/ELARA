@@ -135,8 +135,43 @@ class BioCell:
         return self
 
 
+# Capability mapping for CellKind -> set of capabilities
+# This allows the registry to track what each cell kind can do
+_CELL_KIND_CAPABILITIES: dict[CellKind, set[str]] = {
+    CellKind.NUCLEUS: {"registry", "identity", "core_management"},
+    CellKind.CYTOPLASM: {"morphogenesis", "energy_management", "structural_support"},
+    CellKind.SENTINEL: {"immune", "communication", "threat_detection", "signaling"},
+    CellKind.EXECUTOR: {"task_execution", "tool_invocation", "workflow_execution"},
+    CellKind.HIPPOCAMPUS: {"memory", "storage", "recall", "persistence"},
+    CellKind.CORTEX: {"orchestration", "planning", "coordination", "master_control"},
+    CellKind.SENSORY: {"perception", "voice_input", "audio_processing"},
+    CellKind.SCOUT: {"research", "browser", "web_search", "information_gathering"},
+    CellKind.ARTISAN: {"coding", "code_generation", "software_development"},
+    CellKind.QUALITY: {"verification", "testing", "validation", "quality_assurance"},
+    CellKind.LIMB: {"device_management", "hardware_control", "peripheral_access"},
+    CellKind.GENERIC: {"generic_task", "basic_processing"},
+}
+
+
+def get_capabilities_for_cell_kind(cell_kind: CellKind) -> set[str]:
+    """Return the set of capabilities for a given CellKind."""
+    return _CELL_KIND_CAPABILITIES.get(cell_kind, set()).copy()
+
+
+def get_cell_kinds_for_capability(capability: str) -> list[CellKind]:
+    """Return all CellKinds that can fulfill a given capability."""
+    return [
+        kind for kind, caps in _CELL_KIND_CAPABILITIES.items()
+        if capability in caps
+    ]
+
+
 class CellRegistry:
-    """Central registry of BioCells."""
+    """Central registry of BioCells with capability tracking.
+    
+    The registry tracks cell capabilities per CellKind, enabling
+    capability-based cell selection for task routing.
+    """
 
     def __init__(self) -> None:
         self._cells: dict[str, BioCell] = {}
@@ -161,3 +196,95 @@ class CellRegistry:
 
     def find_by_state(self, state: CellState) -> list[BioCell]:
         return [c for c in self._cells.values() if c.state is state]
+
+    def get_cell_capabilities(self, cell: BioCell) -> set[str]:
+        """Get the capabilities of a specific cell based on its kind.
+        
+        Parameters
+        ----------
+        cell:
+            The cell to get capabilities for.
+        
+        Returns
+        -------
+        set[str]
+            Set of capabilities for the cell's kind. Returns generic
+            capabilities if the kind is unknown.
+        """
+        try:
+            kind = CellKind(cell.kind)
+        except ValueError:
+            kind = CellKind.GENERIC
+        return get_capabilities_for_cell_kind(kind)
+
+    def find_by_capability(
+        self,
+        capability: str,
+        require_active: bool = True,
+    ) -> list[BioCell]:
+        """Find all cells that can fulfill a specific capability.
+        
+        Parameters
+        ----------
+        capability:
+            The capability to match (e.g., "coding", "memory", "research").
+        require_active:
+            If True, only consider active cells.
+        
+        Returns
+        -------
+        list[BioCell]
+            List of cells that can fulfill the capability.
+        """
+        matching_kinds = get_cell_kinds_for_capability(capability)
+        matching_kind_values = {k.value for k in matching_kinds}
+        
+        cells = self.list_active() if require_active else self.list_all()
+        return [c for c in cells if c.kind in matching_kind_values]
+
+    def find_by_capabilities(
+        self,
+        capabilities: set[str],
+        require_active: bool = True,
+    ) -> list[BioCell]:
+        """Find all cells matching ANY of the specified capabilities.
+        
+        Parameters
+        ----------
+        capabilities:
+            Set of capabilities to match (OR logic).
+        require_active:
+            If True, only consider active cells.
+        
+        Returns
+        -------
+        list[BioCell]
+            List of cells matching at least one capability.
+        """
+        result: list[BioCell] = []
+        seen_ids: set[str] = set()
+        
+        for cap in capabilities:
+            for cell in self.find_by_capability(cap, require_active=require_active):
+                if cell.id not in seen_ids:
+                    result.append(cell)
+                    seen_ids.add(cell.id)
+        
+        return result
+
+    def get_capability_summary(self) -> dict[str, list[str]]:
+        """Get a summary of all capabilities and which cell kinds provide them.
+        
+        Returns
+        -------
+        dict[str, list[str]]
+            Mapping of capability -> list of CellKind values that provide it.
+        """
+        summary: dict[str, list[str]] = {}
+        for kind, caps in _CELL_KIND_CAPABILITIES.items():
+            for cap in caps:
+                if cap not in summary:
+                    summary[cap] = []
+                if kind.value not in summary[cap]:
+                    summary[cap].append(kind.value)
+        return summary

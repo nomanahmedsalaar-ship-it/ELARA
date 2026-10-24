@@ -14,7 +14,14 @@ ELARA Colony Cells:
 - Limb: Device management
 """
 
-from elara.bio.cell import BioCell, CellKind, CellRegistry, CellState
+from elara.bio.cell import (
+    BioCell,
+    CellKind,
+    CellRegistry,
+    CellState,
+    get_capabilities_for_cell_kind,
+    get_cell_kinds_for_capability,
+)
 from elara.bio.organelle import (
     CommunicationOrganelle,
     ImmuneOrganelle,
