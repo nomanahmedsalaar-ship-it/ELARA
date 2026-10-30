@@ -41,6 +41,10 @@ from elara.tools.file_search import FileSearchTool
 from elara.tools.file_info import FileInfoTool
 from elara.tools.file_delete import FileDeleteTool
 from elara.tools.file_move import FileMoveTool
+from elara.tools.file_write import FileWriteTool
+from elara.tools.patch import PatchTool
+from elara.tools.web_search import WebSearchTool
+from elara.tools.web_extract import WebExtractTool
 from elara.tools import (
     CalculatorTool,
     TerminalTool,
@@ -302,6 +306,10 @@ class ElaraCore:
         registry.register(FileInfoTool(workspace=Path.cwd()))
         registry.register(FileDeleteTool(workspace=Path.cwd()))
         registry.register(FileMoveTool(workspace=Path.cwd()))
+        registry.register(FileWriteTool(workspace=Path.cwd()))
+        registry.register(PatchTool(workspace=Path.cwd()))
+        registry.register(WebSearchTool())
+        registry.register(WebExtractTool())
         return registry
 
     @staticmethod

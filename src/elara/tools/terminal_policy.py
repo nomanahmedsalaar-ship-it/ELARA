@@ -3,75 +3,92 @@
 import re
 
 
+_DEFAULT_ALLOWED_COMMANDS = frozenset(
+    {
+        "Get-Location",
+        "Get-ChildItem",
+        "Get-Content",
+        "Get-Date",
+        "Get-Process",
+        "Get-Service",
+        "Get-ComputerInfo",
+        "python",
+        "pytest",
+        "git",
+    }
+)
+
+_DEFAULT_ALLOWED_PYTHON_MODULES = frozenset(
+    {
+        "py_compile",
+    }
+)
+
+_DEFAULT_BLOCKED_PATTERNS = (
+    r"[;&|`]",
+    r"\$\(",
+    r"\$\{",
+    r"\bInvoke-Expression\b",
+    r"\bIEX\b",
+    r"\bStart-Process\b",
+    r"\bRemove-Item\b",
+    r"\bClear-Item\b",
+    r"\bSet-Content\b",
+    r"\bAdd-Content\b",
+    r"\bOut-File\b",
+    r"\bCopy-Item\b",
+    r"\bMove-Item\b",
+    r"\bRename-Item\b",
+    r"\bStop-Process\b",
+    r"\bStop-Service\b",
+    r"\bRestart-Service\b",
+    r"\bFormat-Volume\b",
+    r"\bshutdown\b",
+    r"\brestart-computer\b",
+)
+
+_DEFAULT_BLOCKED_GIT_OPERATIONS = (
+    "add",
+    "apply",
+    "branch",
+    "cherry-pick",
+    "clean",
+    "clone",
+    "commit",
+    "config",
+    "fetch",
+    "merge",
+    "mv",
+    "pull",
+    "push",
+    "rebase",
+    "remote",
+    "reset",
+    "restore",
+    "rm",
+    "switch",
+    "tag",
+)
+
+
 class TerminalCommandPolicy:
-    """Validates commands before they are passed to PowerShell."""
+    """Validates commands before they are passed to the terminal backend."""
 
-    _allowed_commands = frozenset(
-        {
-            "Get-Location",
-            "Get-ChildItem",
-            "Get-Content",
-            "Get-Date",
-            "Get-Process",
-            "Get-Service",
-            "Get-ComputerInfo",
-            "python",
-            "pytest",
-            "git",
-        }
-    )
-
-    _allowed_python_modules = frozenset(
-        {
-            "py_compile",
-        }
-    )
-
-    _blocked_patterns = (
-        r"[;&|`]",
-        r"\$\(",
-        r"\$\{",
-        r"\bInvoke-Expression\b",
-        r"\bIEX\b",
-        r"\bStart-Process\b",
-        r"\bRemove-Item\b",
-        r"\bClear-Item\b",
-        r"\bSet-Content\b",
-        r"\bAdd-Content\b",
-        r"\bOut-File\b",
-        r"\bCopy-Item\b",
-        r"\bMove-Item\b",
-        r"\bRename-Item\b",
-        r"\bStop-Process\b",
-        r"\bStop-Service\b",
-        r"\bRestart-Service\b",
-        r"\bFormat-Volume\b",
-        r"\bshutdown\b",
-        r"\brestart-computer\b",
-    )
-
-    _blocked_git_operations = (
-        "add",
-        "apply",
-        "branch",
-        "cherry-pick",
-        "clean",
-        "clone",
-        "commit",
-        "config",
-        "fetch",
-        "merge",
-        "mv",
-        "pull",
-        "push",
-        "rebase",
-        "remote",
-        "reset",
-        "restore",
-        "rm",
-        "switch",
-        "tag",
-    )
+    def __init__(
+        self,
+        allowed_commands: frozenset | None = None,
+        allowed_python_modules: frozenset | None = None,
+        blocked_patterns: tuple | None = None,
+        blocked_git_operations: tuple | None = None,
+    ) -> None:
+        self._allowed_commands = allowed_commands or _DEFAULT_ALLOWED_COMMANDS
+        self._allowed_python_modules = (
+            allowed_python_modules or _DEFAULT_ALLOWED_PYTHON_MODULES
+        )
+        self._blocked_patterns = blocked_patterns or _DEFAULT_BLOCKED_PATTERNS
+        self._blocked_git_operations = (
+            blocked_git_operations or _DEFAULT_BLOCKED_GIT_OPERATIONS
+        )
 
     def validate(self, command: str) -> tuple[bool, str | None]:
         command = command.strip()
@@ -133,3 +150,6 @@ class TerminalCommandPolicy:
                 return False, "Git operation is not allowed"
 
         return True, None
+
+
+TerminalPolicy = TerminalCommandPolicy

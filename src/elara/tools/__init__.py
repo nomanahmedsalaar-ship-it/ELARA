@@ -22,12 +22,19 @@ from elara.tools.file_search import FileSearchTool
 from elara.tools.file_info import FileInfoTool
 from elara.tools.file_delete import FileDeleteTool
 from elara.tools.file_move import FileMoveTool
+from elara.tools.file_write import FileWriteTool
 from elara.tools.executor import ToolExecutor
 from elara.tools.ollama_decision import OllamaDecisionAdapter
 from elara.tools.protocol import ToolProtocol
 from elara.tools.registry import ToolRegistry
 from elara.tools.schema import ToolParameter, ToolSchema
+from elara.tools.patch import PatchTool
 from elara.tools.terminal import TerminalTool
+from elara.tools.terminal_backend import TerminalBackend, PowerShellBackend
+from elara.tools.terminal_policy import TerminalCommandPolicy, TerminalPolicy
+
+from elara.tools.web_extract import WebExtractTool
+from elara.tools.web_search import WebSearchTool
 
 __all__ = [
     "Tool",
@@ -53,6 +60,7 @@ __all__ = [
     "FileInfoTool",
     "FileDeleteTool",
     "FileMoveTool",
+    "FileWriteTool",
     "CalculatorTool",
     "TerminalTool",
     "BrowserNavigateTool",
@@ -60,4 +68,11 @@ __all__ = [
     "BrowserTypeTool",
     "BrowserScreenshotTool",
     "BrowserExtractTool",
-]
+    "WebSearchTool",
+        "WebExtractTool",
+        "PatchTool",
+        "TerminalCommandPolicy",
+        "TerminalPolicy",
+        "TerminalBackend",
+        "PowerShellBackend",
+        ]

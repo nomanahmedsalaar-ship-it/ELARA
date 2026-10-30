@@ -9,8 +9,22 @@ def test_core_exposes_default_tool_catalog(tmp_path):
 
     tools = core.list_tools()
 
-    assert len(tools) == 9
-    assert {tool["name"] for tool in tools} == {"calculator", "terminal", "file_read", "file_edit", "file_list", "file_search", "file_info", "file_delete", "file_move"}
+    assert len(tools) == 13
+    assert {tool["name"] for tool in tools} == {
+        "calculator",
+        "terminal",
+        "file_read",
+        "file_edit",
+        "file_list",
+        "file_search",
+        "file_info",
+        "file_delete",
+        "file_move",
+        "file_write",
+        "patch",
+        "web_search",
+        "web_extract",
+    }
 
 
 def test_core_catalog_contains_calculator_schema(tmp_path):
