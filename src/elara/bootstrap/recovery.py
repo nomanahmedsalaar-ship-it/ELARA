@@ -38,6 +38,26 @@ class BootstrapRecovery:
                 error="Recovery is not required.",
             )
 
+        # If the state already marks recovery as exhausted, don't retry.
+        # Corrupt state (JSONDecodeError) is not exhausted; the fresh
+        # bootstrap below handles it.
+        state_manager = BootstrapStateManager(self.state_path)
+        try:
+            state = state_manager.load()
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            state = None
+        if state is not None and state.recovery_exhausted:
+            return RecoveryResult(
+                recovered=False,
+                error=(
+                    f"Bootstrap recovery exhausted after "
+                    f"{state.recovery_count} failed attempts. "
+                    f"Delete the state file ({self.state_path}) "
+                    f"to start fresh, or fix the underlying error: "
+                    f"{state.error}"
+                ),
+            )
+
         try:
             if self.state_path.exists():
                 backup_path = self.state_path.with_suffix(

@@ -20,9 +20,16 @@ class BootstrapManager:
             import json
 
             data = json.loads(path.read_text(encoding="utf-8"))
-            return not bool(data.get("ready_for_command", False))
         except (OSError, ValueError, TypeError):
             return True
+
+        if not data.get("ready_for_command", False):
+            # A terminally exhausted bootstrap is not re-bootstrapped;
+            # it stays in the FAILED terminal state until the state
+            # file is reset manually.
+            return not data.get("recovery_exhausted", False)
+
+        return False
 
     def ensure_ready(
         self,

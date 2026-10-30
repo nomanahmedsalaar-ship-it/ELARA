@@ -10,6 +10,8 @@ class BootstrapStatus:
     success: bool
     ready_for_command: bool
     error: str | None = None
+    recovery_count: int = 0
+    recovery_exhausted: bool = False
 
 
 class BootstrapStatusService:
@@ -38,6 +40,8 @@ class BootstrapStatusService:
                     data.get("ready_for_command", False)
                 ),
                 error=data.get("error"),
+                recovery_count=data.get("recovery_count", 0),
+                recovery_exhausted=data.get("recovery_exhausted", False),
             )
 
         except (OSError, ValueError, TypeError) as exc:
@@ -51,6 +55,9 @@ class BootstrapStatusService:
 
     def needs_recovery(self) -> bool:
         status = self.get_status()
+
+        if status.recovery_exhausted:
+            return False
 
         return status.stage in {"failed", "corrupted"} or (
             status.exists and not status.ready_for_command

@@ -26,6 +26,8 @@ class BootstrapStatusRouter:
             "success": status.success,
             "ready_for_command": status.ready_for_command,
             "error": status.error,
+            "recovery_count": status.recovery_count,
+            "recovery_exhausted": status.recovery_exhausted,
             "needs_recovery": self.service.needs_recovery(),
         }
 

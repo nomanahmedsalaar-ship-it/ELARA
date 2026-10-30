@@ -21,7 +21,7 @@ from .self_test import (
     SelfTestReport,
     SelfTestResult,
 )
-from .state import BootstrapState, BootstrapStateManager
+from .state import BootstrapState, BootstrapStateManager, MAX_RECOVERY_ATTEMPTS
 
 __all__ = [
     "BootstrapOrchestrator",
@@ -51,4 +51,5 @@ __all__ = [
     "SelfTestResult",
     "BootstrapState",
     "BootstrapStateManager",
+    "MAX_RECOVERY_ATTEMPTS",
 ]
