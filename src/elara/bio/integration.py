@@ -298,8 +298,62 @@ class CellOrchestrator:
                     summary[cap].append(kind.value)
         return summary
     
+    # ==================== Capability Router Enhancement ====================
+
+    def route_task(
+        self,
+        capability: str,
+        goal: str,
+        context: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Route a task by *capability* (the capability-router entry point).
+
+        Resolves the capability to the best matching cell (and its kind)
+        and executes the task against it. This is the "Cortex plans,
+        Orchestrator executes" contract: the Cortex decomposes a goal
+        into capability-tagged subtasks and calls this for each one.
+
+        Parameters
+        ----------
+        capability:
+            The capability the task needs (e.g. "coding", "research",
+            "memory").
+        goal:
+            The subtask goal to execute.
+        context:
+            Additional context for the task.
+
+        Returns
+        -------
+        dict[str, Any]
+            Execution result (same shape as :meth:`execute_task`).
+        """
+        matching_kinds = get_cell_kinds_for_capability(capability)
+        if not matching_kinds:
+            return {
+                "success": False,
+                "error": f"No cell kind supports capability: {capability}",
+                "cell_id": None,
+                "task_id": None,
+            }
+        # Prefer the first (most canonical) kind that has an active cell
+        for kind in matching_kinds:
+            cell = self.select_cell_by_kind(kind, require_active=True)
+            if cell is not None:
+                return self.execute_task(kind, goal, context=context)
+        # No active cell for any matching kind - report it
+        return {
+            "success": False,
+            "error": (
+                f"No active cell of kind "
+                f"{[k.value for k in matching_kinds]} for capability {capability}"
+            ),
+            "cell_id": None,
+            "task_id": None,
+        }
+
     # ==================== Task Execution ====================
-    
+
     def execute_task(
         self,
         cell_kind: CellKind | str,

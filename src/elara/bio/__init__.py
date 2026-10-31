@@ -45,6 +45,15 @@ from elara.bio.scout import (
     ScoutCell,
     WebSearchOrganelle,
 )
+from elara.bio.cortex import (
+    CortexCell,
+    PlanningOrganelle,
+    SubTask,
+    Workflow,
+    WorkflowState,
+    infer_capability,
+    split_subtasks,
+)
 from elara.bio.youtube import (
     AnalyticsData,
     PrivacyStatus,
@@ -84,6 +93,14 @@ __all__ = [
     "BrowserOrganelle",
     "WebSearchOrganelle",
     "ResearchReport",
+    # Cortex (master orchestration)
+    "CortexCell",
+    "PlanningOrganelle",
+    "SubTask",
+    "Workflow",
+    "WorkflowState",
+    "infer_capability",
+    "split_subtasks",
     # YouTube/creator
     "YouTubeCell",
     "YouTubeOrganelle",
