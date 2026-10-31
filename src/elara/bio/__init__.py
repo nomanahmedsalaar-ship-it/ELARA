@@ -54,6 +54,20 @@ from elara.bio.cortex import (
     infer_capability,
     split_subtasks,
 )
+from elara.bio.sensory import (
+    DEFAULT_VOICE,
+    NucleusOrganelle,
+    SensoryCell,
+    STTOrganelle,
+    TTSAganelle,
+    VOICES,
+    VoiceSession,
+    load_voice_server_module,
+    register_sensory_with_orchestrator,
+    sentence_chunks,
+    transcribe,
+    tts_stream_chunks,
+)
 from elara.bio.youtube import (
     AnalyticsData,
     PrivacyStatus,
@@ -101,6 +115,19 @@ __all__ = [
     "WorkflowState",
     "infer_capability",
     "split_subtasks",
+    # Sensory (voice/perception)
+    "SensoryCell",
+    "STTOrganelle",
+    "TTSAganelle",
+    "NucleusOrganelle",
+    "VoiceSession",
+    "VOICES",
+    "DEFAULT_VOICE",
+    "load_voice_server_module",
+    "register_sensory_with_orchestrator",
+    "transcribe",
+    "tts_stream_chunks",
+    "sentence_chunks",
     # YouTube/creator
     "YouTubeCell",
     "YouTubeOrganelle",
