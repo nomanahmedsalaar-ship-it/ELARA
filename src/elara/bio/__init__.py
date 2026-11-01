@@ -2,7 +2,7 @@
 
 ELARA Colony Cells:
 - Nucleus: Core identity + cell registry
-- Cytoplasm: Morphogenesis + energy management  
+- Cytoplasm: Morphogenesis + energy management
 - Sentinel: Immune system + communication bus
 - Executor: Task execution engine
 - Hippocampus: Layered memory management
@@ -11,7 +11,7 @@ ELARA Colony Cells:
 - Scout: Browser/research agent
 - Artisan: Code generation
 - Quality: Testing/validation
-- Limb: Device management
+- Limb: Device management / Motor action execution
 - Creator: YouTube/content creation
 """
 
@@ -67,6 +67,14 @@ from elara.bio.sensory import (
     sentence_chunks,
     transcribe,
     tts_stream_chunks,
+)
+from elara.bio.motor import (
+    ActionOrganelle,
+    ActionRecord,
+    ConsentOrganelle,
+    MotorCell,
+    MotorNucleusOrganelle,
+    register_motor_with_orchestrator,
 )
 from elara.bio.youtube import (
     AnalyticsData,
@@ -128,6 +136,13 @@ __all__ = [
     "transcribe",
     "tts_stream_chunks",
     "sentence_chunks",
+    # Motor (action execution with consent gate)
+    "MotorCell",
+    "ActionOrganelle",
+    "ActionRecord",
+    "ConsentOrganelle",
+    "MotorNucleusOrganelle",
+    "register_motor_with_orchestrator",
     # YouTube/creator
     "YouTubeCell",
     "YouTubeOrganelle",
