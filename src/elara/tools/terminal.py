@@ -6,6 +6,7 @@ from typing import Any
 from elara.tools.base import Tool, ToolResult
 from elara.tools.schema import ToolParameter, ToolSchema
 from elara.tools.terminal_policy import TerminalCommandPolicy
+from elara.tools.terminal_backend import TerminalBackend, PowerShellBackend
 
 
 class TerminalTool(Tool):
@@ -19,9 +20,11 @@ class TerminalTool(Tool):
         self,
         policy: TerminalCommandPolicy | None = None,
         timeout: int = 30,
+        backend: TerminalBackend | None = None,
     ) -> None:
         self.policy = policy or TerminalCommandPolicy()
         self.timeout = timeout
+        self.backend = backend or PowerShellBackend()
 
     @property
     def schema(self) -> ToolSchema:
@@ -33,7 +36,7 @@ class TerminalTool(Tool):
                     name="command",
                     type="string",
                     description=(
-                        "A permitted Windows PowerShell command. "
+                        "A permitted command. "
                         "Only approved commands are executable. "
                         f"Allowed commands: {', '.join(sorted(self.policy._allowed_commands))}."
                     ),
@@ -65,50 +68,16 @@ class TerminalTool(Tool):
                 error=policy_error or "Command rejected by terminal policy",
             )
 
-        try:
-            completed = subprocess.run(
-                [
-                    "powershell",
-                    "-NoProfile",
-                    "-NonInteractive",
-                    "-Command",
-                    command,
-                ],
-                capture_output=True,
-                text=True,
-                timeout=self.timeout,
-                check=False,
-            )
+        result = self.backend.execute(command, timeout=self.timeout)
 
-            output = (completed.stdout or "").strip()
-            error = (completed.stderr or "").strip()
-
-            if completed.returncode != 0:
-                return ToolResult(
-                    success=False,
-                    output=output,
-                    error=(
-                        error
-                        or f"Command exited with code {completed.returncode}"
-                    ),
-                )
-
+        if result.success:
             return ToolResult(
                 success=True,
-                output=output,
+                output=result.output,
             )
 
-        except subprocess.TimeoutExpired:
-            return ToolResult(
-                success=False,
-                output="",
-                error=f"Command timed out after {self.timeout} seconds",
-            )
-
-        except OSError as exc:
-            return ToolResult(
-                success=False,
-                output="",
-                error=f"Terminal execution failed: {exc}",
-            )
-
+        return ToolResult(
+            success=False,
+            output=result.output,
+            error=result.error or "Terminal execution failed",
+        )

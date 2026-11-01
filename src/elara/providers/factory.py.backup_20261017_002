@@ -1,0 +1,39 @@
+﻿from elara.brain import BrainProvider
+from elara.config import ElaraSettings
+from elara.providers.freellm import FreeLLMAPIProvider
+from elara.providers.gemini import GeminiProvider
+from elara.providers.ollama import OllamaProvider
+from elara.providers.router import AIProviderRouter
+
+
+def create_provider_router(
+    settings: ElaraSettings,
+) -> AIProviderRouter:
+    providers: dict[str, BrainProvider] = {}
+
+    if settings.freellm_base_url and settings.freellm_model:
+        providers["freellm"] = FreeLLMAPIProvider(settings)
+
+    providers["ollama"] = OllamaProvider(settings)
+
+    if settings.gemini_api_key:
+        providers["gemini"] = GeminiProvider(settings)
+
+    # Determine default: freellm if configured, otherwise ollama
+    default = "freellm" if "freellm" in providers else "ollama"
+
+    return AIProviderRouter(
+        providers=providers,
+        default_provider=default,
+        task_providers={
+            "tool_execution": default,
+            "developer_task": default,
+            "private_task": default,
+            "agent_task": default,
+            "voice_chat": "gemini" if "gemini" in providers else default,
+        },
+        fallback_providers={
+            "normal_chat": "ollama",
+            "voice_chat": "ollama",
+        },
+    )

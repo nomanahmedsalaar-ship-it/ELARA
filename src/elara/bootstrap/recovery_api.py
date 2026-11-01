@@ -20,12 +20,14 @@ class BootstrapRecoveryRouter:
         recovery_factory: Callable = BootstrapRecovery,
         state_path="data/bootstrap_state.json",
         ollama_url="http://127.0.0.1:11434",
+        magnitude_url="http://127.0.0.1:11435",
     ):
         self.app = FastAPI(title="ELARA Bootstrap Recovery API")
 
         if recovery_factory is BootstrapRecovery:
             controller = BootstrapController(
                 ollama_url=ollama_url,
+                magnitude_url=magnitude_url,
                 state_path=state_path,
             )
             self.recovery = recovery_factory(
@@ -66,9 +68,11 @@ def create_bootstrap_recovery_router(
     recovery_factory=BootstrapRecovery,
     state_path="data/bootstrap_state.json",
     ollama_url="http://127.0.0.1:11434",
+    magnitude_url="http://127.0.0.1:11435",
 ):
     return BootstrapRecoveryRouter(
         recovery_factory=recovery_factory,
         state_path=Path(state_path),
         ollama_url=ollama_url,
+        magnitude_url=magnitude_url,
     )

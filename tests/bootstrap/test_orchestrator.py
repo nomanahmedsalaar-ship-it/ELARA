@@ -162,6 +162,7 @@ def test_recovery_model_stage_reuses_model_after_interrupted_install(tmp_path):
 
     class InstalledAfterRestart:
         ollama_url = "http://127.0.0.1:11434"
+        magnitude_url = "http://127.0.0.1:11435"
 
         def __init__(self):
             self.install_calls = 0

@@ -51,6 +51,7 @@ class BootstrapOrchestrator:
         self,
         dependency_requirements: dict[str, str] | None = None,
         ollama_url: str = "http://127.0.0.1:11434",
+        magnitude_url: str = "http://127.0.0.1:11435",
         default_model: str | None = None,
     ):
         self.environment_detector = EnvironmentDetector()
@@ -62,7 +63,7 @@ class BootstrapOrchestrator:
             self.dependency_auditor
         )
         self.model_selector = ModelSelector()
-        self.model_installer = ModelInstaller(ollama_url)
+        self.model_installer = ModelInstaller(ollama_url, magnitude_url)
         self.default_model = (
             ElaraSettings.from_environment().default_model
             if default_model is None
@@ -244,6 +245,7 @@ class BootstrapOrchestrator:
                 hardware=hardware,
                 model=model,
                 ollama_url=self.model_installer.ollama_url,
+                magnitude_url=self.model_installer.magnitude_url,
             )
 
             complete(BootstrapStage.CONFIGURATION)

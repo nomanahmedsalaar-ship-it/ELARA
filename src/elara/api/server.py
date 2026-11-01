@@ -115,6 +115,7 @@ def health() -> dict[str, str]:
 def status() -> dict[str, object]:
     settings = ElaraSettings.from_environment()
     ollama_status = "unreachable"
+    magnitude_status = "unreachable"
 
     try:
         request = Request(
@@ -126,6 +127,19 @@ def status() -> dict[str, object]:
     except (OSError, URLError):
         pass
 
+    try:
+        if settings.magnitude_url:
+            request = Request(
+                f"{settings.magnitude_url.rstrip('/')}/v1/models",
+                method="GET",
+            )
+            with urlopen(request, timeout=3):
+                magnitude_status = "online"
+        else:
+            magnitude_status = "skipped"
+    except (OSError, URLError):
+        pass
+
     core = get_core()
 
     if ollama_status == "online":
@@ -133,6 +147,13 @@ def status() -> dict[str, object]:
     elif settings.default_provider == "ollama":
         core.server_health_monitor.report_failure(
             "Ollama is unreachable"
+        )
+
+    if magnitude_status == "online":
+        core.server_health_monitor.heartbeat()
+    elif settings.default_provider == "magnitude":
+        core.server_health_monitor.report_failure(
+            "Magnitude is unreachable"
         )
 
     monitoring = core.monitoring
@@ -147,6 +168,7 @@ def status() -> dict[str, object]:
             else settings.default_model
         ),
         "ollama": ollama_status,
+        "magnitude": magnitude_status,
         "monitoring": {
             "healthy": monitoring.healthy,
             "agent_healthy": monitoring.agent.healthy,

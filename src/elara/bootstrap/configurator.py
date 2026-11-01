@@ -13,6 +13,7 @@ class BootstrapConfig:
     hardware: dict
     model: dict
     ollama_url: str
+    magnitude_url: str
     bootstrap_version: str = "0.6"
 
 
@@ -23,12 +24,14 @@ class Configurator:
         hardware: HardwareProfile,
         model: ModelRecommendation,
         ollama_url: str = "http://127.0.0.1:11434",
+        magnitude_url: str = "http://127.0.0.1:11435",
     ) -> BootstrapConfig:
         return BootstrapConfig(
             environment=asdict(environment),
             hardware=asdict(hardware),
             model=asdict(model),
             ollama_url=ollama_url.rstrip("/"),
+            magnitude_url=magnitude_url.rstrip("/"),
         )
 
     def save(

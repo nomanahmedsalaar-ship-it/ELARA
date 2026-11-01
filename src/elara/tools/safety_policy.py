@@ -25,16 +25,20 @@ class ToolSafetyPolicy:
             "browser_navigate",
             "browser_extract",
             "browser_screenshot",
+            "web_search",
+            "web_extract",
         }
     )
 
     CONTROLLED_WRITE_TOOLS = frozenset(
         {
             "file_edit",
+            "file_write",
             "file_delete",
             "file_move",
             "browser_click",
             "browser_type",
+            "patch",
         }
     )
 

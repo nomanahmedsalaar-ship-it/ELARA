@@ -28,6 +28,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     parser.add_argument(
+        "--magnitude-url",
+        default="http://127.0.0.1:11435",
+        help="Magnitude server URL",
+    )
+
+    parser.add_argument(
         "--install-model",
         action="store_true",
         help="Install the selected model if it is missing",
@@ -56,6 +62,7 @@ def main(argv=None) -> int:
 
     controller = BootstrapController(
         ollama_url=args.ollama_url,
+        magnitude_url=args.magnitude_url,
         state_path=args.state_path,
     )
 

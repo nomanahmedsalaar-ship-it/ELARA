@@ -74,8 +74,9 @@ class CheckpointStore:
         return conn
 
     def _init_schema(self) -> None:
-        with self._connect() as conn:
-            conn.execute("PRAGMA journal_mode=WAL")
+        conn = self._connect()
+        try:
+            conn.execute("PRAGMA journal_mode=DELETE")
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS checkpoints (
                     id TEXT PRIMARY KEY,
@@ -99,10 +100,13 @@ class CheckpointStore:
                 ON checkpoints(idempotency_key)
             """)
             conn.commit()
+        finally:
+            conn.close()
 
     def save(self, checkpoint: ExecutionCheckpoint) -> None:
         """Save or update a checkpoint."""
-        with self._connect() as conn:
+        conn = self._connect()
+        try:
             conn.execute(
                 """INSERT OR REPLACE INTO checkpoints
                    (id, task_id, timestamp, current_step_index, current_step_id,
@@ -122,10 +126,13 @@ class CheckpointStore:
                 ),
             )
             conn.commit()
+        finally:
+            conn.close()
 
     def get_latest(self, task_id: str) -> ExecutionCheckpoint | None:
         """Get the latest checkpoint for a task."""
-        with self._connect() as conn:
+        conn = self._connect()
+        try:
             row = conn.execute(
                 """SELECT * FROM checkpoints
                    WHERE task_id = ?
@@ -133,33 +140,44 @@ class CheckpointStore:
                    LIMIT 1""",
                 (task_id,),
             ).fetchone()
+        finally:
+            conn.close()
         if row is None:
             return None
         return self._row_to_checkpoint(row)
 
     def get_by_idempotency_key(self, key: str) -> ExecutionCheckpoint | None:
         """Check if an action with this idempotency key was already executed."""
-        with self._connect() as conn:
+        conn = self._connect()
+        try:
             row = conn.execute(
                 "SELECT * FROM checkpoints WHERE idempotency_key = ?",
                 (key,),
             ).fetchone()
+        finally:
+            conn.close()
         if row is None:
             return None
         return self._row_to_checkpoint(row)
 
     def delete(self, task_id: str) -> None:
         """Delete all checkpoints for a task."""
-        with self._connect() as conn:
+        conn = self._connect()
+        try:
             conn.execute("DELETE FROM checkpoints WHERE task_id = ?", (task_id,))
             conn.commit()
+        finally:
+            conn.close()
 
     def get_recoverable_tasks(self) -> list[str]:
         """Get task IDs that have checkpoints (potentially interrupted)."""
-        with self._connect() as conn:
+        conn = self._connect()
+        try:
             rows = conn.execute(
                 "SELECT DISTINCT task_id FROM checkpoints"
             ).fetchall()
+        finally:
+            conn.close()
         return [row["task_id"] for row in rows]
 
     @staticmethod

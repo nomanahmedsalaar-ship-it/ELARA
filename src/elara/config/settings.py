@@ -12,6 +12,7 @@ class ElaraSettings:
 
     ollama_url: str = "http://127.0.0.1:11434"
     ollama_timeout: int = 180
+    magnitude_url: str = ""
     default_model: str = ""
 
     gemini_api_key: str = ""
@@ -40,6 +41,10 @@ class ElaraSettings:
                 "http://127.0.0.1:11434",
             ),
             ollama_timeout=int(os.getenv("ELARA_OLLAMA_TIMEOUT", "180")),
+            magnitude_url=os.getenv(
+                "ELARA_MAGNITUDE_URL",
+                "",
+            ),
             default_model=os.getenv(
                 "ELARA_DEFAULT_MODEL",
                 "",
