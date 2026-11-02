@@ -1,11 +1,19 @@
-﻿from functools import lru_cache
+﻿import os
+import logging
+import asyncio
+from collections import deque
+from datetime import datetime, timezone
+from typing import Any
+from functools import lru_cache
 from urllib.error import URLError
-from urllib.request import Request, urlopen
-
+from urllib.request import Request as UrlRequest, urlopen
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.responses import JSONResponse
 
 from elara.config import ElaraSettings
 from elara.core import ElaraCore
@@ -74,12 +82,58 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# Mount static files for the dashboard UI
+import os as _os
+_static_dir = _os.path.join(_os.path.dirname(__file__), "static")
+if _os.path.isdir(_static_dir):
+    app.mount("/static", StaticFiles(directory=_static_dir), name="static")
+
+# ---------------------------------------------------------------------------
+# CORS — allow all origins for local dev
+# ---------------------------------------------------------------------------
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# ---------------------------------------------------------------------------
+# Basic Auth Middleware — X-API-Key header against ELARA_API_KEY env
+# ---------------------------------------------------------------------------
+_API_KEY = os.environ.get("ELARA_API_KEY", "")
+
+
+@app.middleware("http")
+async def api_key_middleware(request: Request, call_next):
+    # Allow health check and docs without auth
+    if request.url.path in ("/health", "/docs", "/openapi.json", "/redoc"):
+        return await call_next(request)
+
+    # /v1/* and /static/* require X-API-Key when set
+    protected_prefixes = ("/v1/", "/static/")
+    if _API_KEY and request.url.path.startswith(protected_prefixes):
+        provided = request.headers.get("X-API-Key", "")
+        if provided != _API_KEY:
+            return JSONResponse(
+                status_code=401,
+                content={"error": "Unauthorized", "detail": "Invalid or missing X-API-Key"},
+            )
+    return await call_next(request)
+
 # â”€â”€ Import and register task routes â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 # Module-level import is fine now that app is defined above.
 # The task_routes module doesn't import from server directly.
-from elara.api.task_routes import register_routes  # noqa: E402
+from elara.api.task_routes import register_routes as register_task_routes  # noqa: E402
+from elara.api.cell_routes import register_routes as register_cell_routes  # noqa: E402
+from elara.api.memory_routes import register_routes as register_memory_routes  # noqa: E402
+from elara.api.execution_routes import register_routes as register_execution_routes  # noqa: E402
 
-register_routes(app, get_task_store, get_task_worker)  # noqa: E402
+register_task_routes(app, get_task_store, get_task_worker)  # noqa: E402
+register_cell_routes(app)  # noqa: E402
+register_memory_routes(app)  # noqa: E402
+register_execution_routes(app, get_task_store)  # noqa: E402
 
 
 class ChatRequest(BaseModel):
@@ -118,7 +172,7 @@ def status() -> dict[str, object]:
     magnitude_status = "unreachable"
 
     try:
-        request = Request(
+        request = UrlRequest(
             f"{settings.ollama_url.rstrip('/')}/api/tags",
             method="GET",
         )
@@ -129,7 +183,7 @@ def status() -> dict[str, object]:
 
     try:
         if settings.magnitude_url:
-            request = Request(
+            request = UrlRequest(
                 f"{settings.magnitude_url.rstrip('/')}/v1/models",
                 method="GET",
             )
@@ -309,3 +363,126 @@ async def live(websocket: WebSocket) -> None:
             })
         except Exception:
             pass
+
+
+# ---------------------------------------------------------------------------
+# WebSocket /v1/live — streams log lines and cell events
+# ---------------------------------------------------------------------------
+
+class _LogBroadcaster:
+    """Thread-safe broadcaster that pushes log lines and cell events to
+    all connected WebSocket clients."""
+
+    def __init__(self) -> None:
+        self._clients: list[WebSocket] = []
+        self._lock = asyncio.Lock()
+
+    async def connect(self, websocket: WebSocket) -> None:
+        await websocket.accept()
+        async with self._lock:
+            self._clients.append(websocket)
+
+    async def disconnect(self, websocket: WebSocket) -> None:
+        async with self._lock:
+            if websocket in self._clients:
+                self._clients.remove(websocket)
+
+    async def broadcast(self, payload: dict[str, Any]) -> None:
+        async with self._lock:
+            dead = []
+            for ws in self._clients:
+                try:
+                    await ws.send_json(payload)
+                except Exception:
+                    dead.append(ws)
+            for ws in dead:
+                self._clients.remove(ws)
+
+
+log_broadcaster = _LogBroadcaster()
+
+
+class _WebSocketLogHandler(logging.Handler):
+    """Python logging handler that forwards each log record to the broadcaster."""
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            payload = {
+                "type": "log",
+                "level": record.levelname,
+                "name": record.name,
+                "message": record.getMessage(),
+                "ts": datetime.now(timezone.utc).isoformat(),
+            }
+            asyncio.get_running_loop().create_task(
+                log_broadcaster.broadcast(payload)
+            )
+        except RuntimeError:
+            # No event loop (e.g. sync tests) — drop silently
+            pass
+
+
+# Attach the handler to the root elara logger so we capture everything
+_root_logger = logging.getLogger("elara")
+_root_logger.setLevel(logging.DEBUG)
+_ws_handler = _WebSocketLogHandler()
+_ws_handler.setLevel(logging.DEBUG)
+_root_logger.addHandler(_ws_handler)
+
+
+@app.websocket("/v1/live")
+async def live_v1(websocket: WebSocket) -> None:
+    """WebSocket endpoint that streams log lines and synthetic cell events."""
+    await log_broadcaster.connect(websocket)
+    # Send a welcome message with current colony snapshot
+    try:
+        from elara.api.cell_routes import get_colony
+        registry, _ = get_colony()
+        cells = registry.list_all()
+        await websocket.send_json({
+            "type": "colony_snapshot",
+            "cells": [
+                {
+                    "id": c.id,
+                    "name": c.name,
+                    "kind": c.kind,
+                    "state": c.state.value,
+                    "health": c.health(),
+                }
+                for c in cells
+            ],
+            "ts": datetime.now(timezone.utc).isoformat(),
+        })
+    except Exception:
+        pass
+
+    async def heartbeat() -> None:
+        """Emit a periodic cell event to keep the stream alive."""
+        while True:
+            await asyncio.sleep(15)
+            try:
+                from elara.api.cell_routes import get_colony
+                registry, _ = get_colony()
+                active = registry.list_active()
+                await log_broadcaster.broadcast({
+                    "type": "cell_event",
+                    "event": "heartbeat",
+                    "active_count": len(active),
+                    "total_count": len(registry.list_all()),
+                    "ts": datetime.now(timezone.utc).isoformat(),
+                })
+            except Exception:
+                pass
+
+    heartbeat_task = asyncio.create_task(heartbeat())
+
+    try:
+        while True:
+            msg = await websocket.receive_text()
+            if msg.strip().lower() == "ping":
+                await websocket.send_text("pong")
+    except WebSocketDisconnect:
+        pass
+    finally:
+        heartbeat_task.cancel()
+        await log_broadcaster.disconnect(websocket)

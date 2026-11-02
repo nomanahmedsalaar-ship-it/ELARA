@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ELARA Dashboard</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app">
+    <!-- Sidebar -->
+    <nav class="sidebar">
+      <div class="brand">
+        <span class="brand-icon">◈</span>
+        <span class="brand-text">ELARA</span>
+      </div>
+      <ul class="nav">
+        <li class="nav-item active" data-page="dashboard">
+          <span class="nav-icon">◫</span><span class="nav-label">Dashboard</span>
+        </li>
+        <li class="nav-item" data-page="cells">
+          <span class="nav-icon">⬡</span><span class="nav-label">Cells</span>
+        </li>
+        <li class="nav-item" data-page="tasks">
+          <span class="nav-icon">▤</span><span class="nav-label">Tasks</span>
+        </li>
+        <li class="nav-item" data-page="memory">
+          <span class="nav-icon">◉</span><span class="nav-label">Memory</span>
+        </li>
+        <li class="nav-item" data-page="logs">
+          <span class="nav-icon">☰</span><span class="nav-label">Logs</span>
+        </li>
+        <li class="nav-item" data-page="settings">
+          <span class="nav-icon">⚙</span><span class="nav-label">Settings</span>
+        </li>
+      </ul>
+      <div class="sidebar-footer">
+        <div class="status-dot" id="connStatus"></div>
+        <span class="status-text" id="connText">Disconnected</span>
+      </div>
+    </nav>
+
+    <!-- Main -->
+    <main class="main">
+      <header class="topbar">
+        <h1 id="pageTitle">Dashboard</h1>
+        <div class="topbar-actions">
+          <button class="btn btn-primary" id="btnRefresh">Refresh</button>
+        </div>
+      </header>
+
+      <!-- Dashboard page -->
+      <section class="page active" id="page-dashboard">
+        <div class="cards" id="dashCards"></div>
+        <div class="grid-2">
+          <div class="card">
+            <h2>Cell Health</h2>
+            <canvas id="chartCells"></canvas>
+          </div>
+          <div class="card">
+            <h2>Memory Usage</h2>
+            <canvas id="chartMemory"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <!-- Cells page -->
+      <section class="page" id="page-cells">
+        <div class="toolbar">
+          <select id="cellKindFilter">
+            <option value="">All kinds</option>
+            <option value="nucleus">nucleus</option>
+            <option value="cytoplasm">cytoplasm</option>
+            <option value="sentinel">sentinel</option>
+            <option value="executor">executor</option>
+            <option value="hippocampus">hippocampus</option>
+            <option value="cortex">cortex</option>
+            <option value="sensory">sensory</option>
+            <option value="scout">scout</option>
+            <option value="artisan">artisan</option>
+            <option value="quality">quality</option>
+            <option value="limb">limb</option>
+            <option value="creator">creator</option>
+            <option value="generic">generic</option>
+          </select>
+          <select id="cellStateFilter">
+            <option value="">All states</option>
+            <option value="birth">birth</option>
+            <option value="active">active</option>
+            <option value="dormant">dormant</option>
+            <option value="quarantined">quarantined</option>
+            <option value="deceased">deceased</option>
+          </select>
+        </div>
+        <div class="table-wrap">
+          <table class="table" id="cellsTable">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Name</th>
+                <th>Kind</th>
+                <th>State</th>
+                <th>Health</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Tasks page -->
+      <section class="page" id="page-tasks">
+        <div class="toolbar">
+          <button class="btn btn-primary" id="btnNewTask">New Task</button>
+        </div>
+        <div class="table-wrap">
+          <table class="table" id="tasksTable">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Goal</th>
+                <th>Status</th>
+                <th>Priority</th>
+                <th>Created</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Memory page -->
+      <section class="page" id="page-memory">
+        <div class="cards" id="memoryLayers"></div>
+        <div class="grid-2">
+          <div class="card">
+            <h2>Working Memory</h2>
+            <div id="workingMemoryList"></div>
+          </div>
+          <div class="card">
+            <h2>Semantic Search</h2>
+            <div class="search-bar">
+              <input id="semanticQuery" type="text" placeholder="Search semantic memory..." />
+              <button class="btn btn-secondary" id="btnSemanticSearch">Search</button>
+            </div>
+            <div id="semanticResults"></div>
+          </div>
+        </div>
+        <div class="card" style="margin-top:16px;">
+          <h2>Consolidation</h2>
+          <p class="muted">Move completed episodic events into semantic memory.</p>
+          <button class="btn btn-secondary" id="btnConsolidate">Run Consolidation</button>
+          <span id="consolidateResult" class="badge"></span>
+        </div>
+      </section>
+
+      <!-- Logs page -->
+      <section class="page" id="page-logs">
+        <div class="card">
+          <h2>Live Logs</h2>
+          <div id="logContainer" class="log-container"></div>
+        </div>
+      </section>
+
+      <!-- Settings page -->
+      <section class="page" id="page-settings">
+        <div class="card">
+          <h2>API Configuration</h2>
+          <div class="form-group">
+            <label>API Base URL</label>
+            <input id="settingApiBase" type="text" value="" />
+          </div>
+          <div class="form-group">
+            <label>X-API-Key</label>
+            <input id="settingApiKey" type="password" value="" />
+          </div>
+          <button class="btn btn-primary" id="btnSaveSettings">Save Settings</button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Modal -->
+  <div class="modal-overlay" id="modalOverlay">
+    <div class="modal" id="modalBox">
+      <h3 id="modalTitle">Modal</h3>
+      <div id="modalBody"></div>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" id="modalClose">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
