@@ -76,6 +76,19 @@ from elara.bio.motor import (
     MotorNucleusOrganelle,
     register_motor_with_orchestrator,
 )
+from elara.bio.quality import (
+    AnalysisOrganelle,
+    AnalysisResult,
+    QualityCell,
+    QualityNucleusOrganelle,
+    register_quality_with_orchestrator,
+    ReviewOrganelle,
+    ReviewResult,
+    TestOrganelle,
+    TestResult,
+    VerificationOrganelle,
+    VerificationResult,
+)
 from elara.bio.youtube import (
     AnalyticsData,
     PrivacyStatus,
@@ -143,6 +156,18 @@ __all__ = [
     "ConsentOrganelle",
     "MotorNucleusOrganelle",
     "register_motor_with_orchestrator",
+    # Quality (testing/validation)
+    "QualityCell",
+    "TestOrganelle",
+    "TestResult",
+    "AnalysisOrganelle",
+    "AnalysisResult",
+    "ReviewOrganelle",
+    "ReviewResult",
+    "VerificationOrganelle",
+    "VerificationResult",
+    "QualityNucleusOrganelle",
+    "register_quality_with_orchestrator",
     # YouTube/creator
     "YouTubeCell",
     "YouTubeOrganelle",
