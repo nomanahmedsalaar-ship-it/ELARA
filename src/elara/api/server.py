@@ -131,6 +131,21 @@ from elara.api.memory_routes import register_routes as register_memory_routes  #
 from elara.api.execution_routes import register_routes as register_execution_routes  # noqa: E402
 
 register_task_routes(app, get_task_store, get_task_worker)  # noqa: E402
+
+# Phase 15 — new route modules (register system routes BEFORE cell routes
+# so /v1/cells/health-scores isn't swallowed by /v1/cells/{cell_id})
+from elara.api.auth_routes import register_routes as register_auth_routes  # noqa: E402
+from elara.api.system_routes import register_routes as register_system_routes  # noqa: E402
+from elara.api.agent_routes import register_routes as register_agent_routes  # noqa: E402
+from elara.api.improvement_routes import register_routes as register_improvement_routes  # noqa: E402
+from elara.api.skill_routes import register_routes as register_skill_routes  # noqa: E402
+
+register_auth_routes(app)  # noqa: E402
+register_system_routes(app)  # noqa: E402
+register_agent_routes(app)  # noqa: E402
+register_improvement_routes(app)  # noqa: E402
+register_skill_routes(app)  # noqa: E402
+
 register_cell_routes(app)  # noqa: E402
 register_memory_routes(app)  # noqa: E402
 register_execution_routes(app, get_task_store)  # noqa: E402

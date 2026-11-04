@@ -6,7 +6,7 @@ from typing import Any
 from elara.tools.base import Tool, ToolResult
 from elara.tools.schema import ToolParameter, ToolSchema
 from elara.tools.terminal_policy import TerminalCommandPolicy
-from elara.tools.terminal_backend import TerminalBackend, PowerShellBackend
+from elara.tools.terminal_backend import TerminalBackend, get_default_backend
 
 
 class TerminalTool(Tool):
@@ -24,7 +24,7 @@ class TerminalTool(Tool):
     ) -> None:
         self.policy = policy or TerminalCommandPolicy()
         self.timeout = timeout
-        self.backend = backend or PowerShellBackend()
+        self.backend = backend or get_default_backend()
 
     @property
     def schema(self) -> ToolSchema:

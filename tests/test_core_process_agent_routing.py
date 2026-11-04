@@ -112,6 +112,8 @@ def test_core_process_rejects_unsupported_agent_goal(tmp_path):
     assert brain.requests == []
 
 def make_computer_plan(goal: ExecutionGoal) -> ExecutionPlan:
+    import sys
+    cmd = "Get-Location" if sys.platform == "win32" else "pwd"
     return ExecutionPlan(
         goal=goal,
         steps=(
@@ -119,7 +121,7 @@ def make_computer_plan(goal: ExecutionGoal) -> ExecutionPlan:
                 id="location",
                 description="Inspect current working directory",
                 tool_name="terminal",
-                arguments=(("command", "Get-Location"),),
+                arguments=(("command", cmd),),
             ),
         ),
     )
@@ -181,6 +183,8 @@ def test_core_process_routes_explicit_terminal_capability_to_computer(tmp_path):
         capabilities=("terminal",),
     )
 
+    import sys
+    cmd = "Get-Location" if sys.platform == "win32" else "pwd"
     plan = ExecutionPlan(
         goal=goal,
         steps=(
@@ -188,7 +192,7 @@ def test_core_process_routes_explicit_terminal_capability_to_computer(tmp_path):
                 id="location",
                 description="Inspect current working directory",
                 tool_name="terminal",
-                arguments=(("command", "Get-Location"),),
+                arguments=(("command", cmd),),
             ),
         ),
     )

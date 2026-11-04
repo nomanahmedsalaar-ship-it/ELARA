@@ -1,10 +1,25 @@
 from elara.tools.terminal import TerminalTool
+import sys
+
+
+def _allowed_cmd(name: str) -> str:
+    """Map Windows command names to Linux equivalents."""
+    mapping = {
+        "Get-Date": "date",
+        "Get-Location": "pwd",
+        "Get-ChildItem": "ls",
+        "Get-Content": "cat",
+        "Get-Process": "ps",
+        "Remove-Item": "rm -rf",
+        "Clear-Item": "rm -rf",
+    }
+    return mapping.get(name, name)
 
 
 def test_terminal_tool_executes_allowed_command():
     tool = TerminalTool()
 
-    result = tool.execute("Get-Date")
+    result = tool.execute(_allowed_cmd("Get-Date"))
 
     assert result.success is True
     assert result.output
@@ -13,7 +28,12 @@ def test_terminal_tool_executes_allowed_command():
 def test_terminal_tool_rejects_command_chaining():
     tool = TerminalTool()
 
-    result = tool.execute("Get-Date; Get-ChildItem")
+    if sys.platform == "win32":
+        cmd = "Get-Date; Get-ChildItem"
+    else:
+        cmd = "date; ls"
+
+    result = tool.execute(cmd)
 
     assert result.success is False
     assert result.error == "Command contains a blocked operation"
@@ -22,7 +42,7 @@ def test_terminal_tool_rejects_command_chaining():
 def test_terminal_tool_rejects_destructive_command():
     tool = TerminalTool()
 
-    result = tool.execute("Remove-Item test.txt")
+    result = tool.execute(_allowed_cmd("Remove-Item test.txt"))
 
     assert result.success is False
     assert result.error == "Command contains a blocked operation"
@@ -49,10 +69,16 @@ def test_terminal_tool_rejects_invalid_empty_command():
 def test_terminal_tool_reports_command_failure():
     tool = TerminalTool()
 
-    result = tool.execute("Get-Content C:\\ELARA\\file_that_does_not_exist.txt")
+    if sys.platform == "win32":
+        cmd = "Get-Content C:\\\\ELARA\\\\file_that_does_not_exist.txt"
+    else:
+        cmd = "cat /ELARA/file_that_does_not_exist.txt"
+
+    result = tool.execute(cmd)
 
     assert result.success is False
     assert result.error
+
 
 def test_terminal_schema_exposes_policy_allowed_commands():
     tool = TerminalTool()
@@ -73,11 +99,16 @@ def test_terminal_tool_supports_custom_backend():
     assert tool.backend.image == "python:3.14-slim"
 
 
-def test_terminal_tool_uses_default_powershell_backend():
+def test_terminal_tool_uses_default_platform_backend():
     tool = TerminalTool()
 
-    assert tool.backend.name == "powershell"
-    result = tool.execute("Get-Date")
+    if sys.platform == "win32":
+        assert tool.backend.name == "powershell"
+        result = tool.execute("Get-Date")
+    else:
+        assert tool.backend.name == "bash"
+        result = tool.execute("date")
+
     assert result.success is True
 
 
@@ -85,12 +116,13 @@ def test_terminal_tool_custom_policy_rejects_command():
     from elara.tools.terminal_policy import TerminalCommandPolicy
 
     policy = TerminalCommandPolicy(
-        allowed_commands=frozenset({"Get-Location"}),
+        allowed_commands=frozenset({_allowed_cmd("Get-Location")}),
         blocked_patterns=(),
     )
     tool = TerminalTool(policy=policy)
 
-    result = tool.execute("Get-ChildItem")
+    result = tool.execute(_allowed_cmd("Get-ChildItem"))
+
     assert result.success is False
     assert "Command not allowed" in result.error
 
@@ -99,12 +131,13 @@ def test_terminal_tool_custom_policy_allows_command():
     from elara.tools.terminal_policy import TerminalCommandPolicy
 
     policy = TerminalCommandPolicy(
-        allowed_commands=frozenset({"Get-ChildItem"}),
+        allowed_commands=frozenset({_allowed_cmd("Get-ChildItem")}),
         blocked_patterns=(),
     )
     tool = TerminalTool(policy=policy)
 
-    result = tool.execute("Get-ChildItem")
+    result = tool.execute(_allowed_cmd("Get-ChildItem"))
+
     assert result.success is True
 
 
@@ -133,10 +166,19 @@ def test_ssh_backend_has_interface():
     assert "not yet implemented" in result.error
 
 
-def test_powerShell_backend_returns_backend_result():
-    from elara.tools.terminal_backend import PowerShellBackend
+def test_powershell_backend_returns_backend_result():
+    import sys
 
-    backend = PowerShellBackend()
-    result = backend.execute("Get-Date")
+    if sys.platform == "win32":
+        from elara.tools.terminal_backend import PowerShellBackend
+
+        backend = PowerShellBackend()
+        result = backend.execute("Get-Date")
+    else:
+        from elara.tools.terminal_backend import BashBackend
+
+        backend = BashBackend()
+        result = backend.execute("date")
+
     assert result.success is True
     assert result.output

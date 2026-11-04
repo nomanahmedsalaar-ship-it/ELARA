@@ -16,10 +16,11 @@ def test_core_has_default_calculator_tool(tmp_path):
 
 def test_core_has_default_terminal_tool(tmp_path):
     core = ElaraCore(memory_path=tmp_path / "memory.json")
-
+    import sys
+    cmd = "Get-Date" if sys.platform == "win32" else "date"
     result = core.execute_tool(
         "terminal",
-        {"command": "Get-Date"},
+        {"command": cmd},
     )
 
     assert result.success is True

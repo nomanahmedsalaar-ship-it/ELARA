@@ -27,6 +27,15 @@
         <li class="nav-item" data-page="memory">
           <span class="nav-icon">◉</span><span class="nav-label">Memory</span>
         </li>
+        <li class="nav-item" data-page="agents">
+          <span class="nav-icon">✦</span><span class="nav-label">Agent Town</span>
+        </li>
+        <li class="nav-item" data-page="improvements">
+          <span class="nav-icon">⛏</span><span class="nav-label">Improvements</span>
+        </li>
+        <li class="nav-item" data-page="skills">
+          <span class="nav-icon">⬢</span><span class="nav-label">Skills</span>
+        </li>
         <li class="nav-item" data-page="logs">
           <span class="nav-icon">☰</span><span class="nav-label">Logs</span>
         </li>
@@ -37,13 +46,19 @@
       <div class="sidebar-footer">
         <div class="status-dot" id="connStatus"></div>
         <span class="status-text" id="connText">Disconnected</span>
+        <select id="userSwitcher" class="user-switcher">
+          <option value="">User</option>
+        </select>
       </div>
     </nav>
 
     <!-- Main -->
     <main class="main">
       <header class="topbar">
-        <h1 id="pageTitle">Dashboard</h1>
+        <div class="topbar-left">
+          <h1 id="pageTitle">Dashboard</h1>
+          <span id="roleBadge" class="badge">viewer</span>
+        </div>
         <div class="topbar-actions">
           <button class="btn btn-primary" id="btnRefresh">Refresh</button>
         </div>
@@ -54,12 +69,26 @@
         <div class="cards" id="dashCards"></div>
         <div class="grid-2">
           <div class="card">
-            <h2>Cell Health</h2>
+            <h2>Colony Health</h2>
             <canvas id="chartCells"></canvas>
           </div>
           <div class="card">
             <h2>Memory Usage</h2>
             <canvas id="chartMemory"></canvas>
+          </div>
+        </div>
+        <div class="grid-2" style="margin-top:16px;">
+          <div class="card">
+            <h2>System Resources</h2>
+            <div id="systemMetrics" class="metrics-row">
+              <div class="metric"><span class="metric-label">CPU</span><div class="health-bar"><div class="health-fill" id="metricCpu"></div></div><span id="metricCpuVal">0%</span></div>
+              <div class="metric"><span class="metric-label">RAM</span><div class="health-bar"><div class="health-fill" id="metricRam"></div></div><span id="metricRamVal">0%</span></div>
+              <div class="metric"><span class="metric-label">Disk</span><div class="health-bar"><div class="health-fill" id="metricDisk"></div></div><span id="metricDiskVal">0%</span></div>
+            </div>
+          </div>
+          <div class="card">
+            <h2>Alert Feed</h2>
+            <div id="alertFeed" class="alert-feed"></div>
           </div>
         </div>
       </section>
@@ -113,6 +142,7 @@
       <section class="page" id="page-tasks">
         <div class="toolbar">
           <button class="btn btn-primary" id="btnNewTask">New Task</button>
+          <button class="btn btn-secondary" id="btnNewTemplate">New Template</button>
         </div>
         <div class="table-wrap">
           <table class="table" id="tasksTable">
@@ -127,6 +157,10 @@
             </thead>
             <tbody></tbody>
           </table>
+        </div>
+        <div class="card" style="margin-top:16px;">
+          <h2>Task Templates</h2>
+          <div id="taskTemplates"></div>
         </div>
       </section>
 
@@ -148,11 +182,45 @@
           </div>
         </div>
         <div class="card" style="margin-top:16px;">
+          <h2>Memory Stats</h2>
+          <div id="memoryStats"></div>
+        </div>
+        <div class="card" style="margin-top:16px;">
           <h2>Consolidation</h2>
           <p class="muted">Move completed episodic events into semantic memory.</p>
           <button class="btn btn-secondary" id="btnConsolidate">Run Consolidation</button>
           <span id="consolidateResult" class="badge"></span>
         </div>
+      </section>
+
+      <!-- Agent Town page -->
+      <section class="page" id="page-agents">
+        <div class="card">
+          <h2>2D Colony Map</h2>
+          <canvas id="agentTownCanvas" width="800" height="500"></canvas>
+          <div id="agentDetails" class="muted">Click an agent dot for details. Drag to move.</div>
+        </div>
+      </section>
+
+      <!-- Improvements page -->
+      <section class="page" id="page-improvements">
+        <div class="toolbar">
+          <button class="btn btn-primary" id="btnNewImprovement">Record Review</button>
+          <button class="btn btn-warning" id="btnRollback">Rollback Last</button>
+        </div>
+        <div class="card">
+          <h2>Improvements Log</h2>
+          <div id="improvementsList"></div>
+        </div>
+      </section>
+
+      <!-- Skills page -->
+      <section class="page" id="page-skills">
+        <div class="toolbar">
+          <input id="skillInstallName" type="text" placeholder="Skill name to install..." />
+          <button class="btn btn-primary" id="btnInstallSkill">Install</button>
+        </div>
+        <div class="grid-2" id="skillsGrid"></div>
       </section>
 
       <!-- Logs page -->
@@ -175,7 +243,28 @@
             <label>X-API-Key</label>
             <input id="settingApiKey" type="password" value="" />
           </div>
+          <div class="form-group">
+            <label>JWT Token</label>
+            <input id="settingJwt" type="text" placeholder="Bearer token (auto-filled on login)" />
+          </div>
           <button class="btn btn-primary" id="btnSaveSettings">Save Settings</button>
+        </div>
+        <div class="card" style="margin-top:16px;" id="authSection">
+          <h2>Authentication</h2>
+          <div class="form-group">
+            <label>Email</label>
+            <input id="authEmail" type="email" placeholder="user@elara.local" />
+          </div>
+          <div class="form-group">
+            <label>Password</label>
+            <input id="authPassword" type="password" placeholder="password" />
+          </div>
+          <div class="toolbar">
+            <button class="btn btn-primary" id="btnLogin">Login</button>
+            <button class="btn btn-secondary" id="btnRegister">Register</button>
+            <button class="btn btn-secondary" id="btnLogout">Logout</button>
+          </div>
+          <span id="authStatus" class="badge"></span>
         </div>
       </section>
     </main>

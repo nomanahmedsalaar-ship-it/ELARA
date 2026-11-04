@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any
@@ -73,6 +74,56 @@ class PowerShellBackend(TerminalBackend):
                 output="",
                 error=f"Terminal execution failed: {exc}",
             )
+
+
+class BashBackend(TerminalBackend):
+    name = "bash"
+
+    def execute(self, command: str, timeout: int = 30) -> BackendResult:
+        try:
+            completed = subprocess.run(
+                ["/bin/bash", "-c", command],
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+
+            output = (completed.stdout or "").strip()
+            error = (completed.stderr or "").strip()
+
+            if completed.returncode != 0:
+                return BackendResult(
+                    success=False,
+                    output=output,
+                    error=error or f"Command exited with code {completed.returncode}",
+                )
+
+            return BackendResult(
+                success=True,
+                output=output,
+            )
+
+        except subprocess.TimeoutExpired:
+            return BackendResult(
+                success=False,
+                output="",
+                error=f"Command timed out after {timeout} seconds",
+            )
+
+        except OSError as exc:
+            return BackendResult(
+                success=False,
+                output="",
+                error=f"Terminal execution failed: {exc}",
+            )
+
+
+def get_default_backend() -> TerminalBackend:
+    """Return the appropriate backend for the current platform."""
+    if sys.platform == "win32":
+        return PowerShellBackend()
+    return BashBackend()
 
 
 class DockerBackend(TerminalBackend):

@@ -1,10 +1,25 @@
 ﻿from elara.tools.terminal_policy import TerminalCommandPolicy
+import sys
+
+
+def _allowed_cmd(name: str) -> str:
+    """Map Windows command names to Linux equivalents."""
+    mapping = {
+        "Get-Date": "date",
+        "Get-Location": "pwd",
+        "Get-ChildItem": "ls",
+        "Get-Content": "cat",
+        "Get-Process": "ps",
+        "Remove-Item": "rm -rf",
+        "Clear-Item": "rm -rf",
+    }
+    return mapping.get(name, name)
 
 
 def test_policy_allows_safe_inspection_command():
     policy = TerminalCommandPolicy()
 
-    allowed, error = policy.validate("Get-Location")
+    allowed, error = policy.validate(_allowed_cmd("Get-Location"))
 
     assert allowed is True
     assert error is None
@@ -13,9 +28,12 @@ def test_policy_allows_safe_inspection_command():
 def test_policy_allows_safe_python_module():
     policy = TerminalCommandPolicy()
 
-    allowed, error = policy.validate(
-        "python -m py_compile src\\elara\\core\\core.py"
-    )
+    if sys.platform == "win32":
+        cmd = "python -m py_compile src\\elara\\core\\core.py"
+    else:
+        cmd = "python -m py_compile src/elara/core/core.py"
+
+    allowed, error = policy.validate(cmd)
 
     assert allowed is True
     assert error is None
@@ -51,7 +69,7 @@ def test_policy_rejects_unrestricted_python():
 def test_policy_rejects_unknown_command():
     policy = TerminalCommandPolicy()
 
-    allowed, error = policy.validate("Remove-Item test.txt")
+    allowed, error = policy.validate(_allowed_cmd("Remove-Item test.txt"))
 
     assert allowed is False
     assert error is not None
@@ -60,7 +78,12 @@ def test_policy_rejects_unknown_command():
 def test_policy_rejects_command_chaining():
     policy = TerminalCommandPolicy()
 
-    allowed, error = policy.validate("Get-Date; Get-ChildItem")
+    if sys.platform == "win32":
+        cmd = "Get-Date; Get-ChildItem"
+    else:
+        cmd = "date; ls"
+
+    allowed, error = policy.validate(cmd)
 
     assert allowed is False
     assert error == "Command contains a blocked operation"
@@ -69,9 +92,15 @@ def test_policy_rejects_command_chaining():
 def test_policy_rejects_powershell_expression():
     policy = TerminalCommandPolicy()
 
-    allowed, error = policy.validate("Get-ChildItem | Invoke-Expression")
+    if sys.platform == "win32":
+        cmd = "Get-ChildItem | Invoke-Expression"
+    else:
+        cmd = "ls | sh"
+
+    allowed, error = policy.validate(cmd)
 
     assert allowed is False
+    assert error == "Command contains a blocked operation"
 
 
 def test_policy_rejects_destructive_git_commands():
@@ -104,6 +133,7 @@ def test_policy_allows_safe_git_read_operations():
 
         assert allowed is True
         assert error is None
+
 
 def test_terminal_blocks_python_script_execution():
     policy = TerminalCommandPolicy()
@@ -158,11 +188,20 @@ def test_terminal_allows_safe_git_read_operation():
 def test_terminal_blocks_command_chaining_with_whitespace_variants():
     policy = TerminalCommandPolicy()
 
-    for command in (
-        "Get-Date ; Get-Location",
-        "Get-Date | Get-Location",
-        "Get-Date & Get-Location",
-    ):
+    if sys.platform == "win32":
+        commands = (
+            "Get-Date ; Get-Location",
+            "Get-Date | Get-Location",
+            "Get-Date & Get-Location",
+        )
+    else:
+        commands = (
+            "date ; pwd",
+            "date | pwd",
+            "date & pwd",
+        )
+
+    for command in commands:
         allowed, error = policy.validate(command)
 
         assert allowed is False
@@ -172,24 +211,43 @@ def test_terminal_blocks_command_chaining_with_whitespace_variants():
 def test_terminal_blocks_powershell_subexpression():
     policy = TerminalCommandPolicy()
 
-    for command in (
-        "Get-Date $(Get-Location)",
-        "Get-Date ${HOME}",
-    ):
+    if sys.platform == "win32":
+        commands = (
+            "Get-Date $(Get-Location)",
+            "Get-Date ${HOME}",
+        )
+    else:
+        commands = (
+            "date $(pwd)",
+            "date ${HOME}",
+        )
+
+    for command in commands:
         allowed, error = policy.validate(command)
 
         assert allowed is False
         assert error == "Command contains a blocked operation"
 
+
 def test_terminal_accepts_case_insensitive_safe_commands():
     policy = TerminalCommandPolicy()
 
-    for command in (
-        "get-date",
-        "GET-DATE",
-        "Get-Date",
-        "gEt-DaTe",
-    ):
+    if sys.platform == "win32":
+        commands = (
+            "get-date",
+            "GET-DATE",
+            "Get-Date",
+            "gEt-DaTe",
+        )
+    else:
+        commands = (
+            "date",
+            "DATE",
+            "Date",
+            "DaTe",
+        )
+
+    for command in commands:
         allowed, error = policy.validate(command)
 
         assert allowed is True

@@ -7,8 +7,10 @@
   const state = {
     apiBase: '',
     apiKey: '',
+    jwtToken: localStorage.getItem('elara_jwt') || '',
     ws: null,
     currentPage: 'dashboard',
+    role: localStorage.getItem('elara_role') || 'viewer',
   };
 
   // ─── DOM refs ───────────────────────────────────────────────────────────
@@ -28,10 +30,15 @@
   function loadSettings() {
     const base = localStorage.getItem('elara_api_base') || window.location.origin;
     const key = localStorage.getItem('elara_api_key') || '';
+    const jwt = localStorage.getItem('elara_jwt') || '';
     state.apiBase = base.replace(/\/$/, '');
     state.apiKey = key;
+    state.jwtToken = jwt;
+    state.role = localStorage.getItem('elara_role') || 'viewer';
     $('#settingApiBase').value = state.apiBase;
     $('#settingApiKey').value = state.apiKey;
+    $('#settingJwt').value = state.jwtToken;
+    updateRoleBadge(state.role);
   }
 
   function api(path) {
@@ -41,6 +48,7 @@
   function headers() {
     const h = { 'Content-Type': 'application/json' };
     if (state.apiKey) h['X-API-Key'] = state.apiKey;
+    if (state.jwtToken) h['Authorization'] = 'Bearer ' + state.jwtToken;
     return h;
   }
 
@@ -83,6 +91,9 @@
       cells: 'Cell Monitor',
       tasks: 'Task Manager',
       memory: 'Memory Inspector',
+      agents: 'Agent Town',
+      improvements: 'Improvements',
+      skills: 'Skills',
       logs: 'Live Logs',
       settings: 'Settings',
     };
@@ -93,6 +104,9 @@
     if (page === 'cells') loadCells();
     if (page === 'tasks') loadTasks();
     if (page === 'memory') loadMemory();
+    if (page === 'agents') loadAgents();
+    if (page === 'improvements') loadImprovements();
+    if (page === 'skills') loadSkills();
     if (page === 'logs') connectLogs();
   }
 
@@ -103,6 +117,9 @@
       if (state.currentPage === 'cells') loadCells();
       if (state.currentPage === 'tasks') loadTasks();
       if (state.currentPage === 'memory') loadMemory();
+      if (state.currentPage === 'agents') loadAgents();
+      if (state.currentPage === 'improvements') loadImprovements();
+      if (state.currentPage === 'skills') loadSkills();
     });
 
     $('#cellKindFilter').addEventListener('change', loadCells);
@@ -113,6 +130,16 @@
       if (!goal) return;
       post('/v1/tasks', { goal, priority: 'medium' })
         .then(() => loadTasks())
+        .catch((e) => alert(e.message));
+    });
+
+    $('#btnNewTemplate').addEventListener('click', () => {
+      const name = prompt('Template name:');
+      if (!name) return;
+      const goal = prompt('Goal template:');
+      if (!goal) return;
+      post('/v1/tasks/templates', { name, goal_template: goal, priority: 'medium' })
+        .then(() => loadTemplates())
         .catch((e) => alert(e.message));
     });
 
@@ -134,6 +161,50 @@
         })
         .catch((e) => alert(e.message));
     });
+
+    // Agent Town
+    $('#agentTownCanvas').addEventListener('mousedown', onAgentMouseDown);
+    $('#agentTownCanvas').addEventListener('mousemove', onAgentMouseMove);
+    $('#agentTownCanvas').addEventListener('mouseup', onAgentMouseUp);
+
+    // Improvements
+    $('#btnNewImprovement').addEventListener('click', () => {
+      const desc = prompt('Review description:');
+      if (!desc) return;
+      post('/v1/improvements/review?kind=review', { description: desc, kind: 'review' })
+        .then(() => loadImprovements())
+        .catch((e) => alert(e.message));
+    });
+    $('#btnRollback').addEventListener('click', () => {
+      post('/v1/improvements/rollback', {})
+        .then((res) => alert(res.message))
+        .catch((e) => alert(e.message));
+    });
+
+    // Skills
+    $('#btnInstallSkill').addEventListener('click', () => {
+      const name = $('#skillInstallName').value.trim();
+      if (!name) return;
+      get(`/v1/skills/install?name=${encodeURIComponent(name)}`)
+        .then(() => loadSkills())
+        .catch((e) => alert(e.message));
+    });
+
+    // Auth
+    $('#btnLogin').addEventListener('click', doLogin);
+    $('#btnRegister').addEventListener('click', doRegister);
+    $('#btnLogout').addEventListener('click', doLogout);
+    $('#userSwitcher').addEventListener('change', (e) => {
+      const val = e.target.value;
+      if (val) {
+        state.jwtToken = val;
+        state.role = 'viewer';
+        localStorage.setItem('elara_jwt', val);
+        localStorage.setItem('elara_role', 'viewer');
+        $('#roleBadge').textContent = 'viewer';
+        $('#authStatus').textContent = 'Switched token';
+      }
+    });
   }
 
   // ─── Settings ───────────────────────────────────────────────────────────
@@ -141,8 +212,10 @@
     $('#btnSaveSettings').addEventListener('click', () => {
       state.apiBase = $('#settingApiBase').value.replace(/\/$/, '');
       state.apiKey = $('#settingApiKey').value;
+      state.jwtToken = $('#settingJwt').value;
       localStorage.setItem('elara_api_base', state.apiBase);
       localStorage.setItem('elara_api_key', state.apiKey);
+      if (state.jwtToken) localStorage.setItem('elara_jwt', state.jwtToken);
       alert('Settings saved');
     });
   }
@@ -168,16 +241,44 @@
   // ─── Dashboard ──────────────────────────────────────────────────────────
   async function loadDashboard() {
     try {
-      const [health, cellsData, memoryData] = await Promise.all([
+      const [health, cellsData, memoryData, metrics, alerts] = await Promise.all([
         get('/health'),
         get('/v1/cells'),
         get('/v1/memory/layers'),
+        get('/v1/system/metrics').catch(() => null),
+        get('/v1/system/alerts?limit=10').catch(() => ({alerts: []})),
       ]);
       renderDashCards(health, cellsData, memoryData);
       renderDashCharts(cellsData, memoryData);
+      renderSystemMetrics(metrics);
+      renderAlertFeed(alerts);
     } catch (e) {
       console.error(e);
     }
+  }
+
+  function renderSystemMetrics(metrics) {
+    if (!metrics) return;
+    const set = (id, valId, pct) => {
+      const el = $(id);
+      const val = $(valId);
+      if (el) el.style.width = pct + '%';
+      if (val) val.textContent = pct + '%';
+    };
+    set('#metricCpu', '#metricCpuVal', metrics.cpu_percent || 0);
+    set('#metricRam', '#metricRamVal', metrics.memory_percent || 0);
+    set('#metricDisk', '#metricDiskVal', metrics.disk_percent || 0);
+  }
+
+  function renderAlertFeed(alerts) {
+    const box = $('#alertFeed');
+    if (!box || !alerts) return;
+    box.innerHTML = (alerts.alerts || []).slice(0, 20).map((a) => `
+      <div class="alert-item alert-${a.level?.toLowerCase() || 'info'}">
+        <span class="muted">${(a.timestamp || '').slice(11, 19)}</span>
+        <span>${a.message || JSON.stringify(a)}</span>
+      </div>
+    `).join('') || '<p class="muted">No alerts</p>';
   }
 
   function renderDashCards(health, cellsData, memoryData) {
@@ -277,14 +378,35 @@
         <td>${t.created_at?.slice(0, 19) || ''}</td>
       </tr>
     `).join('');
+    loadTemplates();
+  }
+
+  async function loadTemplates() {
+    try {
+      const data = await get('/v1/tasks/templates');
+      const box = $('#taskTemplates');
+      if (!box) return;
+      box.innerHTML = data.length
+        ? data.map((t) => `
+          <div class="memory-entry">
+            <div class="memory-role">${t.name} (${t.priority})</div>
+            <div>${t.goal_template?.slice(0, 200)}</div>
+            <div class="muted">${t.id}</div>
+          </div>
+        `).join('')
+        : '<p class="muted">No templates</p>';
+    } catch (e) {
+      console.error('templates', e);
+    }
   }
 
   // ─── Memory ─────────────────────────────────────────────────────────────
   async function loadMemory() {
     try {
-      const [layers, working] = await Promise.all([
+      const [layers, working, stats] = await Promise.all([
         get('/v1/memory/layers'),
         get('/v1/memory/working'),
+        get('/v1/memory/stats').catch(() => null),
       ]);
       $('#memoryLayers').innerHTML = layers.layers.map((l) => `
         <div class="card">
@@ -302,9 +424,23 @@
           </div>
         `).join('')
         : '<p class="muted">No entries</p>';
+      renderMemoryStats(stats);
     } catch (e) {
       console.error(e);
     }
+  }
+
+  function renderMemoryStats(stats) {
+    const box = $('#memoryStats');
+    if (!box || !stats) return;
+    box.innerHTML = `
+      <div class="cards">
+        <div class="card"><h3>Total Entries</h3><div class="value">${stats.total_entries || 0}</div></div>
+        <div class="card"><h3>Oldest Entry</h3><div class="value">${stats.oldest_entry ? stats.oldest_entry.slice(0, 19) : 'N/A'}</div></div>
+        <div class="card"><h3>Pruning Candidates</h3><div class="value">${(stats.pruning_candidates || []).length}</div></div>
+      </div>
+      <div class="muted" style="margin-top:8px;">Layers: ${Object.entries(stats.layers || {}).map(([k, v]) => `${k}: ${v.count}`).join(', ')}</div>
+    `;
   }
 
   function renderSemanticResults(results) {
@@ -316,6 +452,195 @@
         </div>
       `).join('')
       : '<p class="muted">No results</p>';
+  }
+
+  // ─── Authentication ─────────────────────────────────────────────────────
+  function doLogin() {
+    const email = $('#authEmail').value.trim();
+    const password = $('#authPassword').value;
+    if (!email || !password) { alert('Email and password required'); return; }
+    post('/v1/auth/login', { email, password })
+      .then((data) => {
+        state.jwtToken = data.access_token;
+        state.role = data.role;
+        localStorage.setItem('elara_jwt', data.access_token);
+        localStorage.setItem('elara_role', data.role);
+        $('#settingJwt').value = data.access_token;
+        updateRoleBadge(data.role);
+        $('#authStatus').textContent = `Logged in as ${data.email}`;
+        populateUserSwitcher(data.access_token, data.email, data.role);
+      })
+      .catch((e) => { $('#authStatus').textContent = e.message; });
+  }
+
+  function doRegister() {
+    const email = $('#authEmail').value.trim();
+    const password = $('#authPassword').value;
+    if (!email || !password) { alert('Email and password required'); return; }
+    post('/v1/auth/register', { email, password, role: 'viewer' })
+      .then((data) => {
+        state.jwtToken = data.access_token;
+        state.role = data.role;
+        localStorage.setItem('elara_jwt', data.access_token);
+        localStorage.setItem('elara_role', data.role);
+        $('#settingJwt').value = data.access_token;
+        updateRoleBadge(data.role);
+        $('#authStatus').textContent = `Registered ${email}`;
+      })
+      .catch((e) => { $('#authStatus').textContent = e.message; });
+  }
+
+  function doLogout() {
+    state.jwtToken = '';
+    state.role = 'viewer';
+    localStorage.removeItem('elara_jwt');
+    localStorage.removeItem('elara_role');
+    $('#settingJwt').value = '';
+    updateRoleBadge('viewer');
+    $('#authStatus').textContent = 'Logged out';
+  }
+
+  function updateRoleBadge(role) {
+    const badge = $('#roleBadge');
+    if (badge) badge.textContent = role;
+    // Hide protected elements for viewers
+    const canEdit = role === 'admin' || role === 'editor';
+    document.querySelectorAll('.protected-editor').forEach((el) => {
+      el.style.display = canEdit ? '' : 'none';
+    });
+  }
+
+  function populateUserSwitcher(token, email, role) {
+    const sel = $('#userSwitcher');
+    if (!sel) return;
+    const opt = document.createElement('option');
+    opt.value = token;
+    opt.textContent = `${email} (${role})`;
+    sel.appendChild(opt);
+    sel.value = token;
+  }
+
+  // ─── Agents / Agent Town ────────────────────────────────────────────────
+  let agentDrag = null;
+
+  async function loadAgents() {
+    try {
+      const data = await get('/v1/agents/positions');
+      drawAgentTown(data.agents);
+    } catch (e) {
+      console.error('agents', e);
+    }
+  }
+
+  function drawAgentTown(agents) {
+    const canvas = $('#agentTownCanvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    // Grid
+    ctx.strokeStyle = '#1a1f2b';
+    ctx.lineWidth = 1;
+    for (let x = 0; x <= w; x += 50) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+    for (let y = 0; y <= h; y += 50) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+    // Dots
+    const colors = { scout: '#5cb77a', executor: '#6e8ef7', sensory: '#d4a843', artisan: '#d95757' };
+    agents.forEach((a) => {
+      const cx = (a.x / 100) * w;
+      const cy = (a.y / 100) * h;
+      ctx.fillStyle = colors[a.kind] || '#8b9ab5';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#e6e8ee';
+      ctx.font = '10px monospace';
+      ctx.fillText(a.name, cx + 10, cy + 3);
+    });
+  }
+
+  function onAgentMouseDown(e) {
+    const rect = e.target.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * 100;
+    const y = ((e.clientY - rect.top) / rect.height) * 100;
+    agentDrag = { x, y };
+  }
+  function onAgentMouseMove(e) {
+    if (!agentDrag) return;
+  }
+  async function onAgentMouseUp(e) {
+    if (!agentDrag) return;
+    const rect = e.target.getBoundingClientRect();
+    const x = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
+    const y = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
+    const pos = prompt('Move agent ID to (x,y):', `${x.toFixed(1)},${y.toFixed(1)}`);
+    if (!pos) { agentDrag = null; return; }
+    const parts = pos.split(',');
+    const agentId = parts[0]?.trim() || '';
+    const tx = parseFloat(parts[1]);
+    const ty = parseFloat(parts[2]);
+    if (!agentId || isNaN(tx) || isNaN(ty)) { agentDrag = null; return; }
+    try {
+      const res = await post('/v1/agents/move', { agent_id: agentId, x: tx, y: ty });
+      $('#agentDetails').textContent = `Moved ${agentId} to (${tx.toFixed(2)}, ${ty.toFixed(2)})`;
+      loadAgents();
+    } catch (err) {
+      $('#agentDetails').textContent = 'Move failed: ' + err.message;
+    }
+    agentDrag = null;
+  }
+
+  // ─── Improvements ──────────────────────────────────────────────────────
+  async function loadImprovements() {
+    try {
+      const data = await get('/v1/improvements/recent?limit=50');
+      const box = $('#improvementsList');
+      if (!box) return;
+      box.innerHTML = data.items.length
+        ? data.items.map((i) => `
+          <div class="memory-entry">
+            <div class="memory-role">${i.kind} — ${i.status}</div>
+            <div>${i.description}</div>
+            <div class="muted">${i.created_at?.slice(0, 19)}</div>
+          </div>
+        `).join('')
+        : '<p class="muted">No improvements</p>';
+    } catch (e) {
+      console.error('improvements', e);
+    }
+  }
+
+  // ─── Skills ────────────────────────────────────────────────────────────
+  async function loadSkills() {
+    try {
+      const data = await get('/v1/skills');
+      const box = $('#skillsGrid');
+      if (!box) return;
+      box.innerHTML = data.skills.length
+        ? data.skills.map((s) => `
+          <div class="card">
+            <h3>${s.name}</h3>
+            <div class="muted">${s.description || 'No description'}</div>
+            <div class="muted">Installed: ${s.installed_at?.slice(0, 10)}</div>
+            <button class="btn btn-xs btn-warning" data-action="uninstall" data-id="${s.id}">Uninstall</button>
+          </div>
+        `).join('')
+        : '<p class="muted">No skills installed</p>';
+      $$('#skillsGrid .btn-xs').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.id;
+          const action = btn.dataset.action;
+          if (action === 'uninstall') {
+            fetch(api(`/v1/skills/${id}`), { method: 'DELETE', headers: headers() })
+              .then((r) => { if (!r.ok) throw new Error('Delete failed'); return r.json(); })
+              .then(() => loadSkills())
+              .catch((e) => alert(e.message));
+          }
+        });
+      });
+    } catch (e) {
+      console.error('skills', e);
+    }
   }
 
   // ─── Logs / WebSocket ───────────────────────────────────────────────────

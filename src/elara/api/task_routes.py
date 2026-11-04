@@ -1,7 +1,8 @@
-﻿"""Task API â€” REST endpoints for task management."""
+﻿"""Task API — REST endpoints for task management."""
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query, status
@@ -18,6 +19,7 @@ from elara.tasks import (
     resume_task,
     get_pending_tasks,
     get_recoverable_tasks,
+    update_task,
 )
 from elara.tasks.repository import TaskStore
 from elara.tasks.service import _TaskNotFoundError, _InvalidTransitionError, fail_task
@@ -69,6 +71,38 @@ class ScheduleUpdateRequest(BaseModel):
     cron: str | None = Field(default=None, max_length=500)
     task_goal: str | None = Field(default=None, max_length=10000)
     enabled: bool | None = None
+
+
+class TaskTemplateResponse(BaseModel):
+    id: str
+    name: str
+    goal_template: str
+    priority: str
+    created_at: str
+
+
+class TaskTemplateCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    goal_template: str = Field(min_length=1, max_length=10000)
+    priority: str = Field(default="medium", pattern="^(low|medium|high)$")
+
+
+class TaskDependencyResponse(BaseModel):
+    task_id: str
+    depends_on: list[str] | None = None
+
+
+# ---------------------------------------------------------------------------
+# In-memory task templates (replace with TaskStore in prod)
+# ---------------------------------------------------------------------------
+
+_task_templates: dict[str, dict[str, Any]] = {}
+
+
+def _generate_template_id(name: str) -> str:
+    import hashlib, re
+    safe = re.sub(r"[^a-zA-Z0-9_-]", "_", name.strip())[:60]
+    return f"tmpl_{safe}_{hashlib.sha256(name.encode()).hexdigest()[:8]}"
 
 
 class ScheduleResponse(BaseModel):
@@ -345,6 +379,57 @@ def register_routes(app: FastAPI, get_store: callable, get_worker: callable | No
         if sched is None:
             raise HTTPException(status_code=404, detail="Schedule not found")
         return _schedule_to_response(sched)
+
+    # â”€â”€ Task Template Endpoints â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+    @app.post("/v1/tasks/templates", response_model=TaskTemplateResponse, status_code=status.HTTP_201_CREATED)
+    def create_task_template(request: TaskTemplateCreateRequest) -> TaskTemplateResponse:
+        """Create a reusable task template."""
+        tpl_id = _generate_template_id(request.name)
+        _task_templates[tpl_id] = {
+            "id": tpl_id,
+            "name": request.name,
+            "goal_template": request.goal_template,
+            "priority": request.priority,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+        return TaskTemplateResponse(**_task_templates[tpl_id])
+
+    @app.get("/v1/tasks/templates", response_model=list[TaskTemplateResponse])
+    def list_task_templates() -> list[TaskTemplateResponse]:
+        """Return all saved task templates."""
+        return [TaskTemplateResponse(**t) for t in _task_templates.values()]
+
+    @app.post("/v1/tasks/{task_id}/dependencies", response_model=TaskDependencyResponse, status_code=status.HTTP_201_CREATED)
+    def set_task_dependencies(task_id: str, depends_on: list[str]) -> TaskDependencyResponse:
+        """Set dependencies for a task."""
+        store = get_store()
+        task = get_task(store, task_id)
+        if task is None:
+            raise HTTPException(status_code=404, detail="Task not found")
+        # Validate all dependency IDs exist
+        for dep_id in depends_on:
+            dep = get_task(store, dep_id)
+            if dep is None:
+                raise HTTPException(
+                    status_code=400, detail=f"Dependency task not found: {dep_id}"
+                )
+        # Store in metadata (Task model allows attribute assignment)
+        meta = dict(task.metadata or {})
+        meta["depends_on"] = depends_on
+        task.metadata = meta
+        update_task(store, task)
+        return TaskDependencyResponse(task_id=task_id, depends_on=depends_on)
+
+    @app.get("/v1/tasks/{task_id}/dependencies", response_model=TaskDependencyResponse)
+    def get_task_dependencies(task_id: str) -> TaskDependencyResponse:
+        """Return dependencies for a task."""
+        store = get_store()
+        task = get_task(store, task_id)
+        if task is None:
+            raise HTTPException(status_code=404, detail="Task not found")
+        meta = task.metadata or {}
+        return TaskDependencyResponse(task_id=task_id, depends_on=meta.get("depends_on"))
 
 
 # â”€â”€ Helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€

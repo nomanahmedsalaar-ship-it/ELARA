@@ -171,3 +171,57 @@ def register_routes(app: FastAPI) -> None:
             consolidated=result.get("consolidated", 0),
             skipped=result.get("skipped", 1),
         )
+
+    @app.get("/v1/memory/stats")
+    def memory_stats() -> dict[str, Any]:
+        """Return memory layer statistics including counts, sizes, oldest entry, and pruning candidates."""
+        mem = get_memory()
+        try:
+            raw = mem.get_stats()
+        except Exception:
+            raw = {}
+        # Enrich with size info where available
+        layers = {
+            "working": {
+                "count": len(mem.working),
+                "entries": len(mem.working),
+            },
+            "episodic": {
+                "count": len(mem.episodic),
+                "events": len(mem.episodic),
+            },
+            "semantic": {
+                "count": len(mem.semantic),
+                "entries": len(mem.semantic),
+            },
+            "user_approved": {
+                "count": len(mem.store.all()),
+            },
+        }
+        total = sum(v.get("count", 0) for v in layers.values())
+        # Estimate oldest entry from working + episodic timestamps
+        oldest = None
+        candidates = []
+        try:
+            for entry in mem.working.get_entries():
+                ts = entry.timestamp
+                if oldest is None or ts < oldest:
+                    oldest = ts
+                candidates.append({"id": getattr(entry, "id", str(ts)), "timestamp": ts.isoformat() if hasattr(ts, "isoformat") else str(ts)})
+        except Exception:
+            pass
+        try:
+            for ev in mem.episodic.get_events():
+                ts = getattr(ev, "timestamp", None)
+                if ts and (oldest is None or ts < oldest):
+                    oldest = ts
+                candidates.append({"id": getattr(ev, "id", str(ts)), "timestamp": ts.isoformat() if hasattr(ts, "isoformat") else str(ts)})
+        except Exception:
+            pass
+        return {
+            "total_entries": total,
+            "layers": layers,
+            "oldest_entry": oldest.isoformat() if oldest else None,
+            "pruning_candidates": candidates[:50],
+            "raw_stats": raw,
+        }
