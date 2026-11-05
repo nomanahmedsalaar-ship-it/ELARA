@@ -1,4 +1,4 @@
-﻿from elara.core import ElaraCore
+from elara.core import ElaraCore
 from elara.tools import ToolRegistry
 
 
@@ -9,7 +9,7 @@ def test_core_exposes_default_tool_catalog(tmp_path):
 
     tools = core.list_tools()
 
-    assert len(tools) == 13
+    assert len(tools) == 18
     assert {tool["name"] for tool in tools} == {
         "calculator",
         "terminal",
@@ -24,6 +24,11 @@ def test_core_exposes_default_tool_catalog(tmp_path):
         "patch",
         "web_search",
         "web_extract",
+        "browser_navigate",
+        "browser_click",
+        "browser_type",
+        "browser_screenshot",
+        "browser_extract",
     }
 
 

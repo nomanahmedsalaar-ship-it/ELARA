@@ -1,4 +1,4 @@
-﻿from elara.bootstrap.manager import BootstrapManager
+from elara.bootstrap.manager import BootstrapManager
 from elara.bootstrap.controller import BootstrapController
 from elara.bootstrap.startup import BootstrapStartup
 from pathlib import Path
@@ -43,6 +43,13 @@ from elara.tools.file_delete import FileDeleteTool
 from elara.tools.file_move import FileMoveTool
 from elara.tools.file_write import FileWriteTool
 from elara.tools.patch import PatchTool
+from elara.tools.browser import (
+    BrowserClickTool,
+    BrowserExtractTool,
+    BrowserNavigateTool,
+    BrowserScreenshotTool,
+    BrowserTypeTool,
+)
 from elara.tools.web_search import WebSearchTool
 from elara.tools.web_extract import WebExtractTool
 from elara.tools import (
@@ -310,6 +317,11 @@ class ElaraCore:
         registry.register(PatchTool(workspace=Path.cwd()))
         registry.register(WebSearchTool())
         registry.register(WebExtractTool())
+        registry.register(BrowserNavigateTool())
+        registry.register(BrowserClickTool())
+        registry.register(BrowserTypeTool())
+        registry.register(BrowserScreenshotTool())
+        registry.register(BrowserExtractTool())
         return registry
 
     @staticmethod
