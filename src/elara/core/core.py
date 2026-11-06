@@ -44,11 +44,23 @@ from elara.tools.file_move import FileMoveTool
 from elara.tools.file_write import FileWriteTool
 from elara.tools.patch import PatchTool
 from elara.tools.browser import (
-    BrowserClickTool,
-    BrowserExtractTool,
     BrowserNavigateTool,
-    BrowserScreenshotTool,
+    BrowserClickTool,
     BrowserTypeTool,
+    BrowserScreenshotTool,
+    BrowserExtractTool,
+    BrowserScrollTool,
+    BrowserBackTool,
+    BrowserForwardTool,
+    BrowserPressTool,
+    BrowserGetImagesTool,
+    BrowserVisionTool,
+    BrowserConsoleTool,
+    BrowserCDPTool,
+    BrowserDialogTool,
+    BrowserExecTool,
+    BrowserVaultTool,
+    BrowserSessionTool,
 )
 from elara.tools.web_search import WebSearchTool
 from elara.tools.web_extract import WebExtractTool
@@ -322,6 +334,18 @@ class ElaraCore:
         registry.register(BrowserTypeTool())
         registry.register(BrowserScreenshotTool())
         registry.register(BrowserExtractTool())
+        registry.register(BrowserScrollTool())
+        registry.register(BrowserBackTool())
+        registry.register(BrowserForwardTool())
+        registry.register(BrowserPressTool())
+        registry.register(BrowserGetImagesTool())
+        registry.register(BrowserVisionTool())
+        registry.register(BrowserConsoleTool())
+        registry.register(BrowserCDPTool())
+        registry.register(BrowserDialogTool())
+        registry.register(BrowserExecTool())
+        registry.register(BrowserVaultTool())
+        registry.register(BrowserSessionTool())
         return registry
 
     @staticmethod

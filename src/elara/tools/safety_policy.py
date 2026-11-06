@@ -25,6 +25,14 @@ class ToolSafetyPolicy:
             "browser_navigate",
             "browser_extract",
             "browser_screenshot",
+            "browser_scroll",
+            "browser_back",
+            "browser_forward",
+            "browser_get_images",
+            "browser_vision",
+            "browser_console",
+            "browser_cdp",
+            "browser_session",
             "web_search",
             "web_extract",
         }
@@ -38,6 +46,9 @@ class ToolSafetyPolicy:
             "file_move",
             "browser_click",
             "browser_type",
+            "browser_press",
+            "browser_exec",
+            "browser_vault",
             "patch",
         }
     )

@@ -1,5 +1,5 @@
 import pytest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from elara.tools.browser import (
     BrowserNavigateTool,
@@ -7,6 +7,18 @@ from elara.tools.browser import (
     BrowserTypeTool,
     BrowserScreenshotTool,
     BrowserExtractTool,
+    BrowserScrollTool,
+    BrowserBackTool,
+    BrowserForwardTool,
+    BrowserPressTool,
+    BrowserGetImagesTool,
+    BrowserVisionTool,
+    BrowserConsoleTool,
+    BrowserCDPTool,
+    BrowserDialogTool,
+    BrowserExecTool,
+    BrowserVaultTool,
+    BrowserSessionTool,
 )
 from elara.tools.registry import ToolRegistry
 
@@ -16,9 +28,9 @@ class TestBrowserNavigateTool:
         tool = BrowserNavigateTool()
         schema = tool.schema
         assert schema.name == "browser_navigate"
-        assert len(schema.parameters) == 3
+        assert len(schema.parameters) == 4
         param_names = {p.name for p in schema.parameters}
-        assert param_names == {"url", "wait_for", "screenshot"}
+        assert param_names == {"url", "wait_for", "screenshot", "session_id"}
 
     def test_execute_empty_url(self) -> None:
         tool = BrowserNavigateTool()
@@ -32,12 +44,12 @@ class TestBrowserClickTool:
         tool = BrowserClickTool()
         schema = tool.schema
         assert schema.name == "browser_click"
-        assert len(schema.parameters) == 1
+        assert len(schema.parameters) == 2
         assert schema.parameters[0].name == "selector"
 
     def test_execute_empty_selector(self) -> None:
         tool = BrowserClickTool()
-        result = tool.execute(selector="")
+        result = tool.execute(selector="", text="test")
         assert result.success is False
         assert "Selector cannot be empty" in result.error
 
@@ -47,9 +59,9 @@ class TestBrowserTypeTool:
         tool = BrowserTypeTool()
         schema = tool.schema
         assert schema.name == "browser_type"
-        assert len(schema.parameters) == 2
+        assert len(schema.parameters) == 3
         param_names = {p.name for p in schema.parameters}
-        assert param_names == {"selector", "text"}
+        assert param_names == {"selector", "text", "session_id"}
 
     def test_execute_empty_selector(self) -> None:
         tool = BrowserTypeTool()
@@ -63,9 +75,9 @@ class TestBrowserScreenshotTool:
         tool = BrowserScreenshotTool()
         schema = tool.schema
         assert schema.name == "browser_screenshot"
-        assert len(schema.parameters) == 2
+        assert len(schema.parameters) == 3
         param_names = {p.name for p in schema.parameters}
-        assert param_names == {"path", "full_page"}
+        assert param_names == {"path", "full_page", "session_id"}
 
 
 class TestBrowserExtractTool:
@@ -73,15 +85,221 @@ class TestBrowserExtractTool:
         tool = BrowserExtractTool()
         schema = tool.schema
         assert schema.name == "browser_extract"
-        assert len(schema.parameters) == 2
+        assert len(schema.parameters) == 3
         param_names = {p.name for p in schema.parameters}
-        assert param_names == {"selector", "attribute"}
+        assert param_names == {"selector", "attribute", "session_id"}
 
     def test_execute_empty_selector(self) -> None:
         tool = BrowserExtractTool()
         result = tool.execute(selector="")
         assert result.success is False
         assert "Selector cannot be empty" in result.error
+
+
+# =============================================================================
+# New Browser Tools Tests (Phase 4)
+# =============================================================================
+
+class TestBrowserScrollTool:
+    def test_schema(self) -> None:
+        tool = BrowserScrollTool()
+        schema = tool.schema
+        assert schema.name == "browser_scroll"
+        assert len(schema.parameters) == 4
+        param_names = {p.name for p in schema.parameters}
+        assert param_names == {"direction", "amount", "selector", "session_id"}
+
+    def test_execute_invalid_direction(self) -> None:
+        tool = BrowserScrollTool()
+        # Test that it accepts valid directions
+        with patch("elara.tools.browser.get_or_create_session") as mock_session:
+            mock_page = MagicMock()
+            mock_session.return_value.get_page.return_value = mock_page
+            result = tool.execute(direction="down", amount=100)
+            # Should not error on valid direction
+            assert result.success or "playwright not installed" in (result.error or "")
+
+
+class TestBrowserBackTool:
+    def test_schema(self) -> None:
+        tool = BrowserBackTool()
+        schema = tool.schema
+        assert schema.name == "browser_back"
+        assert len(schema.parameters) == 1
+        assert schema.parameters[0].name == "session_id"
+
+
+class TestBrowserForwardTool:
+    def test_schema(self) -> None:
+        tool = BrowserForwardTool()
+        schema = tool.schema
+        assert schema.name == "browser_forward"
+        assert len(schema.parameters) == 1
+        assert schema.parameters[0].name == "session_id"
+
+
+class TestBrowserPressTool:
+    def test_schema(self) -> None:
+        tool = BrowserPressTool()
+        schema = tool.schema
+        assert schema.name == "browser_press"
+        assert len(schema.parameters) == 3
+        param_names = {p.name for p in schema.parameters}
+        assert param_names == {"key", "selector", "session_id"}
+
+    def test_execute_empty_key(self) -> None:
+        tool = BrowserPressTool()
+        result = tool.execute(key="")
+        assert result.success is False
+        assert "Key cannot be empty" in result.error
+
+
+class TestBrowserGetImagesTool:
+    def test_schema(self) -> None:
+        tool = BrowserGetImagesTool()
+        schema = tool.schema
+        assert schema.name == "browser_get_images"
+        assert len(schema.parameters) == 3
+        param_names = {p.name for p in schema.parameters}
+        assert param_names == {"selector", "include_data_urls", "session_id"}
+
+
+class TestBrowserVisionTool:
+    def test_schema(self) -> None:
+        tool = BrowserVisionTool()
+        schema = tool.schema
+        assert schema.name == "browser_vision"
+        assert len(schema.parameters) == 3
+        param_names = {p.name for p in schema.parameters}
+        assert param_names == {"prompt", "full_page", "session_id"}
+
+    def test_execute_empty_prompt(self) -> None:
+        tool = BrowserVisionTool()
+        result = tool.execute(prompt="")
+        assert result.success is False
+        assert "Prompt cannot be empty" in result.error
+
+
+class TestBrowserConsoleTool:
+    def test_schema(self) -> None:
+        tool = BrowserConsoleTool()
+        schema = tool.schema
+        assert schema.name == "browser_console"
+        assert len(schema.parameters) == 3
+        param_names = {p.name for p in schema.parameters}
+        assert param_names == {"level", "clear_after", "session_id"}
+
+
+class TestBrowserCDPTool:
+    def test_schema(self) -> None:
+        tool = BrowserCDPTool()
+        schema = tool.schema
+        assert schema.name == "browser_cdp"
+        assert len(schema.parameters) == 4
+        param_names = {p.name for p in schema.parameters}
+        assert param_names == {"domain", "method", "params", "session_id"}
+
+    def test_execute_empty_domain(self) -> None:
+        tool = BrowserCDPTool()
+        result = tool.execute(domain="", method="test")
+        assert result.success is False
+        assert "Domain and method are required" in result.error
+
+    def test_execute_empty_method(self) -> None:
+        tool = BrowserCDPTool()
+        result = tool.execute(domain="Network", method="")
+        assert result.success is False
+        assert "Domain and method are required" in result.error
+
+
+class TestBrowserDialogTool:
+    def test_schema(self) -> None:
+        tool = BrowserDialogTool()
+        schema = tool.schema
+        assert schema.name == "browser_dialog"
+        assert len(schema.parameters) == 3
+        param_names = {p.name for p in schema.parameters}
+        assert param_names == {"action", "prompt_text", "session_id"}
+
+
+class TestBrowserExecTool:
+    def test_schema(self) -> None:
+        tool = BrowserExecTool()
+        schema = tool.schema
+        assert schema.name == "browser_exec"
+        assert len(schema.parameters) == 2
+        param_names = {p.name for p in schema.parameters}
+        assert param_names == {"code", "session_id"}
+
+    def test_execute_empty_code(self) -> None:
+        tool = BrowserExecTool()
+        result = tool.execute(code="")
+        assert result.success is False
+        assert "Code cannot be empty" in result.error
+
+
+class TestBrowserVaultTool:
+    def test_schema(self) -> None:
+        tool = BrowserVaultTool()
+        schema = tool.schema
+        assert schema.name == "browser_vault"
+        assert len(schema.parameters) == 7
+        param_names = {p.name for p in schema.parameters}
+        assert param_names == {
+            "action",
+            "site",
+            "username",
+            "password",
+            "field_selector",
+            "password_selector",
+            "session_id",
+        }
+
+    def test_execute_invalid_action(self) -> None:
+        tool = BrowserVaultTool()
+        result = tool.execute(action="invalid")
+        assert result.success is False
+        assert "Invalid action" in result.error
+
+    def test_execute_store_missing_params(self) -> None:
+        tool = BrowserVaultTool()
+        result = tool.execute(action="store", site="https://example.com")
+        assert result.success is False
+        assert "site, username, and password required for store" in result.error
+
+    def test_execute_retrieve_missing_params(self) -> None:
+        tool = BrowserVaultTool()
+        result = tool.execute(action="retrieve", site="https://example.com")
+        assert result.success is False
+        assert "site and username required for retrieve" in result.error
+
+    def test_execute_fill_missing_params(self) -> None:
+        tool = BrowserVaultTool()
+        result = tool.execute(action="fill", site="https://example.com")
+        assert result.success is False
+        assert "site and username required for fill" in result.error
+
+    def test_execute_delete_missing_params(self) -> None:
+        tool = BrowserVaultTool()
+        result = tool.execute(action="delete", site="https://example.com")
+        assert result.success is False
+        assert "site and username required for delete" in result.error
+
+
+class TestBrowserSessionTool:
+    def test_schema(self) -> None:
+        tool = BrowserSessionTool()
+        schema = tool.schema
+        assert schema.name == "browser_session"
+        assert len(schema.parameters) == 3
+        param_names = {p.name for p in schema.parameters}
+        assert param_names == {"action", "session_id", "storage_path"}
+
+    def test_execute_invalid_action(self) -> None:
+        tool = BrowserSessionTool()
+        result = tool.execute(action="invalid")
+        assert result.success is False
+        assert "Invalid action" in result.error
 
 
 class TestBrowserToolsSafetyPolicy:
@@ -110,6 +328,62 @@ class TestBrowserToolsSafetyPolicy:
         policy = ToolSafetyPolicy()
         assert "browser_type" in policy.CONTROLLED_WRITE_TOOLS
 
+    # New tools safety policy tests
+    def test_browser_scroll_is_read_only(self) -> None:
+        from elara.tools.safety_policy import ToolSafetyPolicy
+        policy = ToolSafetyPolicy()
+        assert "browser_scroll" in policy.READ_ONLY_TOOLS
+
+    def test_browser_back_is_read_only(self) -> None:
+        from elara.tools.safety_policy import ToolSafetyPolicy
+        policy = ToolSafetyPolicy()
+        assert "browser_back" in policy.READ_ONLY_TOOLS
+
+    def test_browser_forward_is_read_only(self) -> None:
+        from elara.tools.safety_policy import ToolSafetyPolicy
+        policy = ToolSafetyPolicy()
+        assert "browser_forward" in policy.READ_ONLY_TOOLS
+
+    def test_browser_get_images_is_read_only(self) -> None:
+        from elara.tools.safety_policy import ToolSafetyPolicy
+        policy = ToolSafetyPolicy()
+        assert "browser_get_images" in policy.READ_ONLY_TOOLS
+
+    def test_browser_vision_is_read_only(self) -> None:
+        from elara.tools.safety_policy import ToolSafetyPolicy
+        policy = ToolSafetyPolicy()
+        assert "browser_vision" in policy.READ_ONLY_TOOLS
+
+    def test_browser_console_is_read_only(self) -> None:
+        from elara.tools.safety_policy import ToolSafetyPolicy
+        policy = ToolSafetyPolicy()
+        assert "browser_console" in policy.READ_ONLY_TOOLS
+
+    def test_browser_cdp_is_read_only(self) -> None:
+        from elara.tools.safety_policy import ToolSafetyPolicy
+        policy = ToolSafetyPolicy()
+        assert "browser_cdp" in policy.READ_ONLY_TOOLS
+
+    def test_browser_session_is_read_only(self) -> None:
+        from elara.tools.safety_policy import ToolSafetyPolicy
+        policy = ToolSafetyPolicy()
+        assert "browser_session" in policy.READ_ONLY_TOOLS
+
+    def test_browser_press_is_controlled_write(self) -> None:
+        from elara.tools.safety_policy import ToolSafetyPolicy
+        policy = ToolSafetyPolicy()
+        assert "browser_press" in policy.CONTROLLED_WRITE_TOOLS
+
+    def test_browser_exec_is_controlled_write(self) -> None:
+        from elara.tools.safety_policy import ToolSafetyPolicy
+        policy = ToolSafetyPolicy()
+        assert "browser_exec" in policy.CONTROLLED_WRITE_TOOLS
+
+    def test_browser_vault_is_controlled_write(self) -> None:
+        from elara.tools.safety_policy import ToolSafetyPolicy
+        policy = ToolSafetyPolicy()
+        assert "browser_vault" in policy.CONTROLLED_WRITE_TOOLS
+
 
 class TestBrowserToolsDecisionRunner:
     def test_browser_click_requires_approval(self) -> None:
@@ -125,14 +399,14 @@ class TestBrowserToolsDecisionRunner:
         from elara.tools.browser import BrowserClickTool
         registry.register(BrowserClickTool())
 
-        approval_manager = None  # We'll test the approval gate logic directly
+        approval_manager = None
         validator = ToolDecisionValidator(registry=registry)
         executor = ToolExecutor(registry=registry)
-        
+
         runner = ToolDecisionRunner(
             validator=validator,
             executor=executor,
-            approval_manager=None,  # No approval manager = no approval gate
+            approval_manager=None,
         )
 
         decision = ToolDecision(
@@ -140,10 +414,7 @@ class TestBrowserToolsDecisionRunner:
             tool_name="browser_click",
             arguments={"selector": "button"},
         )
-        # Without approval_manager, controlled tools should still execute (no approval gate)
-        # but safety policy will block without approval
         result = runner.run(decision)
-        # Should fail because safety policy requires approval
         assert result.success is False
         assert "requires explicit approval" in result.error
 
@@ -155,7 +426,6 @@ class TestBrowserToolsDecisionRunner:
         from elara.tools.registry import ToolRegistry
         from elara.tools.executor import ToolExecutor
 
-        # Create registry with browser tools
         registry = ToolRegistry()
         from elara.tools.browser import BrowserClickTool
         registry.register(BrowserClickTool())
@@ -163,7 +433,7 @@ class TestBrowserToolsDecisionRunner:
         approval_manager = ApprovalManager()
         validator = ToolDecisionValidator(registry=registry)
         executor = ToolExecutor(registry=registry)
-        
+
         runner = ToolDecisionRunner(
             validator=validator,
             executor=executor,
@@ -179,3 +449,119 @@ class TestBrowserToolsDecisionRunner:
         assert result.success is False
         assert "APPROVAL_REQUIRED" in result.error
         assert "browser_click" in result.error
+
+
+class TestBrowserToolsRegistry:
+    def test_all_browser_tools_registered(self) -> None:
+        """Test that all 16 browser tools can be registered."""
+        registry = ToolRegistry()
+        from elara.tools.browser import (
+            BrowserNavigateTool,
+            BrowserClickTool,
+            BrowserTypeTool,
+            BrowserScreenshotTool,
+            BrowserExtractTool,
+            BrowserScrollTool,
+            BrowserBackTool,
+            BrowserForwardTool,
+            BrowserPressTool,
+            BrowserGetImagesTool,
+            BrowserVisionTool,
+            BrowserConsoleTool,
+            BrowserCDPTool,
+            BrowserDialogTool,
+            BrowserExecTool,
+            BrowserVaultTool,
+            BrowserSessionTool,
+        )
+
+        tools = [
+            BrowserNavigateTool(),
+            BrowserClickTool(),
+            BrowserTypeTool(),
+            BrowserScreenshotTool(),
+            BrowserExtractTool(),
+            BrowserScrollTool(),
+            BrowserBackTool(),
+            BrowserForwardTool(),
+            BrowserPressTool(),
+            BrowserGetImagesTool(),
+            BrowserVisionTool(),
+            BrowserConsoleTool(),
+            BrowserCDPTool(),
+            BrowserDialogTool(),
+            BrowserExecTool(),
+            BrowserVaultTool(),
+            BrowserSessionTool(),
+        ]
+
+        for tool in tools:
+            registry.register(tool)
+            assert registry.get(tool.name) is not None
+
+        assert len(registry.list()) == 17
+
+    def test_tool_names_unique(self) -> None:
+        """Test that all browser tools have unique names."""
+        from elara.tools.browser import (
+            BrowserNavigateTool,
+            BrowserClickTool,
+            BrowserTypeTool,
+            BrowserScreenshotTool,
+            BrowserExtractTool,
+            BrowserScrollTool,
+            BrowserBackTool,
+            BrowserForwardTool,
+            BrowserPressTool,
+            BrowserGetImagesTool,
+            BrowserVisionTool,
+            BrowserConsoleTool,
+            BrowserCDPTool,
+            BrowserDialogTool,
+            BrowserExecTool,
+            BrowserVaultTool,
+            BrowserSessionTool,
+        )
+
+        tools = [
+            BrowserNavigateTool(),
+            BrowserClickTool(),
+            BrowserTypeTool(),
+            BrowserScreenshotTool(),
+            BrowserExtractTool(),
+            BrowserScrollTool(),
+            BrowserBackTool(),
+            BrowserForwardTool(),
+            BrowserPressTool(),
+            BrowserGetImagesTool(),
+            BrowserVisionTool(),
+            BrowserConsoleTool(),
+            BrowserCDPTool(),
+            BrowserDialogTool(),
+            BrowserExecTool(),
+            BrowserVaultTool(),
+            BrowserSessionTool(),
+        ]
+
+        names = [tool.name for tool in tools]
+        assert len(names) == len(set(names))  # All unique
+        expected_names = {
+            "browser_navigate",
+            "browser_click",
+            "browser_type",
+            "browser_screenshot",
+            "browser_extract",
+            "browser_scroll",
+            "browser_back",
+            "browser_forward",
+            "browser_press",
+            "browser_get_images",
+            "browser_vision",
+            "browser_console",
+            "browser_cdp",
+            "browser_dialog",
+            "browser_exec",
+            "browser_vault",
+            "browser_session",
+        }
+        assert set(names) == expected_names

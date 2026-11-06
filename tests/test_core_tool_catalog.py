@@ -9,7 +9,7 @@ def test_core_exposes_default_tool_catalog(tmp_path):
 
     tools = core.list_tools()
 
-    assert len(tools) == 18
+    assert len(tools) == 30
     assert {tool["name"] for tool in tools} == {
         "calculator",
         "terminal",
@@ -29,6 +29,18 @@ def test_core_exposes_default_tool_catalog(tmp_path):
         "browser_type",
         "browser_screenshot",
         "browser_extract",
+        "browser_scroll",
+        "browser_back",
+        "browser_forward",
+        "browser_press",
+        "browser_get_images",
+        "browser_vision",
+        "browser_console",
+        "browser_cdp",
+        "browser_dialog",
+        "browser_exec",
+        "browser_vault",
+        "browser_session",
     }
 
 
@@ -58,10 +70,3 @@ def test_core_custom_registry_is_reflected_in_catalog(tmp_path):
     )
 
     assert core.list_tools() == []
-
-
-
-
-
-
-

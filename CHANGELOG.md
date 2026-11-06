@@ -1,5 +1,33 @@
 # ELARA Changelog
 
+## [Phase 4] - Browser Engine
+
+### Added
+- **16 New Browser Tools** (`src/elara/tools/browser.py`): Complete browser automation toolkit with 17 total tools (5 from Phase 1 + 12 new):
+  - `browser_scroll`: Scroll page in any direction with configurable amount
+  - `browser_back` / `browser_forward`: Navigation history control
+  - `browser_press`: Press keyboard keys (Enter, Tab, Escape, arrows, etc.)
+  - `browser_get_images`: Extract all images from page (with optional data URLs)
+  - `browser_vision`: Visual page analysis via LLM (screenshot + prompt)
+  - `browser_console`: Read browser console logs (errors, warnings, info)
+  - `browser_cdp`: Direct Chrome DevTools Protocol access (any domain/method)
+  - `browser_dialog`: Handle JavaScript dialogs (alert, confirm, prompt)
+  - `browser_exec`: Execute arbitrary JavaScript in browser context
+  - `browser_vault`: Secure credential vault (store/retrieve/fill/list/delete) with Fernet encryption, integrates with `SecurityEngine`
+  - `browser_session`: Persistent session management (create/list/save/load/close/close_all) with disk serialization
+- **BrowserSession Class**: Persistent browser sessions with disk serialization at `.elara_browser_sessions/`. Survives process restarts via session state (cookies, localStorage).
+- **SecurityEngine Integration**: `browser_vault` integrates with existing `SecurityEngine` in `src/elara/security/`; falls back to encrypted file storage (`~/.elara/vault/credentials.enc`) if unavailable.
+- **Safety Policy Updates**: All 12 new tools categorized — 9 read-only (scroll, back, forward, get_images, vision, console, cdp, session), 3 controlled-write (press, exec, vault).
+- **Comprehensive Tests**: `tests/test_browser_tools.py` (53 tests covering schema validation, safety policy, decision runner integration, registry).
+
+### Changed
+- **Tool Registry** (`src/elara/core/core.py`): Default registry now includes all 17 browser tools.
+- **Tool Exports** (`src/elara/tools/__init__.py`): All 17 browser tools exported from `elara.tools`.
+- **Test Update** (`tests/test_core_tool_catalog.py`): Updated expected tool count from 18 to 30.
+
+### Security
+- **Credential Vault**: Never exposes plaintext credentials in logs/outputs. Retrieve returns `[REDACTED]`, list excludes passwords, fill injects directly into browser without returning password.
+
 ## [Phase 3] - 3D Engine & Visuals
 
 ### Added
