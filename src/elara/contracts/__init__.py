@@ -41,6 +41,14 @@ from elara.contracts.tool_contracts import (  # noqa: E402
     IToolSafetyPolicy,
     ToolCategory,
 )
+from elara.contracts.skill_contracts import (  # noqa: E402
+    ISkillsEngine,
+    ISkillRegistry,
+)
+from elara.contracts.session_contracts import (  # noqa: E402
+    ISessionManager,
+    ISessionStore,
+)
 
 __all__ = [
     "Interface",
@@ -64,4 +72,8 @@ __all__ = [
     "IMemoryWriter",
     "MemoryLayer",
     "MemoryPriority",
+    "ISkillsEngine",
+    "ISkillRegistry",
+    "ISessionManager",
+    "ISessionStore",
 ]

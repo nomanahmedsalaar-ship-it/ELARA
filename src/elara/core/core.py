@@ -77,6 +77,11 @@ from elara.tools import (
     ToolRegistry,
     ToolResult,
     ToolProtocol,
+    SkillsListTool,
+    SkillViewTool,
+    SkillManageTool,
+    SessionSearchTool,
+    SessionManageTool,
 )
 from elara.core.task_router import TaskRouter
 from elara.tools.approval_manager import ApprovalManager
@@ -346,6 +351,11 @@ class ElaraCore:
         registry.register(BrowserExecTool())
         registry.register(BrowserVaultTool())
         registry.register(BrowserSessionTool())
+        registry.register(SkillsListTool())
+        registry.register(SkillViewTool())
+        registry.register(SkillManageTool())
+        registry.register(SessionSearchTool())
+        registry.register(SessionManageTool())
         return registry
 
     @staticmethod

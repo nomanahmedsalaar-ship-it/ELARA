@@ -41,6 +41,13 @@ from elara.tools.protocol import ToolProtocol
 from elara.tools.registry import ToolRegistry
 from elara.tools.schema import ToolParameter, ToolSchema
 from elara.tools.patch import PatchTool
+from elara.tools.skills import (
+    SkillsListTool,
+    SkillViewTool,
+    SkillManageTool,
+    SessionSearchTool,
+    SessionManageTool,
+)
 from elara.tools.terminal import TerminalTool
 from elara.tools.terminal_backend import TerminalBackend, PowerShellBackend
 from elara.tools.terminal_policy import TerminalCommandPolicy, TerminalPolicy
@@ -99,4 +106,9 @@ __all__ = [
     "TerminalPolicy",
     "TerminalBackend",
     "PowerShellBackend",
+    "SkillsListTool",
+    "SkillViewTool",
+    "SkillManageTool",
+    "SessionSearchTool",
+    "SessionManageTool",
 ]

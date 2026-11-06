@@ -1,6 +1,19 @@
 # ELARA Changelog
 
 ## [Phase 5] - Voice + Vision Engines
+##
+## [Phase 6] - Skills Engine + Session Manager
+
+- Implemented SkillEngine with registry, parser, sandbox, executor, and top‑level orchestration.
+- Added Skill data models (Skill, SkillManifest, SkillState) and dependency resolution.
+- Created SessionManager with SQLite + FTS5 persistence, turn/message handling, summarization, and search.
+- Defined contracts `ISkillsEngine`, `ISkillRegistry`, `ISessionManager`, and `ISessionStore`.
+- Added tools: `skills_list`, `skill_view`, `skill_manage`, `session_search`, `session_manage`.
+- Integrated new tools into the default tool registry and EventBus.
+- Added comprehensive test suites `tests/test_skills.py` and `tests/test_sessions.py` covering manifest parsing, registry operations, engine lifecycle, sandbox execution, session persistence, and tool behavior.
+- Updated contracts `__init__` to export new interfaces.
+- Updated `CHANGELOG.md` with Phase 6 entry.
+
 
 ### Added
 - **VoiceEngine** (`src/elara/voice/`): Free-first voice capabilities with:
