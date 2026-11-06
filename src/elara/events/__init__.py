@@ -3,6 +3,10 @@
 The event system is the communication backbone of the Core Intelligence &
 Orchestration layer. Publishers emit immutable domain events; subscribers
 register handlers for event types (and optionally for sources) and react.
+
+Phase 3 adds:
+- ``AgentMoved``: agent position changed on the Agent Town (real UI/drag/system
+  event; the 3D scene renders only events that actually arrive).
 """
 
 from __future__ import annotations
@@ -32,6 +36,7 @@ __all__ = [
     "ApprovalDenied",
     "ExecutionError",
     "RecoveryAttempted",
+    "AgentMoved",
     "get_event_bus",
 ]
 
@@ -203,6 +208,25 @@ class RecoveryAttempted(ErrorEvent):
 
 
 # ---------------------------------------------------------------------------
+# Agent town events (Phase 3)
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True, kw_only=True)
+class AgentMoved(DomainEvent):
+    """Agent position changed on the Agent Town.
+
+    Emitted by the API route that honours a position change (drag on the town
+    map, or a system move). The 3D scene renders only events that actually
+    arrive - no fabricated activity.
+    """
+
+    event_type: str = "agent.moved"
+    agent_name: str = ""
+    x: float = 0.0
+    y: float = 0.0
+
+
+# ---------------------------------------------------------------------------
 # EventBus
 # ---------------------------------------------------------------------------
 
@@ -299,7 +323,7 @@ class EventBus:
             traceback.print_exc()
 
 
-# Module-level singleton convenience, wired by ElaraCore.
+# Module-level singleton convenience, wired by ElaraCore / API server.
 _bus: EventBus | None = None
 
 

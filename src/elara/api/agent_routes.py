@@ -11,14 +11,16 @@ from fastapi import FastAPI, HTTPException, status
 from pydantic import BaseModel, Field
 
 from elara.agents.registry import AgentRegistry
+from elara.events import AgentMoved, get_event_bus
 
 logger = logging.getLogger("elara.api.agents")
 
 # ---------------------------------------------------------------------------
-# Global agent store
+# Global agent store + EventBus
 # ---------------------------------------------------------------------------
 
 _agent_registry: AgentRegistry | None = None
+_event_bus = get_event_bus()
 
 
 def _get_registry() -> AgentRegistry:
@@ -26,6 +28,19 @@ def _get_registry() -> AgentRegistry:
     if _agent_registry is None:
         _agent_registry = AgentRegistry()
     return _agent_registry
+
+
+def _emit_agent_moved(agent_id: str, x: float, y: float) -> None:
+    """Publish the real event behind a position change (3D sync)."""
+    _event_bus.publish(
+        AgentMoved(
+            source="agent_routes",
+            message=f"moved {agent_id} to ({x:.2f}, {y:.2f})",
+            agent_name=agent_id,
+            x=round(x, 3),
+            y=round(y, 3),
+        )
+    )
 
 
 # Seed some demo agents if empty

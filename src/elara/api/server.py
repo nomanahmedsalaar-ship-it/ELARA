@@ -18,6 +18,10 @@ from starlette.responses import JSONResponse
 from elara.config import ElaraSettings
 from elara.core import ElaraCore
 from elara.providers import create_provider_router
+from elara.visuals.engine import get_default as get_engine
+
+# Visual layer (Phase 3): Agent Town, hologram, voice - wired in lifespan
+from elara.api.visual_routes import register_routes as register_visual_routes  # noqa: E402
 
 # â”€â”€ Task engine store (initialized lazily) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 task_store = None
@@ -55,7 +59,16 @@ def get_task_store() -> "TaskStore":
 async def lifespan(app: FastAPI):
     global task_worker
     init_task_store()
+    # Visual layer (Phase 3): wire the EventBus -> AgentTown bridge,
+    # voice pipeline and hologram sequence before accepting requests.
     core = get_core()
+    # Seed the visual town from the real agent roster (agent_routes).
+    from elara.api import agent_routes as _agent_api
+
+    agent_registry = _agent_api._get_registry()
+    if agent_registry is not None and not agent_registry._agents:  # type: ignore[attr-defined]
+        _agent_api._seed_agents(agent_registry)  # type: ignore[attr-defined]
+    register_visual_routes(app, agents=list(agent_registry._agents.values()) if agent_registry else [])  # type: ignore[attr-defined]
     if core.execution_planning_service is not None:
         from elara.tasks.worker import TaskWorker
         task_worker = TaskWorker(
@@ -82,11 +95,14 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Mount static files for the dashboard UI
+# Mount static files for the dashboard UI and the 3D visual layer
 import os as _os
 _static_dir = _os.path.join(_os.path.dirname(__file__), "static")
 if _os.path.isdir(_static_dir):
     app.mount("/static", StaticFiles(directory=_static_dir), name="static")
+_static3d_dir = _os.path.join(_static_dir, "3d")
+if _os.path.isdir(_static3d_dir):
+    app.mount("/static/3d", StaticFiles(directory=_static3d_dir), name="static3d")
 
 # ---------------------------------------------------------------------------
 # CORS — allow all origins for local dev
@@ -238,6 +254,10 @@ def status() -> dict[str, object]:
         ),
         "ollama": ollama_status,
         "magnitude": magnitude_status,
+        "visuals": {
+            "ready": True,
+            "engine": {"name": get_engine().name, "version": get_engine().version},
+        },
         "monitoring": {
             "healthy": monitoring.healthy,
             "agent_healthy": monitoring.agent.healthy,

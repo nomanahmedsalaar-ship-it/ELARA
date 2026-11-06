@@ -92,6 +92,7 @@
       tasks: 'Task Manager',
       memory: 'Memory Inspector',
       agents: 'Agent Town',
+      visuals: 'Visuals',
       improvements: 'Improvements',
       skills: 'Skills',
       logs: 'Live Logs',
@@ -105,9 +106,7 @@
     if (page === 'tasks') loadTasks();
     if (page === 'memory') loadMemory();
     if (page === 'agents') loadAgents();
-    if (page === 'improvements') loadImprovements();
-    if (page === 'skills') loadSkills();
-    if (page === 'logs') connectLogs();
+    if (page === 'visuals') loadVisuals();
   }
 
   // ─── Actions ────────────────────────────────────────────────────────────
@@ -118,6 +117,7 @@
       if (state.currentPage === 'tasks') loadTasks();
       if (state.currentPage === 'memory') loadMemory();
       if (state.currentPage === 'agents') loadAgents();
+      if (state.currentPage === 'visuals') loadVisuals();
       if (state.currentPage === 'improvements') loadImprovements();
       if (state.currentPage === 'skills') loadSkills();
     });
@@ -694,3 +694,16 @@
   // ─── Boot ───────────────────────────────────────────────────────────────
   document.addEventListener('DOMContentLoaded', init);
 })();
+
+// ─── Visuals page (3D) refresh hooks ─────────────────────────────────────
+function loadVisuals() {
+  // The 3D scene is self-bootstrapping from /static/3d/visuals.js
+  // (PlayCanvas engine -> TownView -> HologramView -> Voice).
+  // Nothing to re-render here; the WS feed drives the scene.
+  drawVisuals();
+}
+
+function drawVisuals() {
+  // PlayCanvas engine resizes against its container automatically.
+}
+
