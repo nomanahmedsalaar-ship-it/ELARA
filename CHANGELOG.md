@@ -1,5 +1,28 @@
 # ELARA Changelog
 
+## [Phase 5] - Voice + Vision Engines
+
+### Added
+- **VoiceEngine** (`src/elara/voice/`): Free-first voice capabilities with:
+  - **STT (Speech-to-Text)** via Vosk (offline, local, free): `VoskSTT` class with streaming and file transcription, multi-language support (English, Urdu, multilingual)
+  - **TTS (Text-to-Speech)** via edge-tts (free online) and Piper (offline, free): `EdgeTTS` and `PiperTTS` classes with voice selection, rate/volume/pitch control, file output
+  - **Wake-word Detection** via Vosk-based keyword spotting (offline, free): `VoskWakeWord` class with configurable wake words, confidence threshold
+  - **Voice Session Management**: `VoiceSession` class with turn tracking, context building, state machine (IDLE, LISTENING, PROCESSING, SPEAKING, ERROR, ENDED), callbacks
+  - **Null Providers**: `NullSTT`, `NullTTS`, `NullWakeWord` for testing/fallback when no models installed
+- **VisionEngine** (`src/elara/vision/`): Free-first vision capabilities with:
+  - **Image Understanding** (`ImageAnalyzer`): Basic analysis via Pillow (dimensions, format, dominant colors), multimodal description via local Ollama/LLaVA when available
+  - **OCR (Optical Character Recognition)** via Tesseract (offline, free): `TesseractOCR` class with multi-language support, confidence scores, TSV output parsing
+  - **Video Analysis** (`VideoAnalyzer`): Frame extraction via OpenCV, per-frame image analysis + OCR, scene detection, summary generation
+  - **Visual Grounding** (`VisualGrounding`): Object detection via YOLOv8 (Ultralytics, free), spatial relations, query-based object matching
+  - **Null Providers**: `NullOCR` for testing/fallback
+- **Tests**: `tests/test_voice.py` (22 tests), `tests/test_vision.py` (13 tests) - all Null provider tests pass without external dependencies
+
+### Changed
+- **Project Structure**: Added `src/elara/voice/` and `src/elara/vision/` modules with clean provider abstractions
+
+### Security
+- **Free-First Principle**: All core functionality uses local/offline models (Vosk, Tesseract, Piper, YOLOv8n) — no paid APIs required for basic operation
+
 ## [Phase 4] - Browser Engine
 
 ### Added
