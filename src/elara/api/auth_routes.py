@@ -3,11 +3,12 @@
 Real backend endpoints using python-jose for JWT.
 Users stored in an in-memory dict (SQLite migration-ready).
 """
-
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
+import secrets
 import threading
 import time
 from datetime import datetime, timezone
@@ -19,6 +20,42 @@ from pydantic import BaseModel, Field
 from elara.config import ElaraSettings
 
 logger = logging.getLogger("elara.api.auth")
+
+# ---------------------------------------------------------------------------
+# Password hashing (PBKDF2 with random salt — stdlib only, no external deps)
+# ---------------------------------------------------------------------------
+
+_HASH_PREFIX = "pbkdf2_sha256"
+
+
+def _hash_password(password: str) -> str:
+    """Hash a password with PBKDF2-SHA256 and a random 16-byte salt."""
+    salt = secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac(
+        "sha256",
+        password.encode("utf-8"),
+        salt.encode("utf-8"),
+        100_000,  # OWASP recommended minimum
+    )
+    return f"{_HASH_PREFIX}${salt}${dk.hex()}"
+
+
+def _verify_password(password: str, stored_hash: str) -> bool:
+    """Verify a password against a stored PBKDF2 hash."""
+    try:
+        prefix, salt, expected_hex = stored_hash.split("$", 2)
+    except ValueError:
+        return False
+    if prefix != _HASH_PREFIX:
+        return False
+    dk = hashlib.pbkdf2_hmac(
+        "sha256",
+        password.encode("utf-8"),
+        salt.encode("utf-8"),
+        100_000,
+    )
+    return secrets.compare_digest(dk.hex(), expected_hex)
+
 
 # ---------------------------------------------------------------------------
 # In-memory user store (thread-safe). Replace with SQLite in production.
@@ -33,7 +70,7 @@ def _ensure_default_users() -> None:
         if not _users:
             _users["admin@elara.local"] = {
                 "email": "admin@elara.local",
-                "password": "admin123",  # plaintext for dev; hash in prod
+                "password": _hash_password("admin123"),  # hashed; change on first login
                 "role": "admin",
                 "name": "Admin",
                 "created_at": datetime.now(timezone.utc).isoformat(),
@@ -41,12 +78,19 @@ def _ensure_default_users() -> None:
 
 _ensure_default_users()
 
+
 # ---------------------------------------------------------------------------
 # JWT helpers
 # ---------------------------------------------------------------------------
 
 def _get_jwt_secret() -> str:
-    return os.environ.get("ELARA_JWT_SECRET", "elara-dev-secret-change-me")
+    secret = os.environ.get("ELARA_JWT_SECRET", "")
+    if not secret:
+        raise RuntimeError(
+            "ELARA_JWT_SECRET environment variable is not set. "
+            "Generate one with: python -c 'import secrets; print(secrets.token_hex(32))'"
+        )
+    return secret
 
 
 def _create_access_token(email: str, role: str) -> str:
@@ -124,6 +168,12 @@ def register_routes(app: FastAPI) -> None:
     @app.post("/v1/auth/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
     def register(request: RegisterRequest) -> TokenResponse:
         email = request.email.strip().lower()
+        # Block unauthenticated admin registration — only existing admins can create admins
+        if request.role == "admin":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Admin registration requires existing admin authorization. Contact an administrator.",
+            )
         with _users_lock:
             if email in _users:
                 raise HTTPException(
@@ -132,7 +182,7 @@ def register_routes(app: FastAPI) -> None:
                 )
             _users[email] = {
                 "email": email,
-                "password": request.password,
+                "password": _hash_password(request.password),
                 "role": request.role,
                 "name": request.name or email.split("@")[0],
                 "created_at": datetime.now(timezone.utc).isoformat(),
@@ -151,7 +201,7 @@ def register_routes(app: FastAPI) -> None:
         email = request.email.strip().lower()
         with _users_lock:
             user = _users.get(email)
-        if user is None or user["password"] != request.password:
+        if user is None or not _verify_password(request.password, user["password"]):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid email or password",
