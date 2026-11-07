@@ -189,7 +189,8 @@ def test_project_requirements_returns_uvicorn_with_extras():
 def test_project_requirements_returns_all_declared_deps():
     requirements = DependencyAuditor.project_requirements()
     names = set(requirements.keys())
-    assert names == {"fastapi", "pydantic", "google-genai", "uvicorn"}
+    # rich added for CLI formatting support
+    assert names == {"fastapi", "pydantic", "google-genai", "uvicorn", "rich"}
 
 
 def test_project_requirements_extras_preserved_for_install():

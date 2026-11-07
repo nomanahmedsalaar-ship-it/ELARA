@@ -13,7 +13,11 @@ dependencies = [
     "pydantic>=2.13,<3",
     "google-genai>=1,<2",
     "uvicorn[standard]>=0.35,<1",
+    "rich>=13.0,<14",
 ]
+
+[project.scripts]
+elara = "elara.cli.main:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
