@@ -132,6 +132,7 @@ Examples:
     rollback_to = rollback_subparsers.add_parser("to", help="Roll back to specific version")
     rollback_to.add_argument("version", help="Target version")
     rollback_list = rollback_subparsers.add_parser("list", help="List available rollback targets")
+    rollback_list.add_argument("--json", action="store_true", help="Output as JSON")
     rollback_parser.add_argument("--to", help="Roll back to specific version (alternative)")
     rollback_cmd.add_arguments(rollback_parser)
 
@@ -215,27 +216,51 @@ def main(args: list[str] | None = None) -> int:
 
 
 def _run_start(args: argparse.Namespace) -> int:
-    """Start the server."""
-    from elara.cli.formatters import print_info, print_success
-    print_info("Starting ELARA server...")
-    # TODO: Implement actual service start
-    print_success("Server started (placeholder)")
+    """Start the server in the background with lifecycle management."""
+    from elara.cli import lifecycle
+    from elara.cli.formatters import print_error
+
+    try:
+        lifecycle.Server().start()
+    except lifecycle.ServerAlreadyRunning as exc:
+        print_error(f"Server is already running (PID {exc.pid})")
+        return 1
+    except lifecycle.ServerError as exc:
+        print_error(str(exc))
+        return 1
     return 0
 
 
 def _run_stop(args: argparse.Namespace) -> int:
-    """Stop the server."""
-    from elara.cli.formatters import print_info, print_success
-    print_info("Stopping ELARA server...")
-    # TODO: Implement actual service stop
-    print_success("Server stopped (placeholder)")
+    """Stop the running server."""
+    from elara.cli import lifecycle
+    from elara.cli.formatters import print_error
+
+    try:
+        lifecycle.Server().stop()
+    except lifecycle.ServerNotRunning as exc:
+        print_error(str(exc))
+        return 1
+    except lifecycle.ServerError as exc:
+        print_error(str(exc))
+        return 1
     return 0
 
 
 def _run_restart(args: argparse.Namespace) -> int:
-    """Restart the server."""
-    _run_stop(args)
-    return _run_start(args)
+    """Restart the server: stop, then start."""
+    from elara.cli import lifecycle
+    from elara.cli.formatters import print_error
+
+    try:
+        lifecycle.Server().restart()
+    except lifecycle.ServerAlreadyRunning as exc:
+        print_error(f"Restart blocked: server is already running (PID {exc.pid})")
+        return 1
+    except lifecycle.ServerError as exc:
+        print_error(str(exc))
+        return 1
+    return 0
 
 
 def _run_logs(args: argparse.Namespace) -> int:

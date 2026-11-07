@@ -1,0 +1,16 @@
+[Unit]
+Description=ELARA Personal AI Operating Layer Server
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=%h/ELARA/.venv/bin/python -m elara.pc_server
+Restart=on-failure
+RestartSec=5
+Environment=ELARA_HOST=127.0.0.1
+Environment=ELARA_PORT=8000
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target

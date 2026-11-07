@@ -68,6 +68,7 @@ from elara.tools import (
     CalculatorTool,
     TerminalTool,
     OllamaDecisionAdapter,
+    ToolApproval,
     ToolCatalog,
     ToolDecision,
     ToolDecisionRunner,
@@ -482,12 +483,21 @@ class ElaraCore:
         self,
         tool_name: str,
         arguments: dict[str, Any] | None = None,
+        approval_token: ToolApproval | None = None,
     ) -> ToolResult:
+        """Execute a single registered tool.
+
+        Controlled write tools (file_write, file_edit, file_delete, ...) are
+        gated by the approval policy. Pass an approval token obtained from
+        self.approval_manager to authorise a specific execution; omitting it
+        (or passing None) blocks controlled tools with an explicit error.
+        """
         self.logger.info("Executing tool: %s", tool_name)
 
         return self.tool_executor.execute(
             tool_name=tool_name,
             arguments=arguments,
+            approval=approval_token,
         )
 
     def execute_goal(
