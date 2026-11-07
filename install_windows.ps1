@@ -87,7 +87,7 @@ function Clone-ELARA {
         git pull
     } else {
         Write-Log "Cloning ELARA to $InstallDir..."
-        git clone https://github.com/SALAAR/ELARA.git $InstallDir
+        git clone https://github.com/skullbrands/ELARA.git $InstallDir
         Set-Location $InstallDir
     }
     Write-Log "Repository ready" "OK"
@@ -142,7 +142,7 @@ function Verify-Installation {
     $checks = @(
         @{ cmd = "elara --help"; desc = "ELARA CLI" },
         @{ cmd = "elara status"; desc = "Status command" },
-        @{ cmd = "python -c \"import elara; print('Import OK')\""; desc = "Python import" }
+        @{ cmd = 'python -c "import elara; print(\"Import OK\")"'; desc = "Python import" }
     )
     
     foreach ($c in $checks) {

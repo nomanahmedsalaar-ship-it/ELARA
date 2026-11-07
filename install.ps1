@@ -212,7 +212,7 @@ function Verify-Installation {
     $checks = @(
         @{ cmd = "elara --help"; desc = "ELARA CLI" },
         @{ cmd = "elara status"; desc = "Status command" },
-        @{ cmd = "python -c \"import elara; print('Import OK')\""; desc = "Python import" }
+        @{ cmd = 'python -c "import elara; print(\"Import OK\")"'; desc = "Python import" }
     )
     
     foreach ($c in $checks) {
