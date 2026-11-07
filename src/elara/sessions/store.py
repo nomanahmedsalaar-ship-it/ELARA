@@ -367,6 +367,12 @@ class SessionStore:
         self, query: str, session_id: str | None = None, limit: int = 50
     ) -> list[dict[str, Any]]:
         """Full-text search across session messages."""
+        # FTS5 MATCH requires at least one token; empty/whitespace-only queries
+        # are rejected here so they never reach the SQL MATCH clause.
+        query = query.strip()
+        if not query:
+            return []
+
         sql = """
             SELECT m.session_id, m.id as message_id, m.role, m.content, m.timestamp, m.metadata,
                    s.title, s.state
@@ -401,6 +407,12 @@ class SessionStore:
 
     def search_sessions(self, query: str, limit: int = 20) -> list[dict[str, Any]]:
         """Search sessions by content, return session summaries with match snippets."""
+        # FTS5 MATCH requires at least one token; empty/whitespace-only queries
+        # are rejected here so they never reach the SQL MATCH clause.
+        query = query.strip()
+        if not query:
+            return []
+
         # Use subquery to find matching sessions, then fetch details
         sql = """
             SELECT DISTINCT s.id, s.title, s.state, s.created_at, s.updated_at, s.summary
