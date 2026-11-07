@@ -50,7 +50,7 @@ class ToolApproval:
 
     def __bool__(self) -> bool:
         """Backward-compatible truthiness: True when explicitly approved."""
-        return self.approved and self.is_deterministic_approved
+        return self.approved and self.is_deterministically_approved
 
 
 # ---------------------------------------------------------------------------
