@@ -18,10 +18,11 @@ Current state (as of this commit):
 
 from __future__ import annotations
 
+import asyncio
 import shutil
 from pathlib import Path
 
-from playwright.sync_api import sync_playwright
+from playwright.async_api import async_playwright
 
 from elara.voice.tts import PiperTTS
 from elara.vision.ocr import TesseractOCR
@@ -44,10 +45,14 @@ class TestPlaywrightChromium:
         import playwright  # noqa: F401
 
     def test_chromium_binary_exists(self):
-        from playwright.sync_api import sync_playwright
+        from playwright.async_api import async_playwright
 
-        with sync_playwright() as p:
-            executable = p.chromium.executable_path
+        async def _run():
+            async with async_playwright() as p:
+                executable = p.chromium.executable_path
+                return executable
+
+        executable = asyncio.run(_run())
 
         assert executable, "chromium executable_path is empty"
         assert Path(executable).exists(), (
@@ -55,19 +60,22 @@ class TestPlaywrightChromium:
         )
 
     def test_chromium_launches_headless(self):
-        from playwright.sync_api import sync_playwright
+        from playwright.async_api import async_playwright
 
-        with sync_playwright() as p:
-            browser = p.chromium.launch(headless=True)
-            try:
-                page = browser.new_page()
-                page.goto("about:blank")
-                # about:blank may return a minimal document; only require that
-                # navigation succeeded without raising.
-                _ = page.content()
-                page.close()
-            finally:
-                browser.close()
+        async def _run():
+            async with async_playwright() as p:
+                browser = await p.chromium.launch(headless=True)
+                try:
+                    page = await browser.new_page()
+                    await page.goto("about:blank")
+                    # about:blank may return a minimal document; only require that
+                    # navigation succeeded without raising.
+                    _ = await page.content()
+                    await page.close()
+                finally:
+                    await browser.close()
+
+        asyncio.run(_run())
 
 
 class TestTesseractOCR:
