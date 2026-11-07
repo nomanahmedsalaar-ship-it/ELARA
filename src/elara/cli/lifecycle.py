@@ -295,9 +295,29 @@ class Server:
             existing = self._existing_pid()
             if existing is None or not is_server_running(existing):
                 raise ServerNotRunning("server is not running")
-            # A PID file may remain after the process died; clear it.
+            # Found an externally started server; kill it.
+            try:
+                os.kill(existing, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            except PermissionError as exc:
+                raise ServerError(f"Cannot stop server PID {existing}: permission denied") from exc
+
+            # Wait for it to terminate
+            start = time.monotonic()
+            while time.monotonic() - start < timeout:
+                if not is_server_running(existing):
+                    break
+                time.sleep(0.2)
+            else:
+                # Force kill if still alive
+                try:
+                    os.killpg(os.getpgid(existing), signal.SIGKILL)
+                except Exception:
+                    pass
+
             remove_pid_file(self.pid_file)
-            raise ServerNotRunning("server is not running")
+            return 0
 
         if self._proc.poll() is not None:
             return_code = self._proc.returncode

@@ -2,9 +2,13 @@
 from urllib.error import URLError
 
 from elara.api import server
+from elara.visuals.engine import EngineConfig, register
 
 
 def test_status_exposes_live_agent_monitoring(monkeypatch, tmp_path):
+    # Three.js is the documented fallback; register it so the
+    # PlayCanvas-preferring get_default() resolves without a RuntimeError.
+    register("three", EngineConfig(name="three", version="15.0.3"))
     core = server.get_core()
 
     monkeypatch.setattr(

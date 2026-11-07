@@ -1,0 +1,30 @@
+[
+  {
+    "id": "7c6aa3a2",
+    "parent_task_id": null,
+    "description": "test task",
+    "agent_name": null,
+    "capabilities": [],
+    "status": "pending",
+    "created_at": "2026-11-07T11:45:17.260699+00:00",
+    "started_at": null,
+    "completed_at": null,
+    "result": null,
+    "error": null,
+    "metadata": {}
+  },
+  {
+    "id": "d29ae90b",
+    "parent_task_id": null,
+    "description": "test task",
+    "agent_name": null,
+    "capabilities": [],
+    "status": "pending",
+    "created_at": "2026-11-07T11:45:17.261083+00:00",
+    "started_at": null,
+    "completed_at": null,
+    "result": null,
+    "error": null,
+    "metadata": {}
+  }
+]

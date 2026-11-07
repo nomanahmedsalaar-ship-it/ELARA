@@ -201,9 +201,9 @@ class TestCodeOrganelle:
     def test_terminal_timeout(self, tmp_path: Path):
         """Test terminal command timeout."""
         organelle = CodeOrganelle(id="code_1", workspace=tmp_path)
-        # Use ping on Windows which takes ~1 second per ping
-        # We ask for 10 pings but only wait 1 second
-        result = organelle.terminal("ping -n 10 127.0.0.1", timeout=1)
+        # On Linux, ping -n is not available; use a command that actually times out.
+        # Wait longer than the ping would take, but less than sleep 10.
+        result = organelle.terminal("sleep 10", timeout=1)
         
         assert result["status"] == "error"
         assert "timed out" in result.get("error", "").lower()

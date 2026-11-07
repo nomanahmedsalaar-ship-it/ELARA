@@ -4,6 +4,13 @@ from elara.api import server
 from elara.config import ElaraSettings
 from elara.providers import GeminiProvider, OllamaProvider
 
+# Three.js is the documented PlayCanvas fallback; register it before any
+# test calls server.status(), which resolves the preferred PlayCanvas
+# engine via get_default() and would otherwise raise.
+from elara.visuals.engine import EngineConfig, register
+
+register("three", EngineConfig(name="three", version="15.0.3"))
+
 
 def test_health() -> None:
     response = server.health()
