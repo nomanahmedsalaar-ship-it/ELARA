@@ -9,7 +9,7 @@ def test_core_exposes_default_tool_catalog(tmp_path):
 
     tools = core.list_tools()
 
-    assert len(tools) == 30
+    assert len(tools) == 43
     assert {tool["name"] for tool in tools} == {
         "calculator",
         "terminal",
@@ -41,6 +41,19 @@ def test_core_exposes_default_tool_catalog(tmp_path):
         "browser_exec",
         "browser_vault",
         "browser_session",
+        "skills_list",
+        "skill_view",
+        "skill_manage",
+        "session_search",
+        "session_manage",
+        "process_manage",
+        "todo_list",
+        "cronjob_manage",
+        "computer_use",
+        "manage_connections",
+        "delegate_task",
+        "clarify",
+        "memory",
     }
 
 

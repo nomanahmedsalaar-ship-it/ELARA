@@ -82,6 +82,14 @@ from elara.tools import (
     SkillManageTool,
     SessionSearchTool,
     SessionManageTool,
+    ProcessManageTool,
+    TodoListTool,
+    CronjobManageTool,
+    ComputerUseTool,
+    ManageConnectionsTool,
+    DelegateTaskTool,
+    ClarifyTool,
+    MemoryTool,
 )
 from elara.core.task_router import TaskRouter
 from elara.tools.approval_manager import ApprovalManager
@@ -212,6 +220,13 @@ class ElaraCore:
         self.agent_registry = (
             agent_registry or self._create_default_agent_registry()
         )
+
+        # Wire up delegate_task tool with agent registry and planning service
+        delegate_tool = self.tool_registry.get("delegate_task")
+        if isinstance(delegate_tool, DelegateTaskTool):
+            delegate_tool.set_agent_registry(self.agent_registry)
+            if self.execution_planning_service:
+                delegate_tool.set_planning_service(self.execution_planning_service)
 
         self.agent_orchestrator = None
         self.agent_signal_bus = AgentSignalBus()
@@ -351,6 +366,14 @@ class ElaraCore:
         registry.register(BrowserExecTool())
         registry.register(BrowserVaultTool())
         registry.register(BrowserSessionTool())
+        registry.register(ProcessManageTool(workspace=Path.cwd()))
+        registry.register(TodoListTool(workspace=Path.cwd()))
+        registry.register(CronjobManageTool(workspace=Path.cwd()))
+        registry.register(ComputerUseTool(workspace=Path.cwd()))
+        registry.register(ManageConnectionsTool(workspace=Path.cwd()))
+        registry.register(DelegateTaskTool(workspace=Path.cwd()))
+        registry.register(ClarifyTool(workspace=Path.cwd()))
+        registry.register(MemoryTool(workspace=Path.cwd()))
         registry.register(SkillsListTool())
         registry.register(SkillViewTool())
         registry.register(SkillManageTool())

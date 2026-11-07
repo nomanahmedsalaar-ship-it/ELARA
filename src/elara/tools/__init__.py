@@ -51,6 +51,14 @@ from elara.tools.skills import (
 from elara.tools.terminal import TerminalTool
 from elara.tools.terminal_backend import TerminalBackend, PowerShellBackend
 from elara.tools.terminal_policy import TerminalCommandPolicy, TerminalPolicy
+from elara.tools.process_manage import ProcessManageTool
+from elara.tools.todo_list import TodoListTool
+from elara.tools.cronjob_manage import CronjobManageTool
+from elara.tools.computer_use import ComputerUseTool
+from elara.tools.manage_connections import ManageConnectionsTool
+from elara.tools.delegate_task import DelegateTaskTool
+from elara.tools.clarify import ClarifyTool
+from elara.tools.memory import MemoryTool
 
 from elara.tools.web_extract import WebExtractTool
 from elara.tools.web_search import WebSearchTool
@@ -102,13 +110,21 @@ __all__ = [
     "WebSearchTool",
     "WebExtractTool",
     "PatchTool",
-    "TerminalCommandPolicy",
-    "TerminalPolicy",
-    "TerminalBackend",
-    "PowerShellBackend",
-    "SkillsListTool",
-    "SkillViewTool",
-    "SkillManageTool",
-    "SessionSearchTool",
-    "SessionManageTool",
-]
+        "TerminalCommandPolicy",
+        "TerminalPolicy",
+        "TerminalBackend",
+        "PowerShellBackend",
+        "ProcessManageTool",
+        "TodoListTool",
+        "CronjobManageTool",
+        "ComputerUseTool",
+        "ManageConnectionsTool",
+        "DelegateTaskTool",
+        "ClarifyTool",
+        "MemoryTool",
+        "SkillsListTool",
+        "SkillViewTool",
+        "SkillManageTool",
+        "SessionSearchTool",
+        "SessionManageTool",
+    ]

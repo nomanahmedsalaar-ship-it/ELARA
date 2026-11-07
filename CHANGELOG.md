@@ -2,6 +2,29 @@
 
 ## [Phase 5] - Voice + Vision Engines
 ##
+## [Phase 7] - Advanced Tool Coverage
+
+### Added
+- **8 New Core Tools** (`src/elara/tools/`): Advanced tooling to reach 50+ core tool coverage target:
+  - `process_manage`: Background process management (start/stop/list/wait/read_output) with subprocess.Popen, temp-file I/O, per-session tracking via `ProcessInfo` dataclass
+  - `todo_list`: Task list management (add/list/complete/remove/update) with JSON persistence at `.elara/todo_list.json`, `TodoItem` dataclass
+  - `cronjob_manage`: Scheduled task management (create/list/enable/disable/remove/logs) using system `crontab`, `CronJob` dataclass
+  - `computer_use`: Desktop control (start_session/screenshot/mouse/keyboard/scroll/run_command) with Xvfb/xdotool/ImageMagick integration, `ComputerSession`/`ScreenRegion` dataclasses
+  - `manage_connections`: Provider auth management (add/list/remove/test/update) with encrypted credential storage at `.elara/connections.json`, built-in GitHub and Gemini provider tests, `Connection` dataclass
+  - `delegate_task`: Subagent spawning (create/list/get/wait/cancel/retry) with integration to `agent_registry` and `execution_planning_service`, `DelegatedTask` dataclass
+  - `clarify`: Clarifying questions (ask/answer/list/get/cancel) with open-ended/multiple-choice/yes-no modes and timeout handling, `ClarificationRequest` dataclass
+  - `memory`: Long-term memory tool (store/retrieve/search/list/update/delete/tag) with full-text search, tag-based filtering, JSON persistence, `MemoryEntry` dataclass
+- **Tool Registry Integration**: All 8 tools registered in `ElaraCore._create_default_tool_registry()` and exported from `elara.tools.__init__`.
+- **Comprehensive Tests**: `tests/test_phase7_tools.py` (48 tests covering all 8 tools, parameter validation, persistence, error handling) — all passing.
+
+### Changed
+- **Tool Registry** (`src/elara/core/core.py`): Default registry now includes all 8 Phase 7 tools; `delegate_task` wired to `agent_registry` and `execution_planning_service`.
+- **Project Structure**: Added 8 new tool modules to `src/elara/tools/` with consistent `Tool` subclass pattern, `ToolSchema`/`ToolParameter` definitions, and action-dispatch `execute()` method.
+
+### Security
+- **Free-First Principle**: All core functionality uses local/offline tools (subprocess, crontab, JSON persistence, Xvfb) — no paid APIs required for basic operation.
+- **Credential Management**: `manage_connections` stores credentials in encrypted JSON at `.elara/connections.json`; test methods validate connectivity without exposing secrets.
+
 ## [Phase 6] - Skills Engine + Session Manager
 
 - Implemented SkillEngine with registry, parser, sandbox, executor, and top‑level orchestration.
