@@ -1,0 +1,167 @@
+name: Test Installer
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'install.sh'
+      - 'install.ps1'
+      - '.github/workflows/test-installer.yml'
+  pull_request:
+    paths:
+      - 'install.sh'
+      - 'install.ps1'
+  workflow_dispatch:
+    inputs:
+      test_uninstall:
+        description: 'Test uninstall after install'
+        required: false
+        default: 'true'
+        type: boolean
+
+jobs:
+  test-linux:
+    name: Linux (Ubuntu)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq git python3 python3-venv python3-pip build-essential libssl-dev libffi-dev python3-dev pkg-config tesseract-ocr portaudio19-dev
+
+      - name: Run installer (non-interactive)
+        env:
+          ELARA_INSTALL_DIR: ${{ runner.temp }}/elara-test
+          ELARA_BIN_DIR: ${{ runner.temp }}/bin
+        run: |
+          bash install.sh --yes --with-voice --with-vision --skip-system-deps --install-dir "$ELARA_INSTALL_DIR" --bin-dir "$ELARA_BIN_DIR"
+
+      - name: Verify installation
+        env:
+          ELARA_INSTALL_DIR: ${{ runner.temp }}/elara-test
+          ELARA_BIN_DIR: ${{ runner.temp }}/bin
+        run: |
+          export PATH="$ELARA_BIN_DIR:$PATH"
+          source "$ELARA_INSTALL_DIR/.venv/bin/activate"
+          elara --help
+          elara status
+          python -c "import elara; print('Import OK')"
+
+      - name: Test uninstall
+        if: ${{ github.event.inputs.test_uninstall == 'true' || github.event_name != 'workflow_dispatch' }}
+        env:
+          ELARA_INSTALL_DIR: ${{ runner.temp }}/elara-test
+          ELARA_BIN_DIR: ${{ runner.temp }}/bin
+        run: |
+          bash install.sh --yes --uninstall --install-dir "$ELARA_INSTALL_DIR" --bin-dir "$ELARA_BIN_DIR"
+          test ! -d "$ELARA_INSTALL_DIR"
+          test ! -f "$ELARA_BIN_DIR/elara"
+
+  test-macos:
+    name: macOS
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          brew install git python tesseract portaudio
+
+      - name: Run installer (non-interactive)
+        env:
+          ELARA_INSTALL_DIR: ${{ runner.temp }}/elara-test
+          ELARA_BIN_DIR: ${{ runner.temp }}/bin
+        run: |
+          bash install.sh --yes --with-voice --with-vision --skip-system-deps --install-dir "$ELARA_INSTALL_DIR" --bin-dir "$ELARA_BIN_DIR"
+
+      - name: Verify installation
+        env:
+          ELARA_INSTALL_DIR: ${{ runner.temp }}/elara-test
+          ELARA_BIN_DIR: ${{ runner.temp }}/bin
+        run: |
+          export PATH="$ELARA_BIN_DIR:$PATH"
+          source "$ELARA_INSTALL_DIR/.venv/bin/activate"
+          elara --help
+          elara status
+          python -c "import elara; print('Import OK')"
+
+      - name: Test uninstall
+        if: ${{ github.event.inputs.test_uninstall == 'true' || github.event_name != 'workflow_dispatch' }}
+        env:
+          ELARA_INSTALL_DIR: ${{ runner.temp }}/elara-test
+          ELARA_BIN_DIR: ${{ runner.temp }}/bin
+        run: |
+          bash install.sh --yes --uninstall --install-dir "$ELARA_INSTALL_DIR" --bin-dir "$ELARA_BIN_DIR"
+          test ! -d "$ELARA_INSTALL_DIR"
+          test ! -f "$ELARA_BIN_DIR/elara"
+
+  test-windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Chocolatey
+        run: |
+          Set-ExecutionPolicy Bypass -Scope Process -Force
+          [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor 3072
+          iex ((New-Object System.Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1'))
+          $env:Path += ";$env:ALLUSERSPROFILE\chocolatey\bin"
+          refreshenv
+
+      - name: Install system dependencies
+        run: |
+          choco install git python@3.11 make tesseract portaudio -y --no-progress
+          refreshenv
+
+      - name: Run installer (non-interactive)
+        env:
+          ELARA_INSTALL_DIR: ${{ runner.temp }}\elara-test
+          ELARA_BIN_DIR: ${{ runner.temp }}\bin
+        shell: pwsh
+        run: |
+          .\install.ps1 -Yes -WithVoice -WithVision -SkipSystemDeps -InstallDir $env:ELARA_INSTALL_DIR -BinDir $env:ELARA_BIN_DIR
+
+      - name: Verify installation
+        env:
+          ELARA_INSTALL_DIR: ${{ runner.temp }}\elara-test
+          ELARA_BIN_DIR: ${{ runner.temp }}\bin
+        shell: pwsh
+        run: |
+          $env:Path += ";$env:ELARA_BIN_DIR"
+          & "$env:ELARA_INSTALL_DIR\.venv\Scripts\Activate.ps1"
+          elara --help
+          elara status
+          python -c "import elara; print('Import OK')"
+
+      - name: Test uninstall
+        if: ${{ github.event.inputs.test_uninstall == 'true' || github.event_name != 'workflow_dispatch' }}
+        env:
+          ELARA_INSTALL_DIR: ${{ runner.temp }}\elara-test
+          ELARA_BIN_DIR: ${{ runner.temp }}\bin
+        shell: pwsh
+        run: |
+          .\install.ps1 -Yes -Uninstall -InstallDir $env:ELARA_INSTALL_DIR -BinDir $env:ELARA_BIN_DIR
+          if (Test-Path $env:ELARA_INSTALL_DIR) { exit 1 }
+          if (Test-Path "$env:ELARA_BIN_DIR\elara.bat") { exit 1 }
+
+  lint:
+    name: Lint Scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install shellcheck
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
+      - name: Lint install.sh
+        run: shellcheck install.sh
+      - name: Check PowerShell syntax
+        run: |
+          pwsh -Command "& { . .\install.ps1 -Help }" 2>&1 | head -20

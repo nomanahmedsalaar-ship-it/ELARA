@@ -1,0 +1,447 @@
+#!/usr/bin/env bash
+# ELARA One-Line Installer
+# Usage: curl -fsSL https://raw.githubusercontent.com/SALAAR/ELARA/main/install.sh | bash
+#        curl -fsSL ... | bash -s -- --help
+#        curl -fsSL ... | bash -s -- --uninstall
+#        curl -fsSL ... | bash -s -- --yes --with-voice --with-vision
+
+set -euo pipefail
+
+# ============================================================================
+# CONFIGURATION
+# ============================================================================
+REPO_OWNER="SALAAR"
+REPO_NAME="ELARA"
+REPO_BRANCH="main"
+INSTALL_DIR="${ELARA_INSTALL_DIR:-$HOME/.local/share/elara}"
+BIN_DIR="${ELARA_BIN_DIR:-$HOME/.local/bin}"
+PYTHON_MIN_VERSION="3.11"
+GITHUB_RAW="https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/${REPO_BRANCH}"
+
+# Colors
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+BLUE='\033[0;34m'
+CYAN='\033[0;36m'
+BOLD='\033[1m'
+NC='\033[0m' # No Color
+
+# Flags
+ASSUME_YES=false
+WITH_VOICE=false
+WITH_VISION=false
+UNINSTALL=false
+QUIET=false
+VERBOSE=false
+SKIP_SYSTEM_DEPS=false
+SKIP_SHELL_RC=false
+
+# ============================================================================
+# HELPERS
+# ============================================================================
+log() { [[ "$QUIET" != true ]] && echo -e "${BLUE}[INFO]${NC} $*"; }
+ok() { [[ "$QUIET" != true ]] && echo -e "${GREEN}[OK]${NC} $*"; }
+warn() { [[ "$QUIET" != true ]] && echo -e "${YELLOW}[WARN]${NC} $*"; }
+err() { echo -e "${RED}[ERROR]${NC} $*" >&2; }
+die() { err "$*"; exit 1; }
+verbose() { [[ "$VERBOSE" == true ]] && echo -e "${CYAN}[DEBUG]${NC} $*"; }
+
+confirm() {
+    [[ "$ASSUME_YES" == true ]] && return 0
+    read -rp "$(echo -e "${YELLOW}[?]${NC} $* [y/N]: ")" reply
+    [[ "$reply" =~ ^[Yy]$ ]]
+}
+
+print_banner() {
+    cat <<'EOF'
+╔══════════════════════════════════════════════════════════════╗
+║                                                              ║
+║    ███████╗██╗   ██╗██████╗ ███████╗██████╗ ███████╗██████╗  ║
+║    ██╔════╝██║   ██║██╔══██╗██╔════╝██╔══██╗██╔════╝██╔══██╗ ║
+║    ███████╗██║   ██║██████╔╝█████╗  ██████╔╝█████╗  ██████╔╝ ║
+║    ╚════██║██║   ██║██╔═══╝ ██╔═══╝ ██╔══██╗██╔═══╝ ██╔══██╗ ║
+║    ███████║╚██████╔╝██║     ███████╗██║  ██║███████╗██║  ██║ ║
+║    ╚══════╝ ╚═════╝ ╚═╝     ╚══════╝╚═╝  ╚═╝╚══════╝╚═╝  ╚═╝ ║
+║                                                              ║
+║                    AI Assistant Platform                     ║
+║                                                              ║
+╚══════════════════════════════════════════════════════════════╝
+EOF
+}
+
+print_usage() {
+    cat <<EOF
+Usage: curl -fsSL $GITHUB_RAW/install.sh | bash [options]
+
+Options:
+    --yes                 Non-interactive (assume yes to all prompts)
+    --with-voice          Install Piper TTS voice models
+    --with-vision         Install Tesseract OCR
+    --skip-system-deps    Skip system package installation (assume deps present)
+    --skip-shell-rc       Don't modify shell RC files
+    --uninstall           Remove ELARA installation
+    --quiet               Suppress info logs
+    --verbose             Enable debug output
+    --install-dir DIR     Custom install directory (default: ~/.local/share/elara)
+    --bin-dir DIR         Custom bin directory (default: ~/.local/bin)
+    --branch BRANCH       Git branch to install (default: main)
+    --help                Show this help
+
+Environment Variables:
+    ELARA_INSTALL_DIR     Override install directory
+    ELARA_BIN_DIR         Override bin directory
+    ELARA_PYTHON          Python executable to use (default: python3)
+
+Examples:
+    # Standard install
+    curl -fsSL $GITHUB_RAW/install.sh | bash
+
+    # Non-interactive with voice + vision
+    curl -fsSL $GITHUB_RAW/install.sh | bash -s -- --yes --with-voice --with-vision
+
+    # Custom location
+    curl -fsSL $GITHUB_RAW/install.sh | bash -s -- --install-dir ~/elara --bin-dir ~/bin
+
+    # Uninstall
+    curl -fsSL $GITHUB_RAW/install.sh | bash -s -- --uninstall
+EOF
+}
+
+# ============================================================================
+# ARGUMENT PARSING
+# ============================================================================
+parse_args() {
+    while [[ $# -gt 0 ]]; do
+        case $1 in
+            --yes) ASSUME_YES=true ;;
+            --with-voice) WITH_VOICE=true ;;
+            --with-vision) WITH_VISION=true ;;
+            --skip-system-deps) SKIP_SYSTEM_DEPS=true ;;
+            --skip-shell-rc) SKIP_SHELL_RC=true ;;
+            --uninstall) UNINSTALL=true ;;
+            --quiet) QUIET=true ;;
+            --verbose) VERBOSE=true ;;
+            --install-dir) INSTALL_DIR="$2"; shift ;;
+            --bin-dir) BIN_DIR="$2"; shift ;;
+            --branch) REPO_BRANCH="$2"; GITHUB_RAW="https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/${REPO_BRANCH}"; shift ;;
+            --help) print_usage; exit 0 ;;
+            *) die "Unknown option: $1. Use --help for usage." ;;
+        esac
+        shift
+    done
+}
+
+# ============================================================================
+# OS DETECTION
+# ============================================================================
+detect_os() {
+    case "$(uname -s)" in
+        Linux*) OS="linux" ;;
+        Darwin*) OS="macos" ;;
+        CYGWIN*|MINGW*|MSYS*) OS="windows" ;;
+        *) die "Unsupported OS: $(uname -s)" ;;
+    esac
+    ARCH="$(uname -m)"
+    verbose "Detected OS: $OS, Arch: $ARCH"
+}
+
+detect_package_manager() {
+    case "$OS" in
+        linux)
+            if command -v apt-get >/dev/null; then PM="apt"
+            elif command -v dnf >/dev/null; then PM="dnf"
+            elif command -v pacman >/dev/null; then PM="pacman"
+            elif command -v zypper >/dev/null; then PM="zypper"
+            elif command -v apk >/dev/null; then PM="apk"
+            else PM="unknown"
+            fi
+            ;;
+        macos)
+            if command -v brew >/dev/null; then PM="brew"
+            else PM="unknown"
+            fi
+            ;;
+        windows)
+            PM="choco"
+            ;;
+    esac
+    verbose "Package manager: $PM"
+}
+
+# ============================================================================
+# PYTHON DETECTION
+# ============================================================================
+find_python() {
+    if [[ -n "${ELARA_PYTHON:-}" ]]; then
+        PYTHON="$ELARA_PYTHON"
+    else
+        for cmd in python3.13 python3.12 python3.11 python3 python; do
+            if command -v "$cmd" >/dev/null; then
+                local version=$("$cmd" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')
+                if [[ "$(echo "$version >= $PYTHON_MIN_VERSION" | bc -l 2>/dev/null || python3 -c "import sys; print(int(sys.version_info >= (3, 11)))")" -eq 1 ]]; then
+                    PYTHON="$cmd"
+                    break
+                fi
+            fi
+        done
+    fi
+    [[ -n "${PYTHON:-}" ]] || die "Python $PYTHON_MIN_VERSION+ not found. Install Python first."
+    ok "Using Python: $($PYTHON --version)"
+}
+
+# ============================================================================
+# SYSTEM DEPENDENCIES
+# ============================================================================
+install_system_deps() {
+    [[ "$SKIP_SYSTEM_DEPS" == true ]] && { log "Skipping system dependencies"; return; }
+    [[ "$OS" == "windows" ]] && { log "Windows: use install.ps1 for system deps"; return; }
+
+    log "Installing system dependencies via $PM..."
+
+    case "$PM" in
+        apt)
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq git python3 python3-venv python3-pip build-essential \
+                libssl-dev libffi-dev python3-dev pkg-config \
+                $( [[ "$WITH_VISION" == true ]] && echo "tesseract-ocr" ) \
+                $( [[ "$WITH_VOICE" == true ]] && echo "libasound2-dev" )
+            ;;
+        dnf)
+            sudo dnf install -y git python3 python3-venv python3-pip gcc gcc-c++ make \
+                openssl-devel libffi-devel python3-devel pkgconfig \
+                $( [[ "$WITH_VISION" == true ]] && echo "tesseract" ) \
+                $( [[ "$WITH_VOICE" == true ]] && echo "alsa-lib-devel" )
+            ;;
+        pacman)
+            sudo pacman -S --noconfirm --needed git python python-pip base-devel \
+                openssl libffi pkgconf \
+                $( [[ "$WITH_VISION" == true ]] && echo "tesseract" ) \
+                $( [[ "$WITH_VOICE" == true ]] && echo "alsa-lib" )
+            ;;
+        brew)
+            brew install git python \
+                $( [[ "$WITH_VISION" == true ]] && echo "tesseract" ) \
+                $( [[ "$WITH_VOICE" == true ]] && echo "portaudio" )
+            ;;
+        apk)
+            apk add --no-cache git python3 py3-pip build-base \
+                openssl-dev libffi-dev python3-dev pkgconfig \
+                $( [[ "$WITH_VISION" == true ]] && echo "tesseract-ocr" ) \
+                $( [[ "$WITH_VOICE" == true ]] && echo "alsa-lib-dev" )
+            ;;
+        *)
+            warn "Unknown package manager. Please install manually: git, python3, python3-venv, build tools"
+            if [[ "$WITH_VISION" == true ]]; then warn "Also install: tesseract-ocr"; fi
+            if [[ "$WITH_VOICE" == true ]]; then warn "Also install: portaudio/alsa dev headers"; fi
+            ;;
+    esac
+    ok "System dependencies installed"
+}
+
+# ============================================================================
+# INSTALLATION
+# ============================================================================
+clone_repo() {
+    log "Cloning ELARA to $INSTALL_DIR..."
+    mkdir -p "$(dirname "$INSTALL_DIR")"
+    
+    if [[ -d "$INSTALL_DIR/.git" ]]; then
+        log "Repository exists, updating..."
+        git -C "$INSTALL_DIR" fetch origin
+        git -C "$INSTALL_DIR" reset --hard "origin/$REPO_BRANCH"
+    else
+        git clone --depth=1 --branch "$REPO_BRANCH" \
+            "https://github.com/${REPO_OWNER}/${REPO_NAME}.git" "$INSTALL_DIR"
+    fi
+    ok "Repository ready at $INSTALL_DIR"
+}
+
+create_venv() {
+    log "Creating virtual environment..."
+    "$PYTHON" -m venv "$INSTALL_DIR/.venv"
+    # shellcheck source=/dev/null
+    source "$INSTALL_DIR/.venv/bin/activate"
+    pip install --upgrade pip setuptools wheel --quiet
+    ok "Virtual environment created"
+}
+
+install_elara() {
+    log "Installing ELARA in development mode..."
+    # shellcheck source=/dev/null
+    source "$INSTALL_DIR/.venv/bin/activate"
+    pip install -e "$INSTALL_DIR" --quiet
+    ok "ELARA installed"
+}
+
+install_optional_components() {
+    # shellcheck source=/dev/null
+    source "$INSTALL_DIR/.venv/bin/activate"
+    
+    if [[ "$WITH_VISION" == true ]]; then
+        log "Installing Tesseract OCR support..."
+        pip install pytesseract --quiet
+        ok "Tesseract support installed"
+    fi
+    
+    if [[ "$WITH_VOICE" == true ]]; then
+        log "Downloading Piper TTS voice models..."
+        local model_dir="$HOME/.local/share/elara/models/piper"
+        mkdir -p "$model_dir"
+        local base_url="https://github.com/rhasspy/piper/releases/download/v1.2.0"
+        for model in "en_US-lessac-medium.onnx" "en_US-lessac-medium.onnx.json"; do
+            local dest="$model_dir/$model"
+            [[ -f "$dest" ]] || curl -fsSL "$base_url/$model" -o "$dest"
+        done
+        ok "Piper models downloaded to $model_dir"
+    fi
+}
+
+verify_installation() {
+    log "Verifying installation..."
+    # shellcheck source=/dev/null
+    source "$INSTALL_DIR/.venv/bin/activate"
+    
+    local checks=(
+        "elara --help:ELARA CLI"
+        "elara status:Status command"
+        "python -c \"import elara; print('Import OK')\":Python import"
+    )
+    
+    for check in "${checks[@]}"; do
+        local cmd="${check%%:*}"
+        local desc="${check##*:}"
+        if eval "$cmd" >/dev/null 2>&1; then
+            ok "$desc: PASS"
+        else
+            warn "$desc: FAIL (may need shell restart)"
+        fi
+    done
+}
+
+setup_shell_integration() {
+    [[ "$SKIP_SHELL_RC" == true ]] && return
+    
+    log "Setting up shell integration..."
+    mkdir -p "$BIN_DIR"
+    
+    # Create wrapper script
+    cat > "$BIN_DIR/elara" <<EOF
+#!/usr/bin/env bash
+source "$INSTALL_DIR/.venv/bin/activate"
+exec elara "\$@"
+EOF
+    chmod +x "$BIN_DIR/elara"
+    
+    # Detect shell and update RC
+    local shell_rc=""
+    case "$SHELL" in
+        */bash) shell_rc="$HOME/.bashrc" ;;
+        */zsh) shell_rc="$HOME/.zshrc" ;;
+        */fish) shell_rc="$HOME/.config/fish/config.fish" ;;
+    esac
+    
+    if [[ -n "$shell_rc" && -f "$shell_rc" ]]; then
+        if ! grep -q "$BIN_DIR" "$shell_rc" 2>/dev/null; then
+            if confirm "Add $BIN_DIR to PATH in $shell_rc?"; then
+                echo "export PATH=\"$BIN_DIR:\$PATH\"" >> "$shell_rc"
+                ok "Added to PATH in $shell_rc (restart shell or run: source $shell_rc)"
+            fi
+        else
+            ok "PATH already configured in $shell_rc"
+        fi
+    else
+        warn "Could not detect shell RC file. Add $BIN_DIR to your PATH manually."
+    fi
+}
+
+print_summary() {
+    cat <<EOF
+
+${GREEN}${BOLD}═══════════════════════════════════════════════════════════${NC}
+${GREEN}${BOLD}  ELARA Installation Complete!${NC}
+${GREEN}${BOLD}═══════════════════════════════════════════════════════════${NC}
+
+${BOLD}Install Location:${NC} $INSTALL_DIR
+${BOLD}Binary Link:${NC}    $BIN_DIR/elara
+${BOLD}Data Directory:${NC} $HOME/.local/share/elara
+${BOLD}Logs:${NC}           $HOME/.local/share/elara/logs/
+
+${BOLD}Next Steps:${NC}
+  1. Restart your shell or run: source ~/.bashrc (or .zshrc/.config/fish/config.fish)
+  2. Start ELARA:    elara start
+  3. Check status:   elara status
+  4. Stop server:    elara stop
+
+${BOLD}Optional:${NC}
+  • Voice models:    $([[ "$WITH_VOICE" == true ]] && echo "Installed" || echo "Run with --with-voice")
+  • Vision (OCR):    $([[ "$WITH_VISION" == true ]] && echo "Installed" || echo "Run with --with-vision")
+  • WebSocket (Hermes): cd ~/HermesCockpit && python -m hermes serve
+
+${BOLD}Update:${NC}         elara self-update  (or re-run this installer)
+${BOLD}Uninstall:${NC}      curl -fsSL $GITHUB_RAW/install.sh | bash -s -- --uninstall
+
+${BOLD}Documentation:${NC}  https://github.com/${REPO_OWNER}/${REPO_NAME}/blob/${REPO_BRANCH}/docs/installation.md
+
+EOF
+}
+
+# ============================================================================
+# UNINSTALL
+# ============================================================================
+uninstall_elara() {
+    log "Uninstalling ELARA..."
+    
+    # Stop server if running
+    if [[ -f "$HOME/.local/share/elara/server.pid" ]]; then
+        local pid=$(cat "$HOME/.local/share/elara/server.pid" 2>/dev/null)
+        if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+            kill "$pid" 2>/dev/null && log "Stopped ELARA server (PID: $pid)"
+        fi
+    fi
+    
+    # Remove installation
+    rm -rf "$INSTALL_DIR"
+    rm -f "$BIN_DIR/elara"
+    rm -rf "$HOME/.local/share/elara"
+    
+    # Remove from shell RC (best effort)
+    for rc in "$HOME/.bashrc" "$HOME/.zshrc" "$HOME/.config/fish/config.fish"; do
+        [[ -f "$rc" ]] && sed -i "\|$BIN_DIR|d" "$rc" 2>/dev/null || true
+    done
+    
+    ok "ELARA uninstalled completely"
+    exit 0
+}
+
+# ============================================================================
+# MAIN
+# ============================================================================
+main() {
+    parse_args "$@"
+    
+    [[ "$QUIET" != true ]] && print_banner
+    
+    if [[ "$UNINSTALL" == true ]]; then
+        confirm "This will completely remove ELARA. Continue?" || exit 0
+        uninstall_elara
+    fi
+    
+    detect_os
+    detect_package_manager
+    find_python
+    
+    log "Installing ELARA ($REPO_BRANCH) to $INSTALL_DIR"
+    [[ "$ASSUME_YES" != true ]] && confirm "Proceed with installation?" || exit 0
+    
+    install_system_deps
+    clone_repo
+    create_venv
+    install_elara
+    install_optional_components
+    verify_installation
+    setup_shell_integration
+    print_summary
+}
+
+main "$@"
