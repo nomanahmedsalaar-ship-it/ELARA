@@ -46,6 +46,8 @@ class ApprovalDecision:
     consumed_status: str  # 'not_consumed', 'consumed'
     execution_decision: bool  # True = allow execution, False = block
     reason: str
+    session_id: str = ""
+    user_id: str = ""
 
 
 class ApprovalManager:
@@ -80,6 +82,8 @@ class ApprovalManager:
         target: str,
         description: str = "",
         expiry_delta_seconds: Optional[int] = None,
+        session_id: str = "",
+        user_id: str = "",
     ) -> ApprovalRequest:
         """
         Create a new pending approval request.
@@ -89,6 +93,8 @@ class ApprovalManager:
             target: The specific resource targeted.
             description: Human-readable description.
             expiry_delta_seconds: Override the default expiry (None = use default).
+            session_id: Session identifier for binding approvals to a session.
+            user_id: User identifier for binding approvals to a user.
 
         Returns:
             A new ApprovalRequest that is pending.
@@ -99,6 +105,8 @@ class ApprovalManager:
             target=target,
             description=description,
             expiry_delta_seconds=delta,
+            session_id=session_id,
+            user_id=user_id,
         )
         with self._lock:
             self._pending_requests[request.request_id] = request
@@ -179,6 +187,8 @@ class ApprovalManager:
                         consumed_status="consumed",
                         execution_decision=False,
                         reason=f"Request {request_id} was already consumed",
+                        session_id=consumed_req.session_id,
+                        user_id=consumed_req.user_id,
                     )
 
             # Not found and not consumed — could be invalid ID or expired
@@ -200,6 +210,8 @@ class ApprovalManager:
                 consumed_status="unknown",
                 execution_decision=False,
                 reason=reason,
+                session_id="",
+                user_id="",
             )
 
         # Step 2: Check if request is expired
@@ -221,6 +233,8 @@ class ApprovalManager:
                 consumed_status="not_consumed",
                 execution_decision=False,
                 reason=f"Request {request_id} has expired (created {request.created_at.isoformat()}, expires {request.expires_at.isoformat()})",
+                session_id=request.session_id,
+                user_id=request.user_id,
             )
 
         # Step 3: Evaluate the user response against the policy
@@ -244,6 +258,8 @@ class ApprovalManager:
                 consumed_status="not_consumed",
                 execution_decision=False,
                 reason=self._policy.get_rejection_reason(user_response),
+                session_id=request.session_id,
+                user_id=request.user_id,
             )
 
         # Step 5: Policy says YES — check if action/target match
@@ -271,6 +287,8 @@ class ApprovalManager:
                     consumed_status="consumed",
                     execution_decision=False,
                     reason=f"Request {request_id} was already consumed by another action",
+                    session_id=request.session_id,
+                    user_id=request.user_id,
                 )
 
             # Move from pending to consumed
@@ -293,6 +311,8 @@ class ApprovalManager:
             consumed_status="consumed",
             execution_decision=True,
             reason=f"Explicit approval '{policy_result.token}' granted for '{request.action}' on '{request.target}'",
+            session_id=request.session_id,
+            user_id=request.user_id,
         )
 
     def is_request_consumed(self, request_id: str) -> bool:
@@ -328,3 +348,6 @@ def build_tool_approval(
         approved=True,
         approval_decision=decision,
     )
+
+
+__all__ = ["ApprovalManager", "ApprovalDecision", "build_tool_approval"]

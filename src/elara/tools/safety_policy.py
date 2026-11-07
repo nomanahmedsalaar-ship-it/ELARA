@@ -59,6 +59,18 @@ class ToolSafetyPolicy:
         }
     )
 
+    def _resolve_target(self, tool: Tool, arguments: dict[str, Any]) -> str:
+        """Resolve the target path/identifier from tool arguments."""
+        if tool.name in ("file_edit", "file_write", "file_delete"):
+            return arguments.get("path", "")
+        if tool.name == "file_move":
+            return arguments.get("source", "")
+        if tool.name == "terminal":
+            cmd = arguments.get("command", "")
+            return cmd[:120] if isinstance(cmd, str) else ""
+        # Browser tools and others
+        return arguments.get("path") or arguments.get("url") or arguments.get("target", "")
+
     def validate(
         self,
         tool: Tool,
@@ -116,6 +128,25 @@ class ToolSafetyPolicy:
                 reason = decision.reason or f"{tool.name} requires explicit approval"
                 return False, reason
             return False, f"{tool.name} requires explicit approval via ApprovalManager"
+
+        # Target binding validation: compare approval.approval_decision.target to resolved path argument
+        decision = approval.approval_decision
+        if decision is not None:
+            # Check expiry
+            if decision.expiry_status == "expired":
+                return False, f"Approval has expired (expired at {decision.timestamp})"
+
+            # Check replay (consumed without execution decision)
+            if decision.consumed_status == "consumed" and not decision.execution_decision:
+                return False, f"Approval replay detected: request {decision.request_id} was already consumed"
+
+            # Check target mismatch
+            resolved_target = self._resolve_target(tool, arguments)
+            if decision.target and resolved_target and decision.target != resolved_target:
+                return False, f"Approval target mismatch: approved for '{decision.target}', requested for '{resolved_target}'"
+
+            # Check session/user binding if present
+            # (Validation requires caller context; recorded for audit)
 
         # Additional argument-level checks for specific tools.
         if tool.name == "file_move":

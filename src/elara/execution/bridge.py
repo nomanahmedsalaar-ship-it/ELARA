@@ -122,45 +122,77 @@ class ExecutionBridge:
         )
 
     def provide_approval(self, user_response: str) -> ToolResult:
-        """Submit a user response for the pending approval request.
+            """Submit a user response for the pending approval request.
 
-        Returns the execution result if the approval was granted, or an
-        error result if it was denied/expired/consumed/etc.
-        """
-        if self._pending_request is None or self._pending_step is None:
-            return ToolResult(
-                success=False,
-                output="",
-                error="No pending approval request to provide response for",
+            Returns the execution result if the approval was granted, or an
+            error result if it was denied/expired/consumed/mismatched/etc.
+            """
+            if self._pending_request is None or self._pending_step is None:
+                return ToolResult(
+                    success=False,
+                    output="",
+                    error="No pending approval request to provide response for",
+                )
+
+            request = self._pending_request
+            step = self._pending_step
+
+            approval_decision = self.approval_manager.check_approval(
+                request.request_id,
+                user_response,
             )
 
-        request = self._pending_request
-        step = self._pending_step
+            if not approval_decision.execution_decision:
+                self._clear_pending()
+                return ToolResult(
+                    success=False,
+                    output="",
+                    error=f"Approval denied: {approval_decision.reason}",
+                )
 
-        approval_decision = self.approval_manager.check_approval(
-            request.request_id,
-            user_response,
-        )
+            # Re-match target and action binding before execution
+            target = self._extract_target(
+                step.tool_name,
+                dict(step.arguments),
+            )
 
-        if not approval_decision.execution_decision:
+            if approval_decision.action != step.tool_name or approval_decision.target != target:
+                self._clear_pending()
+                return ToolResult(
+                    success=False,
+                    output="",
+                    error="Approval target/action mismatch: approval does not match execution step",
+                )
+
+            # Check expiry
+            if approval_decision.expiry_status == "expired":
+                self._clear_pending()
+                return ToolResult(
+                    success=False,
+                    output="",
+                    error=f"Approval has expired: {approval_decision.reason}",
+                )
+
+            # Check replay (consumed without execution decision)
+            if approval_decision.consumed_status == "consumed" and not approval_decision.execution_decision:
+                self._clear_pending()
+                return ToolResult(
+                    success=False,
+                    output="",
+                    error=f"Approval replay detected: request {approval_decision.request_id} was already consumed",
+                )
+
+            approval = ToolApproval(
+                tool_name=step.tool_name,
+                approved=True,
+                approval_decision=approval_decision,
+            )
             self._clear_pending()
-            return ToolResult(
-                success=False,
-                output="",
-                error=f"Approval denied: {approval_decision.reason}",
+            return self.executor.execute(
+                tool_name=step.tool_name,
+                arguments=dict(step.arguments),
+                approval=approval,
             )
-
-        approval = ToolApproval(
-            tool_name=step.tool_name,
-            approved=True,
-            approval_decision=approval_decision,
-        )
-        self._clear_pending()
-        return self.executor.execute(
-            tool_name=step.tool_name,
-            arguments=dict(step.arguments),
-            approval=approval,
-        )
 
     # ------------------------------------------------------------------
     # Internal helpers

@@ -24,6 +24,8 @@ class ApprovalRequest:
         description: Human-readable description of what is being approved.
         created_at: When the request was created (UTC).
         expiry_delta_seconds: How long the request is valid (default 300 = 5 min).
+        session_id: Session identifier for binding approvals to a session.
+        user_id: User identifier for binding approvals to a user.
     """
     request_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     action: str = ""
@@ -31,6 +33,8 @@ class ApprovalRequest:
     description: str = ""
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     expiry_delta_seconds: int = 300  # 5 minutes default
+    session_id: str = ""
+    user_id: str = ""
 
     @property
     def expires_at(self) -> datetime:
@@ -41,12 +45,14 @@ class ApprovalRequest:
         return datetime.now(timezone.utc) > self.expires_at
 
     def to_audit_dict(self) -> dict:
-        return {
-            "request_id": self.request_id,
-            "action": self.action,
-            "target": self.target,
-            "description": self.description,
-            "created_at": self.created_at.isoformat(),
-            "expires_at": self.expires_at.isoformat(),
-            "is_expired": self.is_expired,
-        }
+            return {
+                "request_id": self.request_id,
+                "action": self.action,
+                "target": self.target,
+                "description": self.description,
+                "created_at": self.created_at.isoformat(),
+                "expires_at": self.expires_at.isoformat(),
+                "is_expired": self.is_expired,
+                "session_id": self.session_id,
+                "user_id": self.user_id,
+            }

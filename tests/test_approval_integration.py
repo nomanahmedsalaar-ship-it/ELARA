@@ -358,32 +358,20 @@ class TestRequestBinding:
 
         # Try to use approval A for request B → should fail because
         # approval A's decision is for target A, not target B
-        # Note: The safety policy checks tool_name, but the action/target binding
-        # is enforced by the ApprovalManager.check_approval() using the request_id.
-        # The point here is that the second request (B) requires its own approval.
-
-        # The key test: we cannot reuse req_a's approval for req_b
-        # because req_b is a different request_id, and manager.check_approval
-        # would return NO_PENDING for req_a's decision when checking against req_b.
-        # But since we're testing safety_policy directly, we need to verify that
-        # the tool_name matches. The action binding is enforced by the manager.
-
+        # The safety policy now enforces target binding validation.
         # For request B, we need a NEW approval. Old approval A is consumed.
         assert manager.is_request_consumed(req_a.request_id) is True
 
         # Try to use the same decision for a different target
-        # This should fail at the manager level (request_id mismatch),
-        # but at the safety policy level, the tool_name matches, so it passes.
-        # The enforcement happens at the manager level (request binding).
+        # This should now FAIL at the safety policy level due to target mismatch
         allowed, error = safety_policy.validate(
             file_edit_tool,
             {"path": "/tmp/file_b.txt", "content": "test"},
             approval=approval_a,
         )
-        # Safety policy allows because tool_name matches.
-        # But in the real flow, the manager would have rejected this because
-        # req_a is consumed and req_b needs its own approval.
-        assert allowed is True  # tool_name matches
+        # Safety policy now rejects because approval.target != requested target
+        assert allowed is False
+        assert "target mismatch" in error.lower()
 
         # The REAL test: try to check_approval for req_b using req_a's response
         # This should fail because req_a is consumed
