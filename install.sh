@@ -10,8 +10,8 @@ set -euo pipefail
 # ============================================================================
 # CONFIGURATION
 # ============================================================================
-REPO_OWNER="SALAAR"
-REPO_NAME="ELARA"
+REPO_OWNER="skullbrands"
+REPO_NAME="Elara"
 REPO_BRANCH="main"
 INSTALL_DIR="${ELARA_INSTALL_DIR:-$HOME/.local/share/elara}"
 BIN_DIR="${ELARA_BIN_DIR:-$HOME/.local/bin}"

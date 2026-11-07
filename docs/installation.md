@@ -5,30 +5,30 @@
 ### Linux / macOS
 ```bash
 # Standard install
-curl -fsSL https://raw.githubusercontent.com/SALAAR/ELARA/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/skullbrands/Elara/main/install.sh | bash
 
 # Non-interactive with voice + vision
-curl -fsSL https://raw.githubusercontent.com/SALAAR/ELARA/main/install.sh | bash -s -- --yes --with-voice --with-vision
+curl -fsSL https://raw.githubusercontent.com/skullbrands/Elara/main/install.sh | bash -s -- --yes --with-voice --with-vision
 
 # Custom install directory
-curl -fsSL https://raw.githubusercontent.com/SALAAR/ELARA/main/install.sh | bash -s -- --install-dir ~/elara --bin-dir ~/bin
+curl -fsSL https://raw.githubusercontent.com/skullbrands/Elara/main/install.sh | bash -s -- --install-dir ~/elara --bin-dir ~/bin
 ```
 
 ### Windows (PowerShell)
 ```powershell
 # Standard install
-irm https://raw.githubusercontent.com/SALAAR/ELARA/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/skullbrands/Elara/main/install.ps1 | iex
 
 # Non-interactive with voice + vision
-irm https://raw.githubusercontent.com/SALAAR/ELARA/main/install.ps1 | iex -Yes -WithVoice -WithVision
+irm https://raw.githubusercontent.com/skullbrands/Elara/main/install.ps1 | iex -Yes -WithVoice -WithVision
 
 # Custom install directory
-irm https://raw.githubusercontent.com/SALAAR/ELARA/main/install.ps1 | iex -InstallDir "C:\elara" -BinDir "C:\bin"
+irm https://raw.githubusercontent.com/skullbrands/Elara/main/install.ps1 | iex -InstallDir "C:\elara" -BinDir "C:\bin"
 ```
 
 ### Windows (Command Prompt)
 ```cmd
-powershell -c "irm https://raw.githubusercontent.com/SALAAR/ELARA/main/install.ps1 | iex"
+powershell -c "irm https://raw.githubusercontent.com/skullbrands/Elara/main/install.ps1 | iex"
 ```
 
 ---
@@ -109,7 +109,7 @@ elara start
 
 ```bash
 # Re-run installer (idempotent, preserves data)
-curl -fsSL https://raw.githubusercontent.com/SALAAR/ELARA/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/skullbrands/Elara/main/install.sh | bash
 
 # Or use built-in command (after installation)
 elara self-update
@@ -121,10 +121,10 @@ elara self-update
 
 ```bash
 # Linux/macOS
-curl -fsSL https://raw.githubusercontent.com/SALAAR/ELARA/main/install.sh | bash -s -- --uninstall
+curl -fsSL https://raw.githubusercontent.com/skullbrands/Elara/main/install.sh | bash -s -- --uninstall
 
 # Windows
-irm https://raw.githubusercontent.com/SALAAR/ELARA/main/install.ps1 | iex -Uninstall
+irm https://raw.githubusercontent.com/skullbrands/Elara/main/install.ps1 | iex -Uninstall
 ```
 
 This removes:
@@ -139,12 +139,12 @@ This removes:
 
 ### pipx (isolated environment)
 ```bash
-pipx install git+https://github.com/SALAAR/ELARA.git
+pipx install git+https://github.com/skullbrands/Elara.git
 ```
 
 ### uv (fast, modern)
 ```bash
-uv tool install git+https://github.com/SALAAR/ELARA.git
+uv tool install git+https://github.com/skullbrands/Elara.git
 ```
 
 ### Docker
@@ -157,7 +157,7 @@ docker run -d --name elara \
 
 ### From Source (Development)
 ```bash
-git clone https://github.com/SALAAR/ELARA.git
+git clone https://github.com/skullbrands/Elara.git
 cd ELARA
 python -m venv .venv
 source .venv/bin/activate
@@ -221,7 +221,7 @@ The installer scripts are served from GitHub's raw.githubusercontent.com CDN ove
 
 ```bash
 # Download and inspect before running
-curl -fsSL https://raw.githubusercontent.com/SALAAR/ELARA/main/install.sh -o install.sh
+curl -fsSL https://raw.githubusercontent.com/skullbrands/Elara/main/install.sh -o install.sh
 cat install.sh  # Review
 bash install.sh
 ```
@@ -230,6 +230,6 @@ bash install.sh
 
 ## Support
 
-- Issues: https://github.com/SALAAR/ELARA/issues
-- Discussions: https://github.com/SALAAR/ELARA/discussions
-- Documentation: https://github.com/SALAAR/ELARA/tree/main/docs
+- Issues: https://github.com/skullbrands/Elara/issues
+- Discussions: https://github.com/skullbrands/Elara/discussions
+- Documentation: https://github.com/skullbrands/Elara/tree/main/docs

@@ -3,8 +3,8 @@
     ELARA One-Line Installer for Windows
 .DESCRIPTION
     Installs ELARA AI Assistant Platform on Windows via Chocolatey.
-    Usage: irm https://raw.githubusercontent.com/SALAAR/ELARA/main/install.ps1 | iex
-    Or:    powershell -c "irm https://raw.githubusercontent.com/SALAAR/ELARA/main/install.ps1 | iex"
+    Usage: irm https://raw.githubusercontent.com/skullbrands/Elara/main/install.ps1 | iex
+    Or:    powershell -c "irm https://raw.githubusercontent.com/skullbrands/Elara/main/install.ps1 | iex"
 .NOTES
     Run in PowerShell 5.1+ or PowerShell 7+
     Requires: Windows 10/11, internet connection
@@ -78,7 +78,7 @@ function Print-Banner {
 
 function Print-Usage {
     @"
-Usage: irm https://raw.githubusercontent.com/SALAAR/ELARA/main/install.ps1 | iex [options]
+Usage: irm https://raw.githubusercontent.com/skullbrands/Elara/main/install.ps1 | iex [options]
 
 Options:
     -Yes                  Non-interactive (assume yes to all prompts)
@@ -96,7 +96,7 @@ Options:
 
 Examples:
     # Standard install
-    irm https://raw.githubusercontent.com/SALAAR/ELARA/main/install.ps1 | iex
+    irm https://raw.githubusercontent.com/skullbrands/Elara/main/install.ps1 | iex
 
     # Non-interactive with voice + vision
     irm .../install.ps1 | iex -Yes -WithVoice -WithVision
@@ -150,7 +150,7 @@ function Refresh-Environment {
 }
 
 function Clone-Repo {
-    $repoUrl = "https://github.com/SALAAR/ELARA.git"
+    $repoUrl = "https://github.com/skullbrands/Elara.git"
     Write-Log "Cloning ELARA to $InstallDir..."
     
     if (Test-Path "$InstallDir\.git") {
@@ -290,7 +290,7 @@ function Print-Summary {
     Write-Host "Update:         elara self-update (or re-run installer)" -ForegroundColor Gray
     Write-Host "Uninstall:      irm .../install.ps1 | iex -Uninstall" -ForegroundColor Gray
     Write-Host ""
-    Write-Host "Documentation:  https://github.com/SALAAR/ELARA/blob/$Branch/docs/installation.md" -ForegroundColor Gray
+    Write-Host "Documentation:  https://github.com/skullbrands/Elara/blob/$Branch/docs/installation.md" -ForegroundColor Gray
     Write-Host ""
 }
 
