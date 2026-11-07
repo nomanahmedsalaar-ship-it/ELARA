@@ -281,9 +281,9 @@ class ElaraCore:
             )
         )
 
-        if self.provider_router.default_provider:
+        if self.brain is not None or self.provider_router.default_provider:
             self.tool_loop = tool_loop or ToolCallingLoop(
-                brain=self.provider_router,
+                brain=self._brain_generator(),
                 decision_service=self.tool_decision_service,
             )
         else:
@@ -304,6 +304,17 @@ class ElaraCore:
         self.logger = get_logger
 
         self.logger = get_logger("elara.core")
+
+    def _brain_generator(self) -> BrainProvider:
+        """Return the :class:`BrainProvider` this core uses for natural-language requests.
+
+        An injected :attr:`brain` wins over the configured router so the caller's
+        provider is always the one exercised end-to-end. Otherwise the default
+        provider router is returned.
+        """
+        if self.brain is not None:
+            return self.brain
+        return self.provider_router
 
     @staticmethod
     def _build_tool_context(
@@ -661,10 +672,12 @@ class ElaraCore:
             len(self.tool_catalog.schemas()),
         )
 
+        if self.tool_loop is not None:
+            loop_result = self.tool_loop.run(request)
+            return normalize_response(loop_result.response)
+
         if self.brain is not None:
             response = self.brain.generate(request)
             return normalize_response(response)
 
-        loop_result = self.tool_loop.run(request)
-
-        return normalize_response(loop_result.response)
+        return self.provider_router.generate(request)
