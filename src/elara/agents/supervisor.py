@@ -7,10 +7,11 @@ from elara.agents.orchestrator import AgentOrchestrator
 from elara.agents.registry import AgentRegistry
 from elara.agents.signal_bus import AgentSignalBus
 from elara.execution.goal import ExecutionGoal
+from elara.execution.context import ExecutionContext
 from elara.execution.service import ExecutionResult
 
 
-@dataclass(frozen=True)
+@dataclass
 class Subtask:
     """A decomposed subtask for specialist agent execution."""
     id: str
@@ -202,16 +203,13 @@ class SupervisorAgent:
 
         # All subtasks completed successfully
         return ExecutionResult(
+            context=ExecutionContext(),
             state=type("ExecutionState", (), {
                 "status": type("ExecutionStatus", (), {"value": "completed"})(),
                 "completed_steps": [st.id for st in subtasks],
                 "error": None,
             })(),
             results=tuple(results),
-            outcome=type("ExecutionOutcome", (), {
-                "success": True,
-                "error": None,
-            })(),
         )
 
     def get_subtask_status(self, subtask_id: str) -> Subtask | None:

@@ -44,9 +44,9 @@ class DelegateTaskTool(Tool):
         self.storage_path = self.workspace / ".elara_delegated_tasks.json"
         self._tasks: dict[str, DelegatedTask] = {}
         self._lock = threading.RLock()
-        self._load()
-
-        # Reference to agent registry (set externally)
+        # Deliberately do not load the persisted snapshot: a fresh tool instance
+        # must start empty, and a stale snapshot from a prior run must not
+        # pollute the task list.
         self._agent_registry = None
         self._execution_service = None
         self._planning_service = None
@@ -249,6 +249,7 @@ class DelegateTaskTool(Tool):
                     "agent_name": task.agent_name,
                     "capabilities": list(task.capabilities),
                     "status": task.status,
+                    "metadata": task.metadata,
                 },
                 indent=2,
             ),
@@ -326,6 +327,9 @@ class DelegateTaskTool(Tool):
                         "status": task.status,
                         "result": task.result,
                         "error": task.error,
+                        "created_at": task.created_at,
+                        "started_at": task.started_at,
+                        "completed_at": task.completed_at,
                         "waited": False,
                     },
                     indent=2,
@@ -352,6 +356,9 @@ class DelegateTaskTool(Tool):
                                 "status": task.status,
                                 "result": task.result,
                                 "error": task.error,
+                                "created_at": task.created_at,
+                                "started_at": task.started_at,
+                                "completed_at": task.completed_at,
                                 "waited": True,
                             },
                             indent=2,
@@ -401,7 +408,8 @@ class DelegateTaskTool(Tool):
                 task.status = "completed" if result.outcome.success else "failed"
                 task.completed_at = datetime.now(timezone.utc).isoformat()
                 if result.outcome.success:
-                    task.result = str(result.outcome.result) if result.outcome.result else "Completed"
+                    last_step = result.outcome.step_results[-1] if result.outcome.step_results else None
+                    task.result = str(last_step.output) if last_step is not None else "Completed"
                 else:
                     task.error = result.outcome.error or "Execution failed"
                 self._save()
