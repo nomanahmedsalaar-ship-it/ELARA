@@ -1,5 +1,6 @@
 import json
 import os
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -65,6 +66,9 @@ class LayeredMemory:
         ) -> None:
         # Paths
         self.workspace_path = workspace_path
+
+        # Lock for consent check + write atomicity
+        self._lock = threading.RLock()
 
         # Consent tracking
         self._consents: dict[MemoryLayer, MemoryConsent] = {
@@ -155,15 +159,16 @@ class LayeredMemory:
         agent_name: str | None = None,
     ) -> None:
         """Record an episodic event."""
-        if not self.check_consent(MemoryLayer.EPISODIC):
-            return
-        self.episodic.record(
-            event_type=event_type,
-            description=description,
-            metadata=metadata,
-            related_task_id=related_task_id,
-            agent_name=agent_name,
-        )
+        with self._lock:
+            if not self.check_consent(MemoryLayer.EPISODIC):
+                return
+            self.episodic.record(
+                event_type=event_type,
+                description=description,
+                metadata=metadata,
+                related_task_id=related_task_id,
+                agent_name=agent_name,
+            )
 
     def get_episodes(
         self,
@@ -188,15 +193,17 @@ class LayeredMemory:
         source_memory_id: str | None = None,
     ) -> str | None:
         """Add to semantic memory with embedding."""
-        if not self.check_consent(MemoryLayer.SEMANTIC):
-            return None
-        return self.semantic.add(content, metadata, source_memory_id)
+        with self._lock:
+            if not self.check_consent(MemoryLayer.SEMANTIC):
+                return None
+            return self.semantic.add(content, metadata, source_memory_id)
 
     def add_from_memory(self, memory) -> str | None:
         """Add from existing Memory object."""
-        if not self.check_consent(MemoryLayer.SEMANTIC):
-            return None
-        return self.semantic.add_from_memory(memory)
+        with self._lock:
+            if not self.check_consent(MemoryLayer.SEMANTIC):
+                return None
+            return self.semantic.add_from_memory(memory)
 
     def search_semantic(
         self,
@@ -256,10 +263,11 @@ class LayeredMemory:
         category: str = "profile",
     ) -> bool:
         """Write to user-approved memory (explicit consent required)."""
-        if not self.check_consent(MemoryLayer.USER_APPROVED):
-            return False
-        self.writer.save(content, category=category)
-        return True
+        with self._lock:
+            if not self.check_consent(MemoryLayer.USER_APPROVED):
+                return False
+            self.writer.save(content, category=category)
+            return True
 
     def _persist_consent(self) -> None:
         """Persist consent records to the workspace data directory."""

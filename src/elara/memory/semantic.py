@@ -4,6 +4,7 @@ from typing import Any
 from uuid import uuid4
 import json
 import math
+import threading
 
 from elara.memory import Memory
 
@@ -33,6 +34,7 @@ class SemanticMemory:
         self.embedding_dim = embedding_dim
         self.max_entries = max_entries
         self._entries: dict[str, SemanticMemoryEntry] = {}  # id -> entry
+        self._lock = threading.RLock()
 
     def _get_embedding(self, text: str) -> list[float]:
         """Generate embedding for text. Uses provider if available, otherwise zero vector."""
@@ -78,16 +80,17 @@ class SemanticMemory:
         source_memory_id: str | None = None,
     ) -> str:
         """Add content to semantic memory with embedding."""
-        embedding = self._get_embedding(content)
-        entry = SemanticMemoryEntry(
-            content=content,
-            embedding=embedding,
-            metadata=metadata or {},
-            source_memory_id=source_memory_id,
-        )
-        self._entries[entry.id] = entry
-        self._trim()
-        return entry.id
+        with self._lock:
+            embedding = self._get_embedding(content)
+            entry = SemanticMemoryEntry(
+                content=content,
+                embedding=embedding,
+                metadata=metadata or {},
+                source_memory_id=source_memory_id,
+            )
+            self._entries[entry.id] = entry
+            self._trim()
+            return entry.id
 
     def add_from_memory(self, memory, metadata: dict | None = None) -> str:
         """Add from existing Memory object."""
@@ -111,61 +114,66 @@ class SemanticMemory:
         filter_metadata: dict | None = None,
     ) -> list[dict]:
         """Search semantic memory by similarity."""
-        query_embedding = self._get_embedding(query)
+        with self._lock:
+            query_embedding = self._get_embedding(query)
 
-        scored = []
-        for entry in self._entries.values():
-            # Filter by metadata if provided
-            if filter_metadata:
-                match = True
-                for k, v in filter_metadata.items():
-                    if entry.metadata.get(k) != v:
-                        match = False
-                        break
-                if not match:
-                    continue
+            scored = []
+            for entry in self._entries.values():
+                # Filter by metadata if provided
+                if filter_metadata:
+                    match = True
+                    for k, v in filter_metadata.items():
+                        if entry.metadata.get(k) != v:
+                            match = False
+                            break
+                    if not match:
+                        continue
 
-            similarity = self.cosine_similarity(query_embedding, entry.embedding)
-            if similarity >= threshold:
-                scored.append((similarity, entry))
+                similarity = self.cosine_similarity(query_embedding, entry.embedding)
+                if similarity >= threshold:
+                    scored.append((similarity, entry))
 
-        scored.sort(key=lambda x: x[0], reverse=True)
+            scored.sort(key=lambda x: x[0], reverse=True)
 
-        return [
-            {
+            return [
+                {
+                    "id": entry.id,
+                    "content": entry.content,
+                    "similarity": similarity,
+                    "metadata": entry.metadata,
+                    "created_at": entry.created_at.isoformat(),
+                }
+                for similarity, entry in scored[:top_k]
+            ]
+
+    def get_by_id(self, entry_id: str) -> dict | None:
+        with self._lock:
+            entry = self._entries.get(entry_id)
+            if entry is None:
+                return None
+            return {
                 "id": entry.id,
                 "content": entry.content,
-                "similarity": similarity,
+                "embedding": entry.embedding,
                 "metadata": entry.metadata,
                 "created_at": entry.created_at.isoformat(),
             }
-            for similarity, entry in scored[:top_k]
-        ]
-
-    def get_by_id(self, entry_id: str) -> dict | None:
-        entry = self._entries.get(entry_id)
-        if entry is None:
-            return None
-        return {
-            "id": entry.id,
-            "content": entry.content,
-            "embedding": entry.embedding,
-            "metadata": entry.metadata,
-            "created_at": entry.created_at.isoformat(),
-        }
 
     def _trim(self) -> None:
         if len(self._entries) > self.max_entries:
-            # Remove oldest entries
+            # Snapshot keys before mutation to avoid KeyError race
             sorted_ids = sorted(
                 self._entries.keys(),
                 key=lambda k: self._entries[k].created_at,
             )
-            for old_id in sorted_ids[:len(self._entries) - self.max_entries]:
-                del self._entries[old_id]
+            to_delete = sorted_ids[:len(self._entries) - self.max_entries]
+            for old_id in to_delete:
+                self._entries.pop(old_id, None)  # No KeyError if already gone
 
     def __len__(self) -> int:
-        return len(self._entries)
+        with self._lock:
+            return len(self._entries)
 
     def clear(self) -> None:
-        self._entries.clear()
+        with self._lock:
+            self._entries.clear()

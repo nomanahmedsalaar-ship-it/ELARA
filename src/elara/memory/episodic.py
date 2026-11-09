@@ -2,6 +2,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
+import threading
 
 from elara.tasks.models import Task, TaskStatus
 
@@ -24,6 +25,7 @@ class EpisodicMemory:
     def __init__(self, max_events: int = 10000) -> None:
         self.max_events = max_events
         self._events: list[EpisodicEvent] = []
+        self._lock = threading.RLock()
 
     def record(
         self,
@@ -34,16 +36,17 @@ class EpisodicMemory:
         agent_name: str | None = None,
     ) -> EpisodicEvent:
         """Record an episodic event."""
-        event = EpisodicEvent(
-            event_type=event_type,
-            description=description,
-            metadata=metadata or {},
-            related_task_id=related_task_id,
-            agent_name=agent_name,
-        )
-        self._events.append(event)
-        self._trim()
-        return event
+        with self._lock:
+            event = EpisodicEvent(
+                event_type=event_type,
+                description=description,
+                metadata=metadata or {},
+                related_task_id=related_task_id,
+                agent_name=agent_name,
+            )
+            self._events.append(event)
+            self._trim()
+            return event
 
     def record_task_started(self, task: Task, agent_name: str | None = None) -> EpisodicEvent:
         return self.record(
@@ -108,22 +111,24 @@ class EpisodicMemory:
         limit: int = 100,
     ) -> list[dict]:
         """Query episodic events with filters."""
-        filtered = self._events
+        with self._lock:
+            filtered = self._events
 
-        if event_type:
-            filtered = [e for e in filtered if e.event_type == event_type]
-        if related_task_id:
-            filtered = [e for e in filtered if e.related_task_id == related_task_id]
-        if agent_name:
-            filtered = [e for e in filtered if e.agent_name == agent_name]
-        if since:
-            filtered = [e for e in filtered if e.timestamp >= since]
+            if event_type:
+                filtered = [e for e in filtered if e.event_type == event_type]
+            if related_task_id:
+                filtered = [e for e in filtered if e.related_task_id == related_task_id]
+            if agent_name:
+                filtered = [e for e in filtered if e.agent_name == agent_name]
+            if since:
+                filtered = [e for e in filtered if e.timestamp >= since]
 
-        filtered.sort(key=lambda e: e.timestamp, reverse=True)
-        return [self._event_to_dict(e) for e in filtered[:limit]]
+            filtered.sort(key=lambda e: e.timestamp, reverse=True)
+            return [self._event_to_dict(e) for e in filtered[:limit]]
 
     def get_recent(self, limit: int = 20) -> list[dict]:
-        return [self._event_to_dict(e) for e in self._events[-limit:]]
+        with self._lock:
+            return [self._event_to_dict(e) for e in self._events[-limit:]]
 
     def _event_to_dict(self, event: EpisodicEvent) -> dict:
         return {
@@ -137,7 +142,9 @@ class EpisodicMemory:
         }
 
     def clear(self) -> None:
-        self._events.clear()
+        with self._lock:
+            self._events.clear()
 
     def __len__(self) -> int:
-        return len(self._events)
+        with self._lock:
+            return len(self._events)

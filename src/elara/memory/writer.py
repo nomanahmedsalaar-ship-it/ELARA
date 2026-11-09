@@ -1,9 +1,11 @@
+import threading
 from elara.memory import Memory, MemoryStore
 
 
 class MemoryWriter:
     def __init__(self, store: MemoryStore) -> None:
         self.store = store
+        self._lock = threading.RLock()
 
     def save(
         self,
@@ -16,16 +18,18 @@ class MemoryWriter:
         if not normalized_content:
             return
 
-        if any(
-            memory.content == normalized_content
-            for memory in self.store.all()
-        ):
-            return
+        with self._lock:
+            # Both the duplicate check and the save must be atomic
+            if any(
+                memory.content == normalized_content
+                for memory in self.store.all()
+            ):
+                return
 
-        self.store.save(
-            Memory(
-                content=normalized_content,
-                memory_type=memory_type,
-                category=category,
+            self.store.save(
+                Memory(
+                    content=normalized_content,
+                    memory_type=memory_type,
+                    category=category,
+                )
             )
-        )

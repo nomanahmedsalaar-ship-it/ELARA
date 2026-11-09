@@ -20,6 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
+import threading
 
 from elara.bio.cell import BioCell, CellKind
 from elara.bio.organelle import MemoryOrganelle
@@ -114,10 +115,14 @@ class HippocampusCell(BioCell):
         # In-memory store (no persistence path) for user-approved memories.
         self._user_store = MemoryStore(None)
 
+        # Lock for consent check + write atomicity
+        self._lock = threading.RLock()
+
         # --- consent tracking (per layer) ---
         self._consent: dict[MemoryLayer, ConsentStatus] = {
             layer: ConsentStatus.NOT_REQUESTED for layer in DEFAULT_LAYERS
         }
+        self._consent_scopes: dict[MemoryLayer, str] = {}
 
         # --- archival store for pruned entries (layer value -> entries) ---
         self._archive: dict[str, list[dict]] = {
@@ -143,7 +148,6 @@ class HippocampusCell(BioCell):
         if self._consent.get(layer) == ConsentStatus.GRANTED:
             return True
         self._consent[layer] = ConsentStatus.PENDING
-        self._consent_scopes = getattr(self, "_consent_scopes", {})
         self._consent_scopes[layer] = scope
         return False
 
@@ -154,7 +158,6 @@ class HippocampusCell(BioCell):
         """
         layer = self._coerce_layer(layer)
         self._consent[layer] = ConsentStatus.GRANTED
-        self._consent_scopes = getattr(self, "_consent_scopes", {})
         self._consent_scopes[layer] = scope
         return True
 
@@ -188,35 +191,38 @@ class HippocampusCell(BioCell):
         agent_name: str | None = None,
     ) -> EpisodicEvent | None:
         """Record an episodic event; returns None when consent is blocked."""
-        if not self.check_consent(MemoryLayer.EPISODIC):
-            return None
-        event = self._episodic.record(
-            event_type=event_type,
-            description=description,
-            metadata=metadata,
-            related_task_id=related_task_id,
-            agent_name=agent_name,
-        )
-        self._bump(MemoryLayer.EPISODIC)
-        return event
+        with self._lock:
+            if not self.check_consent(MemoryLayer.EPISODIC):
+                return None
+            event = self._episodic.record(
+                event_type=event_type,
+                description=description,
+                metadata=metadata,
+                related_task_id=related_task_id,
+                agent_name=agent_name,
+            )
+            self._bump(MemoryLayer.EPISODIC)
+            return event
 
     def add_semantic(self, content: str, metadata: dict | None = None) -> str | None:
         """Add a semantic memory entry; returns None when consent is blocked."""
-        if not self.check_consent(MemoryLayer.SEMANTIC):
-            return None
-        entry_id = self._semantic.add(content, metadata)
-        self._bump(MemoryLayer.SEMANTIC)
-        return entry_id
+        with self._lock:
+            if not self.check_consent(MemoryLayer.SEMANTIC):
+                return None
+            entry_id = self._semantic.add(content, metadata)
+            self._bump(MemoryLayer.SEMANTIC)
+            return entry_id
 
     def write_user_approved(self, content: str, category: str = "profile") -> bool:
         """Write to user-approved memory; returns False when consent is blocked."""
-        if not self.check_consent(MemoryLayer.USER_APPROVED):
-            return False
-        self._user_store.save(
-            Memory(content=content, memory_type="long_term", category=category)
-        )
-        self._bump(MemoryLayer.USER_APPROVED)
-        return True
+        with self._lock:
+            if not self.check_consent(MemoryLayer.USER_APPROVED):
+                return False
+            self._user_store.save(
+                Memory(content=content, memory_type="long_term", category=category)
+            )
+            self._bump(MemoryLayer.USER_APPROVED)
+            return True
 
     # ------------------------------------------------------------------ consolidation
 

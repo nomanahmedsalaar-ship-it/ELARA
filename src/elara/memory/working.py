@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
+import threading
 
 
 @dataclass
@@ -19,16 +20,18 @@ class WorkingMemory:
         self.max_entries = max_entries
         self.max_tokens = max_tokens
         self._entries: list[WorkingMemoryEntry] = []
+        self._lock = threading.RLock()
 
     def add(self, role: str, content: str, metadata: dict[str, Any] | None = None) -> None:
         """Add an entry to working memory."""
-        entry = WorkingMemoryEntry(
-            role=role,
-            content=content,
-            metadata=metadata or {},
-        )
-        self._entries.append(entry)
-        self._trim()
+        with self._lock:
+            entry = WorkingMemoryEntry(
+                role=role,
+                content=content,
+                metadata=metadata or {},
+            )
+            self._entries.append(entry)
+            self._trim()
 
     def _trim(self) -> None:
         """Trim entries to stay within window limits."""
@@ -46,26 +49,32 @@ class WorkingMemory:
                 estimated_tokens = total_chars // 4
 
     def get_entries(self) -> list[WorkingMemoryEntry]:
-        return list(self._entries)
+        with self._lock:
+            return list(self._entries)
 
     def get_recent(self, n: int) -> list[WorkingMemoryEntry]:
-        return self._entries[-n:] if n > 0 else []
+        with self._lock:
+            return self._entries[-n:] if n > 0 else []
 
     def clear(self) -> None:
-        self._entries.clear()
+        with self._lock:
+            self._entries.clear()
 
     def to_context_string(self) -> str:
         """Format as conversation context string."""
-        if not self._entries:
-            return ""
-        lines = []
-        for entry in self._entries:
-            role_label = entry.role.capitalize()
-            lines.append(f"{role_label}: {entry.content}")
-        return "\n".join(lines)
+        with self._lock:
+            if not self._entries:
+                return ""
+            lines = []
+            for entry in self._entries:
+                role_label = entry.role.capitalize()
+                lines.append(f"{role_label}: {entry.content}")
+            return "\n".join(lines)
 
     def __len__(self) -> int:
-        return len(self._entries)
+        with self._lock:
+            return len(self._entries)
 
     def __bool__(self) -> bool:
-        return bool(self._entries)
+        with self._lock:
+            return bool(self._entries)
