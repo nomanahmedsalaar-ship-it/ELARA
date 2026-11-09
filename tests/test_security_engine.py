@@ -65,7 +65,7 @@ class TestBlobFormat:
     def test_unsupported_version(self):
         """Test detection of unsupported version."""
         bad_data = b"ELRA" + b"\xFF" + b"123456789012" + b"data" + b"1234567890123456"
-        with pytest.raises(ValueError, match="Unsupported version"):
+        with pytest.raises(ValueError, match="Unsupported blob version"):
             BlobFormat.unpack(bad_data)
 
 
@@ -156,17 +156,19 @@ class TestFallbackKeyringBackend:
         """Test password storage and retrieval."""
         backend = FallbackKeyringBackend(config_dir=temp_config_dir)
         
-        backend.set_password("elara", "master-key", base64.b64encode(b"test_key_32_bytes_long!!").decode())
+        key = b"0123456789abcdef0123456789abcdef"  # 32 bytes
+        backend.set_password("elara", "master-key", base64.b64encode(key).decode())
         retrieved = backend.get_password("elara", "master-key")
         
         assert retrieved is not None
-        assert base64.b64decode(retrieved) == b"test_key_32_bytes_long!!"
+        assert base64.b64decode(retrieved) == key
     
     def test_delete_password(self, temp_config_dir):
         """Test password deletion."""
         backend = FallbackKeyringBackend(config_dir=temp_config_dir)
         
-        backend.set_password("elara", "master-key", base64.b64encode(b"test_key_32_bytes_long!!").decode())
+        key = b"0123456789abcdef0123456789abcdef"  # 32 bytes
+        backend.set_password("elara", "master-key", base64.b64encode(key).decode())
         backend.delete_password("elara", "master-key")
         
         retrieved = backend.get_password("elara", "master-key")
