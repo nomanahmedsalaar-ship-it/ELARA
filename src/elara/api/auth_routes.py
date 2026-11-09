@@ -186,6 +186,39 @@ def get_current_user(request: Request) -> dict[str, Any]:
     return claims
 
 
+def get_current_identity(request: Request) -> dict | None:
+    """Return identity dict resolved from the request, or None for public.
+
+    This is a "soft" probe — it never raises 401. Used by audit middleware
+    to attribute requests without enforcing auth.
+
+    Returns:
+        dict with keys: type, id, session, role
+        - type: "user" | "service" | "public"
+        - id: email or service identifier
+        - session: session id (sid claim) or empty
+        - role: role claim or empty
+    """
+    auth = request.headers.get("Authorization", "")
+    token = auth[len("Bearer "):].strip() if auth.startswith("Bearer ") else ""
+    if not token:
+        token = request.headers.get("X-API-Key", "")
+    if not token:
+        return {"type": "public", "id": "", "session": "", "role": ""}
+
+    try:
+        claims = _decode_access_token(token)
+        return {
+            "type": "user",
+            "id": claims.get("sub", ""),
+            "session": claims.get("sid", ""),
+            "role": claims.get("role", ""),
+        }
+    except (JWTError, HTTPException):
+        # Invalid token - treat as public
+        return {"type": "public", "id": "", "session": "", "role": ""}
+
+
 def require_voice_role(request: Request) -> None:
     """Require an editor/admin role for voice endpoints.
 
@@ -345,3 +378,17 @@ def register_routes(app: FastAPI) -> None:
             user["migrated_from_default"] = False
         logger.info("Password changed for migrated admin: %s", email)
         return {"message": "Password changed successfully"}
+
+    @app.post("/v1/auth/logout", response_model=dict, status_code=status.HTTP_200_OK)
+    def logout(request: Request) -> dict[str, str]:
+        """Logout endpoint - primarily for audit logging.
+
+        The actual JWT is stateless and cannot be revoked server-side without
+        a token blacklist. This endpoint exists to emit an auth_logout audit
+        event and to allow clients to signal session termination.
+        """
+        # Use the soft identity probe to get the current user for audit
+        identity = get_current_identity(request)
+        email = identity.get("id", "") if identity else ""
+        logger.info("User logged out: %s", email)
+        return {"message": "Logged out successfully"}

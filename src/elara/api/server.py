@@ -1,6 +1,7 @@
 ﻿import os
 import logging
 import asyncio
+import time
 from collections import deque
 from datetime import datetime, timezone
 from typing import Any
@@ -59,6 +60,11 @@ def get_task_store() -> "TaskStore":
 async def lifespan(app: FastAPI):
     global task_worker
     init_task_store()
+
+    # Initialize audit log writer
+    from elara.log import get_audit_writer
+    audit_writer = get_audit_writer()
+
     # Visual layer (Phase 3): wire the EventBus -> AgentTown bridge,
     # voice pipeline and hologram sequence before accepting requests.
     core = get_core()
@@ -87,6 +93,8 @@ async def lifespan(app: FastAPI):
         if task_worker is not None:
             task_worker.stop()
             task_worker = None
+        # Close audit writer on shutdown
+        audit_writer.close()
 
 
 app = FastAPI(
@@ -151,6 +159,49 @@ async def api_key_middleware(request: Request, call_next):
                     content={"error": "Unauthorized", "detail": "Missing credential"},
                 )
     return await call_next(request)
+
+
+# ---------------------------------------------------------------------------
+# Audit Middleware — logs every request with identity, status, duration
+# Registered AFTER api_key_middleware so it runs inside (after auth decision)
+# ---------------------------------------------------------------------------
+from elara.api.auth_routes import get_current_identity
+
+
+@app.middleware("http")
+async def audit_middleware(request: Request, call_next):
+    """Log every HTTP request to the audit trail."""
+    identity = get_current_identity(request)
+    t0 = time.monotonic()
+    status_code = 500
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+    except Exception as exc:
+        status_code = getattr(exc, "status_code", 500)
+        raise
+    finally:
+        duration_ms = round((time.monotonic() - t0) * 1000, 2)
+        try:
+            # Lazy import to avoid circular deps at module load
+            from elara.log import get_audit_writer
+            writer = get_audit_writer()
+            writer.record(
+                event_type="api_request",
+                actor=identity or {"type": "public", "id": "", "session": "", "role": ""},
+                action=f"{request.method} {request.url.path}",
+                target=f"{request.method} {request.url.path} {request.url.query}",
+                outcome={
+                    "status_code": status_code,
+                    "duration_ms": duration_ms,
+                    "authenticated": (identity or {}).get("type") != "public",
+                },
+            )
+        except Exception:
+            # Audit must never break the API
+            pass
+
+    return response
 
 # â”€â”€ Import and register task routes â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 # Module-level import is fine now that app is defined above.

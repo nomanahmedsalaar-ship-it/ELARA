@@ -127,9 +127,26 @@ def _run_get(args: argparse.Namespace) -> int:
 def _run_set(args: argparse.Namespace) -> int:
     """Set a config value."""
     config = _load_config()
+    old_value = _get_nested(config, args.key)
     _set_nested(config, args.key, args.value)
     _save_config(config)
     print_success(f"Set {args.key} = {args.value}")
+
+    # Emit audit event
+    try:
+        from elara.log import get_audit_writer
+        writer = get_audit_writer()
+        writer.record(
+            event_type="config_modified",
+            actor={"type": "user", "id": "cli", "session": "", "role": "admin"},
+            action="config",
+            target=args.key,
+            outcome={"status": "modified"},
+            details={"old_value": old_value, "new_value": args.value},
+        )
+    except Exception:
+        pass
+
     return 0
 
 
@@ -168,6 +185,21 @@ def _run_reset(args: argparse.Namespace) -> int:
             return 0
     _save_config(_default_config())
     print_success("Configuration reset to defaults")
+
+    # Emit audit event
+    try:
+        from elara.log import get_audit_writer
+        writer = get_audit_writer()
+        writer.record(
+            event_type="config_reset",
+            actor={"type": "user", "id": "cli", "session": "", "role": "admin"},
+            action="config",
+            target="default",
+            outcome={"status": "reset"},
+        )
+    except Exception:
+        pass
+
     return 0
 
 
