@@ -12,6 +12,7 @@ from elara.cli.commands import (
     tools_cmd,
     uninstall_cmd,
     update_cmd,
+    admin_cmd,
 )
 
 __all__ = [

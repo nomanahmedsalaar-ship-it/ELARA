@@ -16,6 +16,7 @@ from elara.cli.commands import (
     tools_cmd,
     uninstall_cmd,
     update_cmd,
+    admin_cmd,
 )
 from elara.cli.exceptions import CLIError
 from elara.cli.formatters import console, print_error
@@ -148,6 +149,16 @@ Examples:
     uninstall_parser.add_argument("--keep-config", action="store_true", help="Preserve user config")
     uninstall_cmd.add_arguments(uninstall_parser)
 
+    # admin bootstrap (first-run only)
+    admin_parser = subparsers.add_parser(
+        "admin", help="Admin bootstrap — create the first admin (first run)"
+    )
+    admin_sub = admin_parser.add_subparsers(dest="admin_command", required=True)
+    admin_create = admin_sub.add_parser(
+        "create", help="Create the first admin (bootstrap)"
+    )
+    admin_cmd.add_arguments(admin_create)
+
     # start/stop/restart
     subparsers.add_parser("start", help="Start the server")
     subparsers.add_parser("stop", help="Stop the server")
@@ -197,6 +208,8 @@ def main(args: list[str] | None = None) -> int:
             return _run_restart(parsed)
         elif parsed.command == "logs":
             return _run_logs(parsed)
+        elif parsed.command == "admin":
+            return admin_cmd.run(parsed)
         elif parsed.command == "version":
             return _run_version(parsed)
         else:
