@@ -71,14 +71,28 @@ def test_policy_rejects_empty_file_edit_arguments(tmp_path):
     assert error == "File edit requires arguments"
 
 
-def test_policy_allows_valid_terminal_command():
+def test_policy_allows_valid_terminal_command(tmp_path):
     policy = ToolSafetyPolicy()
+    manager = ApprovalManager()
     from elara.tools import TerminalTool
     tool = TerminalTool()
+
+    request = manager.create_request(
+        action="terminal",
+        target="Get-Location",
+        description="Approval for terminal Get-Location command",
+    )
+    decision = manager.check_approval(request.request_id, "YES")
+    approval = ToolApproval(
+        tool_name="terminal",
+        approved=True,
+        approval_decision=decision,
+    )
 
     allowed, error = policy.validate(
         tool,
         {"command": "Get-Location"},
+        approval=approval,
     )
 
     assert allowed is True

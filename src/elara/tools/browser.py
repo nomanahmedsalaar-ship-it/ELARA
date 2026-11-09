@@ -1351,6 +1351,7 @@ class BrowserVaultTool(Tool):
     
     Integrates with ELARA's SecurityEngine for encrypted credential storage.
     Never exposes plaintext credentials in logs or outputs.
+    Uses AES-256-GCM encryption with HKDF-SHA256 key derivation.
     """
     name = "browser_vault"
     description = "Manage encrypted credentials for browser automation (login, forms, 2FA)."
@@ -1364,18 +1365,11 @@ class BrowserVaultTool(Tool):
         self.headless = headless
         self.timeout = timeout
         self.session_id = session_id
-        self._security_engine = None
 
     def _get_security_engine(self):
-        """Lazy load SecurityEngine if available."""
-        if self._security_engine is not None:
-            return self._security_engine
-        try:
-            from elara.security import SecurityEngine
-            self._security_engine = SecurityEngine()
-            return self._security_engine
-        except ImportError:
-            return None
+        """Lazy load SecurityEngine — hard import, fail-closed if cryptography missing."""
+        from elara.security import SecurityEngine
+        return SecurityEngine()
 
     @property
     def schema(self) -> ToolSchema:
@@ -1458,11 +1452,7 @@ class BrowserVaultTool(Tool):
                         output="",
                         error="site, username, and password required for store",
                     )
-                if security:
-                    security.store_credential(site, username, password)
-                else:
-                    # Fallback: encrypted file storage
-                    self._store_credential_fallback(site, username, password)
+                security.store_credential(site, username, password)
                 return ToolResult(success=True, output=f"Stored credential for {site}")
 
             elif action == "retrieve":
@@ -1472,10 +1462,7 @@ class BrowserVaultTool(Tool):
                         output="",
                         error="site and username required for retrieve",
                     )
-                if security:
-                    pwd = security.retrieve_credential(site, username)
-                else:
-                    pwd = self._retrieve_credential_fallback(site, username)
+                pwd = security.retrieve_credential(site, username)
                 if pwd:
                     return ToolResult(success=True, output="[REDACTED]")  # Never output password
                 return ToolResult(success=False, output="", error="Credential not found")
@@ -1487,10 +1474,7 @@ class BrowserVaultTool(Tool):
                         output="",
                         error="site and username required for fill",
                     )
-                if security:
-                    pwd = security.retrieve_credential(site, username)
-                else:
-                    pwd = self._retrieve_credential_fallback(site, username)
+                pwd = security.retrieve_credential(site, username)
                 if not pwd:
                     return ToolResult(success=False, output="", error="Credential not found")
 
@@ -1507,10 +1491,7 @@ class BrowserVaultTool(Tool):
                 return ToolResult(success=True, output=f"Filled credentials for {site}")
 
             elif action == "list":
-                if security:
-                    creds = security.list_credentials()
-                else:
-                    creds = self._list_credentials_fallback()
+                creds = security.list_credentials()
                 # Never expose passwords
                 safe_creds = [{"site": c["site"], "username": c["username"]} for c in creds]
                 return ToolResult(success=True, output=json.dumps(safe_creds, indent=2))
@@ -1522,10 +1503,7 @@ class BrowserVaultTool(Tool):
                         output="",
                         error="site and username required for delete",
                     )
-                if security:
-                    security.delete_credential(site, username)
-                else:
-                    self._delete_credential_fallback(site, username)
+                security.delete_credential(site, username)
                 return ToolResult(success=True, output=f"Deleted credential for {site}")
 
         except Exception as exc:
@@ -1534,113 +1512,6 @@ class BrowserVaultTool(Tool):
                 output="",
                 error=f"Browser vault failed: {exc}",
             )
-
-    # Fallback implementations using encrypted file storage
-    def _get_vault_file(self) -> Path:
-        vault_dir = Path.home() / ".elara" / "vault"
-        vault_dir.mkdir(parents=True, exist_ok=True)
-        return vault_dir / "credentials.enc"
-
-    def _store_credential_fallback(self, site: str, username: str, password: str) -> None:
-        """Store credential using Fernet encryption."""
-        from cryptography.fernet import Fernet
-        import base64
-
-        vault_file = self._get_vault_file()
-        key_file = vault_file.with_suffix(".key")
-
-        # Generate or load key
-        if key_file.exists():
-            key = key_file.read_bytes()
-        else:
-            key = Fernet.generate_key()
-            key_file.write_bytes(key)
-            key_file.chmod(0o600)
-
-        f = Fernet(key)
-
-        # Load existing
-        creds = {}
-        if vault_file.exists():
-            try:
-                data = f.decrypt(vault_file.read_bytes())
-                creds = json.loads(data.decode())
-            except Exception:
-                creds = {}
-
-        # Store new
-        if site not in creds:
-            creds[site] = {}
-        creds[site][username] = password
-
-        # Save encrypted
-        vault_file.write_bytes(f.encrypt(json.dumps(creds).encode()))
-        vault_file.chmod(0o600)
-
-    def _retrieve_credential_fallback(self, site: str, username: str) -> str | None:
-        from cryptography.fernet import Fernet
-
-        vault_file = self._get_vault_file()
-        key_file = vault_file.with_suffix(".key")
-
-        if not vault_file.exists() or not key_file.exists():
-            return None
-
-        key = key_file.read_bytes()
-        f = Fernet(key)
-
-        try:
-            data = f.decrypt(vault_file.read_bytes())
-            creds = json.loads(data.decode())
-            return creds.get(site, {}).get(username)
-        except Exception:
-            return None
-
-    def _list_credentials_fallback(self) -> list[dict]:
-        from cryptography.fernet import Fernet
-
-        vault_file = self._get_vault_file()
-        key_file = vault_file.with_suffix(".key")
-
-        if not vault_file.exists() or not key_file.exists():
-            return []
-
-        key = key_file.read_bytes()
-        f = Fernet(key)
-
-        try:
-            data = f.decrypt(vault_file.read_bytes())
-            creds = json.loads(data.decode())
-            result = []
-            for site, users in creds.items():
-                for username in users:
-                    result.append({"site": site, "username": username})
-            return result
-        except Exception:
-            return []
-
-    def _delete_credential_fallback(self, site: str, username: str) -> None:
-        from cryptography.fernet import Fernet
-
-        vault_file = self._get_vault_file()
-        key_file = vault_file.with_suffix(".key")
-
-        if not vault_file.exists() or not key_file.exists():
-            return
-
-        key = key_file.read_bytes()
-        f = Fernet(key)
-
-        try:
-            data = f.decrypt(vault_file.read_bytes())
-            creds = json.loads(data.decode())
-            if site in creds and username in creds[site]:
-                del creds[site][username]
-                if not creds[site]:
-                    del creds[site]
-                vault_file.write_bytes(f.encrypt(json.dumps(creds).encode()))
-        except Exception:
-            pass
 
 
 # =============================================================================

@@ -91,6 +91,7 @@ class ToolSafetyPolicy:
             return self._validate_restricted_tool(
                 tool,
                 arguments,
+                approval,
             )
 
         return False, f"Tool not approved by safety policy: {tool.name}"
@@ -163,12 +164,40 @@ class ToolSafetyPolicy:
         self,
         tool: Tool,
         arguments: dict[str, Any],
+        approval: ToolApproval | None,
     ) -> tuple[bool, str | None]:
         if tool.name == "terminal":
             command = arguments.get("command")
 
             if not isinstance(command, str) or not command.strip():
                 return False, "Terminal command is required"
+
+            # Enforce deterministic approval gate — identical to
+            # _validate_controlled_write. A hard-coded approved=True is NOT
+            # sufficient — the approval must carry a valid ApprovalDecision
+            # from the ApprovalManager (B8).
+            if approval is None:
+                return False, "terminal requires explicit approval via ApprovalManager"
+
+            if approval.tool_name != tool.name:
+                return False, "Approval does not match requested tool"
+
+            if not approval.is_deterministically_approved:
+                if approval.approval_decision is not None:
+                    decision = approval.approval_decision
+                    reason = decision.reason or "terminal requires explicit approval"
+                    return False, reason
+                return False, "terminal requires explicit approval via ApprovalManager"
+
+            decision = approval.approval_decision
+            if decision is not None:
+                if decision.expiry_status == "expired":
+                    return False, f"Approval has expired (expired at {decision.timestamp})"
+                if decision.consumed_status == "consumed" and not decision.execution_decision:
+                    return False, f"Approval replay detected: request {decision.request_id} was already consumed"
+                resolved_target = self._resolve_target(tool, arguments)
+                if decision.target and resolved_target and decision.target != resolved_target:
+                    return False, f"Approval target mismatch: approved for '{decision.target}', requested for '{resolved_target}'"
 
             return True, None
 

@@ -1,0 +1,62 @@
+{
+  "implemented": [
+    "Desktop: FastAPI dashboard SPA wired in (src/elara/api/static/index.html:1-289, src/elara/api/static/app.js:1-709) with dashboard/cells/tasks/memory/agents/logs/settings nav pages.",
+    "Chat endpoint exists: POST /chat (src/elara/api/server.py:271) routed through ElaraCore.",
+    "Service status endpoints: GET /health and GET /status with provider/ollama/magnitude checks (src/elara/api/server.py:191-268).",
+    "Approval workflow: POST /v1/tasks/{id}/approval with WAITING_APPROVAL state guard and resume/discard paths (src/elara/api/task_routes.py:246-317).",
+    "VoiceController: STT/TTS provider interfaces, Null sinks, en/ur/auto language, interruptible speak and interrupt barge-in (src/elara/visuals/voice.py:49-58,113-128,189-313,274-281).",
+    "VoiceEngine: VoskSTT/EdgeTTS/PiperTTS providers, wake-word (VoskWakeWord), voice sessions (src/elara/voice/engine.py:54-220; tests/test_voice.py:14-203).",
+    "PlayCanvas engine registry + v2.23.3 bundle: src/elara/visuals/engine.py:22-67 and static/3d/vendor/playcanvas.js (PlayCanvas Engine v2.23.3).",
+    "AgentTown event-driven read-model: only real EventBus events mutate state (src/elara/visuals/town.py:176-416).",
+    "Owner hologram: state machine ABSENT->ARRIVING->PRESENT->DEPARTING + choreography (src/elara/visuals/hologram.py:32-200) with arrive/dismiss REST handlers (src/elara/api/visual_routes.py:114-146).",
+    "EventBus->Bridge->AgentTown->WebSocket live broadcast of town snapshots (src/elara/visuals/bridge.py:1-139; src/elara/api/visual_routes.py:253-271).",
+    "JWT auth + role-based permission helpers: register/login/me endpoints and has_permission (src/elara/api/auth_routes.py:153-160,167-246).",
+    "Shared state persistence across interfaces: TaskStore (SQLite WAL), MemoryStore JSONL, agents positions (src/elara/api/agent_routes.py:103-167)."
+  ],
+  "partial": [
+    "Voice engine defaults to Null providers: Vosk model files not bundled; download_model is a placeholder (src/elara/voice/stt.py:260-273); SIGIL integration tests expect real models (tests/voice/ empty).",
+    "Desktop 'chat' UI missing: /chat exists but no chat composer/listing page in the SPA (app.js:370-382; no page-chat section in app.js:89-110).",
+    "Approval REST exists but no approval UI/UX pages or modals in the dashboard SPA (app.js:89-110 lists no approval page).",
+    "Agent sync split across frontends: /v1/agents/move publishes AgentMoved events for the 3D town but the desktop 2D agents page (app.js:523-591) and visuals page render without a shared client state store.",
+    "Wake-word: VoskWakeWord configured but models unshipped; default NullWakeWord (tests/test_voice.py:53-70).",
+    "Hologram is a pipe-driven render hook (torus + glow) driven by the Python timeline; no PlayCanvas animation scene graph or content for the hologram (src/elara/api/static/3d/hologram.js:51-81).",
+    "Desktop /status polls external model services (Ollama/Magnitude) only as best-effort health info (src/elara/api/server.py:200-267).",
+    "Role/identity sync across devices: JWT stored per-browser localStorage only (app.js:10,458-462); no cross-device identity sync mechanism present."
+  ],
+  "missing": [
+    "Android application: no flutter/android/gradle directories, no mobile auth UI, no native shell (find over repo returns only venv copy of android.py).",
+    "Android push notifications: none implemented anywhere in project.",
+    "Desktop chat interface: no UI to compose or list messages (only POST /chat API).",
+    "ELARA-initiated outbound voice calls: no outbound calling/messaging capability; voice is always user-triggered (voice.js talk button; visuals.js voice_event).",
+    "World Director: no scene/terrain/world management code anywhere in the repo.",
+    "VRM agent avatars: no VRM/avatar import framework; entities are generic boxes and tori (src/elara/api/static/3d/town.js:52-82).",
+    "Three.js fallback: only a declared fallback in engine.py:66 and engine.js:25; no implementation.",
+    "Intel HD 620 optimization: no LOD, instancing, or baked-lighting code; only canvas fill/resolution and fog (engine.js:64-92).",
+    "30-60 FPS target or frame-budget/profiling code: none.",
+    "Mobile-responsive UI: no mobile viewport handling; desktop-first SPA only."
+  ],
+  "broken": [],
+  "security_issues": [
+    "CORS wildcard with credentials enabled: allow_origins=['*'] + allow_credentials=True + allow_methods=['*'] + allow_headers=['*'] (src/elara/api/server.py:110-116).",
+    "Default admin credentials shipped: admin@elara.local / admin123 (hash generated at seed) (src/elara/api/auth_routes.py:71-77).",
+    "No role gating on task approval route: any caller holding the API key can deny/resume any task (src/elara/api/task_routes.py:246-317) - REST auth relies solely on global middleware.",
+    "Voice endpoints (speak/interrupt/language) are unauthenticated if ELARA_API_KEY is unset, letting anyone call the voice pipeline (src/elara/api/visual_routes.py:149-193; server.py:121-139).",
+    "Voice privacy overclaim: browser Web Speech voices may be cloud-hosted and Python voice layer is a Null sink by default, contradicting 'local-first' claim (src/elara/api/static/3d/voice.js:108)."
+  ],
+  "evidence": [
+    "Desktop app UI: src/elara/api/static/index.html (dashboard SPA shell), src/elara/api/static/app.js (frontend logic)",
+    "Chat REST API: src/elara/api/server.py:271 POST /chat",
+    "Service status: src/elara/api/server.py:191-268 /health and /status",
+    "Approval: src/elara/api/task_routes.py:246-317 POST /v1/tasks/{id}/approval",
+    "Voice pipeline core: src/elara/visuals/voice.py:49-58,113-128,189-350",
+    "VoiceEngine providers: src/elara/voice/engine.py:54-220, tests/test_voice.py",
+    "3D engine registry: src/elara/visuals/engine.py:22-67; PlayCanvas v2.23.3: static/3d/vendor/playcanvas.js",
+    "AgentTown state: src/elara/visuals/town.py:176-416",
+    "Hologram state machine + choreography: src/elara/visuals/hologram.py:32-200",
+    "Visual bridge + live WS: src/elara/visuals/bridge.py:1-139; src/elara/api/visual_routes.py:253-271",
+    "Role/permissions: src/elara/api/auth_routes.py:153-160,167-246",
+    "Shared state: src/elara/api/agent_routes.py:103-167; src/elara/api/static/3d/voice.js:108",
+    "Security caveats: src/elara/api/server.py:110-116, src/elara/api/auth_routes.py:71-77, src/elara/api/task_routes.py:246-317"
+  ],
+  "severity": "medium"
+}

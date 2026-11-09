@@ -1,0 +1,521 @@
+{
+  "review_metadata": {
+    "date": "2026-11-08",
+    "reviewer": "Hermes Agent",
+    "scope": "SecurityEngine design review (read-only, no implementation exists)",
+    "source_files": [
+      "src/elara/security/__init__.py (0 bytes, empty)",
+      "src/elara/tools/browser.py (fallback Fernet implementation)",
+      ".hermes/plans/phase-1-plan.md through phase-6-plan.md",
+      "SECURITY_RELIABILITY_SPEC.md (requirements C1-C4)",
+      "ELARA_ACCEPTANCE_CRITERIA.md",
+      "ELARA_MASTER_ARCHITECTURE.md"
+    ],
+    "status": "NOT_IMPLEMENTED - SecurityEngine does not exist"
+  },
+
+  "current_state_analysis": {
+    "security_module_exists": false,
+    "security_init_py_size_bytes": 0,
+    "browser_vault_fallback": {
+      "algorithm": "Fernet (AES-128-CTR + HMAC-SHA256)",
+      "key_management": "File-based key at ~/.elara/vault/credentials.enc.key",
+      "key_derivation": "None - raw Fernet key generated once",
+      "key_storage": "Plaintext key file with 0o600 permissions",
+      "authenticated_encryption": true,
+      "uses_hashlib_directly": false,
+      "key_rotation": "NOT_IMPLEMENTED",
+      "plaintext_leakage_prevention": "Output redaction only ([REDACTED])",
+      "os_keyring_integration": "NOT_IMPLEMENTED"
+    },
+    "requirements_from_spec": {
+      "C1_OS_Keyring": "Use `keyring` module for API keys in Windows Credential Manager",
+      "C2_Encrypted_Config": "Fernet encrypt memories.json and SQLite sensitive fields, key from keyring",
+      "C3_Token_Rotation": "Track expiry, expose /admin/rotate endpoint",
+      "C4_Secure_Bootstrap": "Atomic writes, retry limit, corruption detection"
+    }
+  },
+
+  "ten_listed_security_tests_reviewed": [
+    {
+      "id": "SEC-01",
+      "category": "SQL Injection Tests",
+      "phase6_step": "Step 1",
+      "current_coverage": "test_task_security.py: TestSQLSafety (3 tests) - goal, metadata, list filter",
+      "gaps": [
+        "No tests for schedule creation SQLi (cron_expression, task_template)",
+        "No tests for trigger config SQLi",
+        "No tests for approval endpoint SQLi via task_id",
+        "No tests for second-order SQLi (stored payload executed later)"
+      ],
+      "adversarial_additions": [
+        "Unicode SQLi payloads (fullwidth quotes, zero-width spaces)",
+        "Time-based blind SQLi via SLEEP/BENCHMARK in metadata",
+        "Stacked queries with multiple statements",
+        "Comment variations (--, #, /* */, ;--)",
+        "Encoding evasion (URL, double-encode, UTF-16)"
+      ]
+    },
+    {
+      "id": "SEC-02",
+      "category": "Approval Bypass Tests",
+      "phase6_step": "Step 2",
+      "current_coverage": "test_task_security.py: TestApprovalBypassPrevention (6 tests)",
+      "gaps": [
+        "No test for race condition: approve between status check and state change",
+        "No test for approval request ID prediction/enumeration",
+        "No test for replay of expired approval tokens",
+        "No test for approval manager instance substitution"
+      ],
+      "adversarial_additions": [
+        "Concurrent approval attempts on same request (TOCTOU)",
+        "Manipulate task.metadata.approval_request_id directly in DB",
+        "Approve with case-varied tokens (\"yes\", \"Yes\", \"yEs\")",
+        "Approve after request expiry but before cleanup",
+        "Bypass via direct ExecutionBridge.provide_approval() call",
+        "Task status manipulation via SQLite raw UPDATE"
+      ]
+    },
+    {
+      "id": "SEC-03",
+      "category": "Unauthorized Access Tests",
+      "phase6_step": "Step 3",
+      "current_coverage": "N/A (single-user, marked N/A in plan)",
+      "gaps": [
+        "No authorization model exists - all tests would fail",
+        "No session binding on approval requests (P2 requirement)",
+        "No role-based tool access (P3 requirement)"
+      ],
+      "adversarial_additions": [
+        "Cross-task approval request ID reuse",
+        "Task enumeration via sequential UUID prediction",
+        "Metadata injection to escalate privilege",
+        "API endpoint access without authentication (when added)"
+      ]
+    },
+    {
+      "id": "SEC-04",
+      "category": "Input Validation Tests",
+      "phase6_step": "Step 4",
+      "current_coverage": "test_task_security.py: TestTaskInputValidation (13 tests)",
+      "gaps": [
+        "No max length enforcement on goal (DoS via huge strings)",
+        "No validation on metadata size/depth (JSON bomb)",
+        "No cron expression complexity limits (ReDoS)",
+        "No trigger config schema validation"
+      ],
+      "adversarial_additions": [
+        "Goal: 10MB string (memory exhaustion)",
+        "Metadata: deeply nested dict (stack overflow)",
+        "Cron: pathological regex patterns (ReDoS)",
+        "Schedule ID: 10KB string (DB bloat)",
+        "Unicode normalization attacks (confusables)",
+        "Null byte injection in file paths"
+      ]
+    },
+    {
+      "id": "SEC-05",
+      "category": "Loop Protection Tests",
+      "phase6_step": "Step 5",
+      "current_coverage": "Planned in test_task_triggers.py (not yet implemented)",
+      "gaps": [
+        "Loop protection not yet implemented in triggers.py",
+        "No max depth enforcement visible in current code"
+      ],
+      "adversarial_additions": [
+        "Mutual recursion: T1→task→event→T2→task→event→T1",
+        "Event storm: 1000 events in 1 second triggering same trigger",
+        "Metadata manipulation to hide trigger chain origin",
+        "Cross-trigger contamination via shared event bus"
+      ]
+    },
+    {
+      "id": "SEC-06",
+      "category": "Rate Limiting Tests",
+      "phase6_step": "Step 6",
+      "current_coverage": "Planned in test_task_triggers.py (not yet implemented)",
+      "gaps": [
+        "No rate limiting implementation in triggers.py",
+        "No API rate limiting (M3 requirement)"
+      ],
+      "adversarial_additions": [
+        "Burst at window boundary (token bucket edge case)",
+        "Distributed triggering from multiple processes",
+        "Clock manipulation to bypass time windows",
+        "Rate limit exhaustion as DoS on legitimate triggers"
+      ]
+    },
+    {
+      "id": "SEC-07",
+      "category": "Duplicate Suppression Tests",
+      "phase6_step": "Step 7",
+      "current_coverage": "Planned in test_task_triggers.py (not yet implemented)",
+      "gaps": [
+        "Duplicate suppression not implemented",
+        "Event hashing algorithm not defined"
+      ],
+      "adversarial_additions": [
+        "Hash collision attacks (crafted events with same hash)",
+        "Event mutation between hash check and execution",
+        "Suppression window bypass via clock skew"
+      ]
+    },
+    {
+      "id": "SEC-08",
+      "category": "Task State Integrity Tests",
+      "phase6_step": "Step 8",
+      "current_coverage": "test_task_security.py: TestTaskStatusIntegrity (12 tests) + TestRecoveryScenarios (7 tests)",
+      "gaps": [
+        "No test for timestamp manipulation (backdated created_at)",
+        "No test for metadata tampering after terminal state",
+        "No test for concurrent state transitions"
+      ],
+      "adversarial_additions": [
+        "Direct SQLite UPDATE to set status=RUNNING from PENDING",
+        "Timestamp rollback to bypass cooldowns",
+        "Metadata injection of fake approval_request_id",
+        "Task ID collision via UUID v4 manipulation"
+      ]
+    },
+    {
+      "id": "SEC-09",
+      "category": "Worker Concurrency Tests",
+      "phase6_step": "Step 9",
+      "current_coverage": "Single worker only; atomic claim tested via BEGIN IMMEDIATE",
+      "gaps": [
+        "No multi-worker tests (B4 requirement)",
+        "No test for worker crash mid-execution with side effects",
+        "DuplicateActionGuard is in-memory (R1 requirement)"
+      ],
+      "adversarial_additions": [
+        "Two workers claiming same task (race on claim_and_start_task)",
+        "Worker crash after file write but before checkpoint",
+        "Zombie worker holding stale task lock",
+        "Task re-execution causing duplicate side effects"
+      ]
+    },
+    {
+      "id": "SEC-10",
+      "category": "Scheduler Security Tests",
+      "phase6_step": "Step 10",
+      "current_coverage": "Planned in test_task_scheduler.py (not yet implemented)",
+      "gaps": [
+        "Scheduler not yet implemented",
+        "No cron validation tests",
+        "No duplicate occurrence prevention tests"
+      ],
+      "adversarial_additions": [
+        "Cron expression with overlapping occurrences (DST transitions)",
+        "Schedule creation with past next_run_at (immediate execution)",
+        "Disabled schedule re-enabled with stale next_run_at",
+        "Scheduler thread crash and restart recovery"
+      ]
+    }
+  ],
+
+  "security_engine_vulnerabilities_and_risks": [
+    {
+      "id": "VULN-01",
+      "severity": "CRITICAL",
+      "title": "SecurityEngine does not exist - all credential storage falls back to file-based Fernet",
+      "description": "src/elara/security/__init__.py is 0 bytes. BrowserVaultTool falls back to ~/.elara/vault/credentials.enc with key stored in plaintext .key file. No OS keyring integration (C1), no key rotation (C3), no authenticated encryption with AES-GCM.",
+      "impact": "All stored credentials (browser logins, 2FA, provider tokens) encrypted with static key in user-accessible file. Key compromise = total credential compromise.",
+      "requirements_violated": ["C1", "C2", "C3"]
+    },
+    {
+      "id": "VULN-02",
+      "severity": "HIGH",
+      "title": "Fernet key stored in plaintext file with only filesystem permissions (0o600)",
+      "description": "Browser fallback generates Fernet key once, stores in ~/.elara/vault/credentials.enc.key with chmod 0o600. No key derivation, no key wrapping, no HSM/TPM integration.",
+      "impact": "Any process running as user can read key file and decrypt all credentials. Malware, compromised dependencies, or backup exposure leaks all secrets.",
+      "requirements_violated": ["C1", "C2"]
+    },
+    {
+      "id": "VULN-03",
+      "severity": "HIGH",
+      "title": "No key rotation mechanism - static key for lifetime of vault",
+      "description": "Fernet key generated once, never rotated. C3 requirement explicitly requires token rotation and /admin/rotate endpoint. No key versioning, no re-encryption of existing data.",
+      "impact": "Long-term key exposure risk increases over time. Compromised key decrypts all historical data. No forward secrecy.",
+      "requirements_violated": ["C3"]
+    },
+    {
+      "id": "VULN-04",
+      "severity": "MEDIUM",
+      "title": "Fernet uses AES-128-CTR + HMAC-SHA256, not AES-GCM as required",
+      "description": "Task requires 'Verify authenticated encryption (NOT hashlib)'. Fernet is authenticated encryption but uses AES-128 not AES-256-GCM. The browser fallback uses cryptography.fernet which is acceptable but not AES-GCM.",
+      "impact": "AES-128 is still secure but doesn't meet stated AES-GCM requirement. Hashlib not used directly (good).",
+      "requirements_violated": ["AES-GCM requirement from task"]
+    },
+    {
+      "id": "VULN-05",
+      "severity": "HIGH",
+      "title": "No plaintext leakage prevention in memory - passwords passed as plain strings",
+      "description": "BrowserVaultTool.execute() receives password as plain str parameter. No secure string handling (no secrets module, no zeroization). Passwords in memory, logs (if exception), and debugger accessible.",
+      "impact": "Memory dumps, core dumps, or debugger attachment can extract plaintext credentials. Exception tracebacks may leak passwords.",
+      "requirements_violated": ["Plaintext leakage prevention"]
+    },
+    {
+      "id": "VULN-06",
+      "severity": "MEDIUM",
+      "title": "Key derivation absent - raw Fernet key used directly",
+      "description": "No PBKDF2, Argon2, or HKDF. Key generated via Fernet.generate_key() (32 bytes random). If user password ever used, no KDF.",
+      "impact": "If master password introduced later, weak derivation. Current random key is fine but not future-proof.",
+      "requirements_violated": ["C2 - key from keyring"]
+    },
+    {
+      "id": "VULN-07",
+      "severity": "MEDIUM",
+      "title": "No integrity verification of vault file beyond Fernet auth tag",
+      "description": "Fernet provides ciphertext integrity but no additional tamper evidence (no version, no metadata auth). Corrupted vault = silent failure or data loss.",
+      "impact": "Bit-flip attacks on ciphertext detected by Fernet, but no audit trail of tampering attempts.",
+      "requirements_violated": ["Audit logging (A1, A2)"]
+    },
+    {
+      "id": "VULN-08",
+      "severity": "HIGH",
+      "title": "Credential vault accessible via browser_vault tool without approval",
+      "description": "browser_vault tool action='retrieve' returns [REDACTED] but action='fill' injects plaintext password into browser. No approval gate for credential access.",
+      "impact": "Any code with tool access can exfiltrate credentials via fill action or retrieve + side channel. No C3 approval for credential access.",
+      "requirements_violated": ["P1, P2, P3 - approval policies"]
+    },
+    {
+      "id": "VULN-09",
+      "severity": "MEDIUM",
+      "title": "No credential expiration or TTL - credentials stored indefinitely",
+      "description": "Stored credentials never expire. No automatic rotation, no max age policy.",
+      "impact": "Stale credentials accumulate. Compromised old credentials remain valid.",
+      "requirements_violated": ["C3 - token rotation"]
+    },
+    {
+      "id": "VULN-10",
+      "severity": "LOW",
+      "title": "Vault directory creation uses mkdir(parents=True, exist_ok=True) without mode",
+      "description": "Path.home() / '.elara' / 'vault' created with default umask. On multi-user systems, directory permissions may allow listing.",
+      "impact": "Information disclosure of vault existence and file names.",
+      "requirements_violated": ["Defense in depth"]
+    }
+  ],
+
+  "implementation_risks": [
+    {
+      "id": "RISK-01",
+      "category": "Key Management",
+      "title": "Key rotation without data loss requires key versioning and re-encryption",
+      "description": "Implementing C3 (key rotation) requires: (1) key version in vault metadata, (2) multiple active keys, (3) background re-encryption of old entries, (4) atomic key swap. Failure modes: partial re-encryption, orphaned entries, key version mismatch.",
+      "mitigation": "Design key envelope: master key in keyring -> DEK per vault entry -> rotate DEKs individually. Store key_version with each credential."
+    },
+    {
+      "id": "RISK-02",
+      "category": "OS Keyring Integration",
+      "title": "keyring module behavior varies across platforms and desktop environments",
+      "description": "Windows Credential Manager, macOS Keychain, Linux Secret Service (libsecret/kwallet/gnome-keyring) have different APIs, availability, and failure modes. Headless/CI environments may lack keyring backend.",
+      "mitigation": "Implement fallback chain: keyring -> DPAPI (Windows) -> encrypted file with machine-bound key -> env var. Test on all target platforms."
+    },
+    {
+      "id": "RISK-03",
+      "category": "Authenticated Encryption",
+      "title": "AES-GCM nonce reuse catastrophe - must use unique nonce per encryption",
+      "description": "AES-GCM requires unique (key, nonce) pairs. 96-bit nonce: random is safe for <2^32 encryptions. Counter-based needs persistence. Nonce reuse = catastrophic key recovery.",
+      "mitigation": "Use cryptography.hazmat.primitives.ciphers.aead.AESGCM with os.urandom(12) nonce. Store nonce||ciphertext||tag. Never reuse nonce."
+    },
+    {
+      "id": "RISK-04",
+      "category": "Plaintext Leakage",
+      "title": "Python string immutability prevents secure zeroization of secrets",
+      "description": "str objects cannot be zeroed. bytearray can but copies exist. secrets module helps but not complete. Memory dumps will contain plaintext.",
+      "mitigation": "Minimize plaintext lifetime. Use bytearray for passwords, del immediately. Consider external secret manager for high-value secrets. Accept residual risk for desktop app."
+    },
+    {
+      "id": "RISK-05",
+      "category": "Data Migration",
+      "title": "Migrating existing Fernet vault to AES-GCM + keyring breaks backward compatibility",
+      "description": "Existing users have ~/.elara/vault/credentials.enc. Migration requires: decrypt with old key, re-encrypt with new scheme, atomic swap. Failure = data loss.",
+      "mitigation": "Versioned vault format. Support both v1 (Fernet file) and v2 (AES-GCM + keyring) simultaneously. Migrate on first access with rollback."
+    },
+    {
+      "id": "RISK-06",
+      "category": "Approval Integration",
+      "title": "SecurityEngine must integrate with C3 ApprovalManager for credential access",
+      "description": "Current browser_vault bypasses approval. SecurityEngine should require approval for retrieve/fill actions. This changes tool interface and breaks existing automation.",
+      "mitigation": "Add optional approval_required flag. Default false for backward compat, true for new deployments. Document migration path."
+    },
+    {
+      "id": "RISK-07",
+      "category": "Audit Logging",
+      "title": "Credential access must be audited (A1, A2, A3) without logging secrets",
+      "description": "Every store/retrieve/fill/delete must generate audit record with: timestamp, action, site, username (not password), success/failure, requester. Current code has no audit logging.",
+      "mitigation": "Integrate with planned AuditLogger. Redact passwords in all log outputs. Structured JSON audit to data/audit.log with rotation."
+    }
+  ],
+
+  "test_matrix": {
+    "existing_tests": {
+      "test_task_security.py": {
+        "TestTaskInputValidation": 13,
+        "TestTaskStatusIntegrity": 12,
+        "TestApprovalBypassPrevention": 6,
+        "TestSQLSafety": 3,
+        "TestRecoveryScenarios": 7,
+        "total": 41
+      },
+      "test_task_triggers.py": "PLANNED (not implemented)",
+      "test_task_scheduler.py": "PLANNED (not implemented)",
+      "test_task_worker.py": "PLANNED (not implemented)",
+      "test_task_recovery.py": "PLANNED (not implemented)",
+      "test_task_api.py": "PLANNED (not implemented)"
+    },
+    "required_securityengine_tests": [
+      {
+        "id": "SE-T01",
+        "category": "AES-GCM Authenticated Encryption",
+        "tests": [
+          "Encrypt/decrypt roundtrip with correct key",
+          "Decrypt fails with wrong key",
+          "Decrypt fails with corrupted ciphertext (bit flip)",
+          "Decrypt fails with truncated ciphertext",
+          "Decrypt fails with modified auth tag",
+          "Nonce uniqueness - 10000 encryptions no collision",
+          "Nonce reuse detection (should raise or handle)",
+          "Large plaintext (1MB+) encryption performance",
+          "Associated data (AAD) binding - different AAD fails decrypt"
+        ]
+      },
+      {
+        "id": "SE-T02",
+        "category": "Key Storage & Keyring Integration",
+        "tests": [
+          "Master key stored in OS keyring (Windows/macOS/Linux)",
+          "Keyring unavailable -> fallback to encrypted file",
+          "Fallback key file permissions 0o600",
+          "Key derivation from master key + salt (PBKDF2/Argon2)",
+          "Multiple key versions supported simultaneously",
+          "Key rotation: new DEK generated, old DEKs retained for decrypt",
+          "Re-encryption of existing entries on rotation",
+          "Keyring backend failure handling (no crash)"
+        ]
+      },
+      {
+        "id": "SE-T03",
+        "category": "Key Rotation Without Data Loss",
+        "tests": [
+          "Rotate master key: all credentials re-encrypted",
+          "Rotate DEK per credential: individual re-encryption",
+          "Partial rotation interruption: vault remains readable",
+          "Rollback rotation: old keys still work",
+          "Concurrent access during rotation: no data corruption",
+          "Rotation audit log: before/after key versions recorded",
+          "Rotation of compromised key: emergency rotation path"
+        ]
+      },
+      {
+        "id": "SE-T04",
+        "category": "Plaintext Leakage Prevention",
+        "tests": [
+          "Password never appears in logs (test log capture)",
+          "Password never in exception tracebacks",
+          "Password never in ToolResult output",
+          "Password never in audit log",
+          "Memory zeroization attempted (bytearray del)",
+          "No plaintext in __repr__/__str__ of credential objects",
+          "Secrets.Compare for constant-time comparison",
+          "No password in browser fill action return value"
+        ]
+      },
+      {
+        "id": "SE-T05",
+        "category": "Credential Vault Operations",
+        "tests": [
+          "Store: site+username+password -> encrypted",
+          "Retrieve: returns password only to authorized caller",
+          "Fill: injects into browser without exposing password",
+          "List: returns site+username only (no passwords)",
+          "Delete: removes credential, verifies gone",
+          "Duplicate store: updates password, preserves history?",
+          "Case sensitivity: site/username matching rules",
+          "Unicode handling: international domains, emoji passwords",
+          "Large credentials: 10KB+ passwords"
+        ]
+      },
+      {
+        "id": "SE-T06",
+        "category": "Adversarial / Negative Tests",
+        "tests": [
+          "Tampered vault file: decrypt fails cleanly",
+          "Truncated vault file: handled gracefully",
+          "Corrupted keyring entry: fallback works",
+          "Concurrent store/retrieve: no race conditions",
+          "Vault file replaced with symlink: path traversal?",
+          "Vault directory permissions: not world-readable",
+          "Key file permissions: not world-readable",
+          "Timing attacks on key comparison: constant-time",
+          "Password injection via site/username fields: sanitized",
+          "Null bytes in credentials: handled safely",
+          "Extremely long credentials: size limits enforced",
+          "Simultaneous rotation + access: no deadlock",
+          "Power loss during write: vault not corrupted (atomic write)",
+          "Clock skew during rotation: time-based logic safe"
+        ]
+      },
+      {
+        "id": "SE-T07",
+        "category": "Integration with C3 Approval",
+        "tests": [
+          "Retrieve requires approval when configured",
+          "Fill requires approval when configured",
+          "Approval request includes site+username context",
+          "Approval denial blocks credential access",
+          "Approval expiry blocks stale requests",
+          "Approval bypass attempts rejected"
+        ]
+      },
+      {
+        "id": "SE-T08",
+        "category": "Audit Logging Integration",
+        "tests": [
+          "Store logs: action, site, username, success",
+          "Retrieve logs: action, site, username, success (no password)",
+          "Fill logs: action, site, username, success",
+          "Delete logs: action, site, username, success",
+          "Failed attempts logged with reason",
+          "Log rotation works",
+          "Log tampering detected (hash chain)"
+        ]
+      }
+    ],
+    "total_new_tests_estimated": 68
+  },
+
+  "recommendations": {
+    "immediate": [
+      "Implement SecurityEngine with AES-GCM (cryptography.hazmat.primitives.ciphers.aead.AESGCM)",
+      "Integrate keyring module for master key storage (C1)",
+      "Design versioned vault format supporting migration from Fernet fallback",
+      "Add key rotation with DEK envelope encryption",
+      "Implement constant-time secret comparison",
+      "Add audit logging for all vault operations"
+    ],
+    "short_term": [
+      "Add C3 approval integration for credential access",
+      "Implement credential TTL/expiration policy",
+      "Add vault integrity verification (HMAC of entire vault)",
+      "Write all 68 SecurityEngine tests",
+      "Test on Windows/macOS/Linux keyring backends"
+    ],
+    "long_term": [
+      "Hardware security module (TPM/HSM) integration for master key",
+      "Remote attestation of vault integrity",
+      "Threshold secret sharing for master key backup",
+      "Formal verification of key rotation protocol"
+    ]
+  },
+
+  "compliance_check": {
+    "AES_GCM_not_hashlib": "NOT_IMPLEMENTED - Current fallback uses Fernet (AES-128-CTR+HMAC). Requirement: AES-256-GCM via cryptography.hazmat",
+    "authenticated_encryption_verified": "PARTIAL - Fernet provides AEAD but wrong algorithm. SecurityEngine must use AES-GCM",
+    "key_storage_secure": "FAIL - Plaintext key file. Requirement: OS keyring (C1)",
+    "key_rotation_without_data_loss": "NOT_IMPLEMENTED - No rotation mechanism. Requirement: C3",
+    "plaintext_leakage_prevention": "PARTIAL - Output redaction only. No memory protection, no audit redaction",
+    "approval_integration": "FAIL - browser_vault bypasses approval. Requirement: P1, P2, P3",
+    "audit_logging": "NOT_IMPLEMENTED - Requirement: A1, A2, A3"
+  }
+}

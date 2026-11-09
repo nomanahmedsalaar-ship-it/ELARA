@@ -138,11 +138,19 @@ class HippocampusCell(BioCell):
     # ------------------------------------------------------------------ consent
 
     def request_consent(self, layer: MemoryLayer | str, scope: str = "all") -> bool:
-        """Grant consent for a memory layer. Returns True when granted.
+        """Request consent for a memory layer. Returns True if already granted, else marks pending and returns False."""
+        layer = self._coerce_layer(layer)
+        if self._consent.get(layer) == ConsentStatus.GRANTED:
+            return True
+        self._consent[layer] = ConsentStatus.PENDING
+        self._consent_scopes = getattr(self, "_consent_scopes", {})
+        self._consent_scopes[layer] = scope
+        return False
 
-        Mirrors ``LayeredMemory.request_consent``: in the current
-        implementation consent is auto-granted (a real implementation would
-        prompt the user).
+    def grant_consent(self, layer: MemoryLayer | str, scope: str = "all") -> bool:
+        """Explicitly grant consent for a memory layer.
+
+        Returns True for convenience.
         """
         layer = self._coerce_layer(layer)
         self._consent[layer] = ConsentStatus.GRANTED

@@ -32,13 +32,13 @@ class ToolExecutor:
 
         arguments = arguments or {}
 
-        # file_edit is intentionally approval-gated at the executor boundary.
+        # file_edit and terminal are approval-gated at the executor boundary.
         # Internal trusted pipelines pass an explicit ToolApproval.
-        if tool.name == "file_edit" and approval is None:
+        if tool.name in ("file_edit", "terminal") and approval is None:
             return ToolResult(
                 success=False,
                 output="",
-                error="file_edit requires explicit approval",
+                error=f"{tool.name} requires explicit approval",
             )
 
         validation_errors = tool.schema.validate(arguments)

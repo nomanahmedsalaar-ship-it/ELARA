@@ -1,5 +1,8 @@
+import json
+import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 from enum import StrEnum
 
@@ -68,6 +71,8 @@ class LayeredMemory:
             layer: MemoryConsent(layer=layer)
             for layer in MemoryLayer
         }
+        # Load persisted consents if present (overwrites defaults)
+        self.load_consent()
 
         # Memory layers
         self.working = WorkingMemory(max_entries=working_max_entries)
@@ -94,15 +99,26 @@ class LayeredMemory:
     # ==================== CONSENT MANAGEMENT ====================
 
     def request_consent(self, layer: MemoryLayer, scope: str = "all") -> bool:
-        """Request user consent for a memory layer. Returns True if granted."""
+        """Request user consent for a memory layer. Returns True only if
+        consent is already granted; otherwise marks the layer as PENDING
+        and returns False.
+
+        Use ``grant_consent()`` to explicitly grant after the user approves.
+        """
         consent = self._consents[layer]
         if consent.status == ConsentStatus.GRANTED:
             return True
-        # In a real implementation, this would prompt the user
-        # For now, auto-grant for testing
+        consent.status = ConsentStatus.PENDING
+        consent.scope = scope
+        return False
+
+    def grant_consent(self, layer: MemoryLayer, scope: str = "all") -> bool:
+        """Explicitly grant consent for a memory layer and persist it."""
+        consent = self._consents[layer]
         consent.status = ConsentStatus.GRANTED
         consent.granted_at = datetime.now(timezone.utc)
         consent.scope = scope
+        self._persist_consent()
         return True
 
     def check_consent(self, layer: MemoryLayer) -> bool:
@@ -244,6 +260,41 @@ class LayeredMemory:
             return False
         self.writer.save(content, category=category)
         return True
+
+    def _persist_consent(self) -> None:
+        """Persist consent records to the workspace data directory."""
+        filename = Path(self.workspace_path) / "data" / "consent.json"
+        filename.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            data = {layer.value: {
+                "status": consent.status.value,
+                "scope": consent.scope,
+                "granted_at": consent.granted_at.isoformat() if consent.granted_at else None
+            } for layer, consent in self._consents.items()}
+        except Exception:
+            # Ensure no failure if storing
+            return
+        json.dump({"schema_version": 1, "consents": data}, filename.open("w", encoding="utf-8"), indent=2)
+
+    def load_consent(self) -> None:
+        """Load existing consent records if persistence file exists."""
+        filename = Path(self.workspace_path) / "data" / "consent.json"
+        if not filename.exists():
+            return
+        try:
+            with filename.open("r", encoding="utf-8") as f:
+                payload = json.load(f)
+            for layer_str, props in payload.get("consents", {}).items():
+                layer = MemoryLayer(layer_str)
+                cons = self._consents.get(layer)
+                if cons:
+                    cons.status = ConsentStatus(props.get("status", "not_requested"))
+                    cons.scope = props.get("scope", "all")
+                    granted_str = props.get("granted_at")
+                    cons.granted_at = datetime.fromisoformat(granted_str) if granted_str else None
+        except Exception:
+            # If load fails silently, use defaults
+            pass
 
     # ==================== UNIFIED RETRIEVAL ====================
 

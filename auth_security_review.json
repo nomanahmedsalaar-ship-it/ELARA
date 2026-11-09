@@ -1,0 +1,533 @@
+{
+  "meta": {
+    "audit_date": "2026-11-08",
+    "scope": "JWT validation, voice endpoint authentication, token expiration, unauthorized access",
+    "files_reviewed": [
+      "src/elara/api/auth_routes.py",
+      "src/elara/api/server.py",
+      "src/elara/api/visual_routes.py",
+      "tests/test_approval_integration.py",
+      "tests/tasks/test_task_security.py",
+      "SECURITY_RELIABILITY_SPEC.md"
+    ],
+    "review_type": "read-only"
+  },
+  "existing_security_tests": [
+    {
+      "id": "SEC-01",
+      "name": "ToolExecutor NOT called when approval rejected",
+      "category": "approval_gate",
+      "file": "test_approval_integration.py::TestApprovalDeniedExecutorNotCalled",
+      "status": "pass",
+      "description": "Verifies executor is not invoked when approval is denied"
+    },
+    {
+      "id": "SEC-02",
+      "name": "ToolExecutor IS called when valid approval granted",
+      "category": "approval_gate",
+      "file": "test_approval_integration.py::TestValidApprovalExecutorCalled",
+      "status": "pass",
+      "description": "Verifies executor executes after valid YES/APPROVE/CONFIRM/CONFIRMED/GO tokens"
+    },
+    {
+      "id": "SEC-03",
+      "name": "Action binding enforced (delete != edit)",
+      "category": "approval_gate",
+      "file": "test_approval_integration.py::TestActionBinding",
+      "status": "pass",
+      "description": "Approval for file_delete cannot authorize file_edit and vice versa"
+    },
+    {
+      "id": "SEC-04",
+      "name": "Request binding enforced (target A != target B)",
+      "category": "approval_gate",
+      "file": "test_approval_integration.py::TestRequestBinding",
+      "status": "pass",
+      "description": "Approval for request A cannot be reused for request B with different target"
+    },
+    {
+      "id": "SEC-05",
+      "name": "Single-use enforcement (consumed approvals rejected)",
+      "category": "approval_gate",
+      "file": "test_approval_integration.py::TestSingleUseEnforcement",
+      "status": "pass",
+      "description": "First approval use succeeds; second use on same request_id returns CONSUMED"
+    },
+    {
+      "id": "SEC-06",
+      "name": "Expiry enforcement (expired approvals rejected)",
+      "category": "approval_gate",
+      "file": "test_approval_integration.py::TestExpiryEnforcement",
+      "status": "pass",
+      "description": "Requests with 0-second expiry are rejected as EXPIRED after sleep"
+    },
+    {
+      "id": "SEC-07",
+      "name": "Conditional language blocks execution (YES but wait, OK, etc.)",
+      "category": "approval_gate",
+      "file": "test_approval_integration.py::TestConditionalLanguageBlocks",
+      "status": "pass",
+      "description": "12+ conditional/ambiguous response variants all return REJECTED"
+    },
+    {
+      "id": "SEC-08",
+      "name": "Hard-coded ToolApproval(approved=True) blocked",
+      "category": "approval_gate",
+      "file": "test_approval_integration.py::TestApprovalDeniedExecutorNotCalled::test_hardcoded_approval_blocked_no_executor",
+      "status": "pass",
+      "description": "Direct instantiation of ToolApproval bypass is rejected by safety policy"
+    },
+    {
+      "id": "SEC-09",
+      "name": "SQL injection prevention in task goals/metadata",
+      "category": "input_validation",
+      "file": "tests/tasks/test_task_security.py::TestSQLSafety",
+      "status": "pass",
+      "description": "Malicious SQL payloads in goal/metadata stored safely via parameterized queries"
+    },
+    {
+      "id": "SEC-10",
+      "name": "Task state integrity (terminal states immutable)",
+      "category": "state_integrity",
+      "file": "tests/tasks/test_task_security.py::TestTaskStatusIntegrity",
+      "status": "pass",
+      "description": "COMPLETED/FAILED/CANCELLED tasks reject further transitions"
+    }
+  ],
+  "findings": [
+    {
+      "id": "FIND-001",
+      "severity": "HIGH",
+      "category": "auth_missing",
+      "title": "Voice endpoints lack explicit authentication/authorization checks",
+      "details": "POST /v1/voice/speak, /v1/voice/interrupt, /v1/voice/language, GET /v1/voice/status (visual_routes.py:149-193) rely solely on the API-key middleware at server.py:124-139. No JWT validation, no role check, no rate limiting. If ELARA_API_KEY is unset, these endpoints are completely open.",
+      "evidence": [
+        "visual_routes.py:149-193 - voice endpoints use @router.post/@router.get with no Depends(auth)",
+        "server.py:131-138 - api_key_middleware only checks X-API-Key when _API_KEY is set",
+        "auth_routes.py - JWT validation exists but is not wired into visual_routes"
+      ],
+      "risk": "Unauthenticated users can trigger TTS, interrupt voice, change language, or query voice status. Potential for DoS (queue flooding), audio spam, or information disclosure via /voice/status."
+    },
+    {
+      "id": "FIND-002",
+      "severity": "HIGH",
+      "category": "auth_missing",
+      "title": "WebSocket /v1/visuals/live has no authentication",
+      "details": "The WebSocket endpoint at visual_routes.py:253-308 accepts connections without any auth check. It broadcasts real system events (town_snapshot, hologram_state, voice_event) and accepts client messages (voice_text, voice_switch, voice_interrupt) that directly control the VoiceController.",
+      "evidence": [
+        "visual_routes.py:253-308 - @app.websocket('/v1/visuals/live') no auth",
+        "visual_routes.py:285-294 - client messages directly invoke voice_controller.speak/interrupt/set_language"
+      ],
+      "risk": "Unauthenticated WebSocket clients can inject voice commands, intercept real-time system events, and control the hologram/voice pipeline."
+    },
+    {
+      "id": "FIND-003",
+      "severity": "MEDIUM",
+      "category": "jwt_weakness",
+      "title": "JWT uses HS256 with no algorithm confusion protection",
+      "details": "auth_routes.py:110 decodes with algorithms=['HS256'] which prevents algorithm confusion, but the secret is loaded from ELARA_JWT_SECRET env var with no rotation mechanism. Tokens expire in 7 days (auth_routes.py:102) with no refresh token pattern.",
+      "evidence": [
+        "auth_routes.py:96-104 - _create_access_token uses HS256, 7-day expiry",
+        "auth_routes.py:107-115 - _decode_access_token specifies algorithms=['HS256']",
+        "auth_routes.py:86-93 - _get_jwt_secret() raises RuntimeError if unset"
+      ],
+      "risk": "Long-lived tokens (7 days) increase blast radius if leaked. No token rotation means compromised secrets persist until manual rotation. No 'aud' or 'iss' claims for token binding."
+    },
+    {
+      "id": "FIND-004",
+      "severity": "MEDIUM",
+      "category": "jwt_weakness",
+      "title": "In-memory user store with no persistence or backup",
+      "details": "auth_routes.py:65 uses a global dict _users protected by threading.Lock. On restart, all users are lost except the seeded default admin (admin@elara.local / admin123). No SQLite migration implemented despite comment 'SQLite migration-ready'.",
+      "evidence": [
+        "auth_routes.py:64-65 - _users_lock and _users dict",
+        "auth_routes.py:68-79 - _ensure_default_users seeds admin with weak password",
+        "auth_routes.py:1 - docstring says 'SQLite migration-ready'"
+      ],
+      "risk": "Default admin credentials (admin123) are a critical vulnerability if deployed unchanged. User registrations lost on restart breaks auth continuity."
+    },
+    {
+      "id": "FIND-005",
+      "severity": "MEDIUM",
+      "category": "auth_bypass",
+      "title": "API key middleware allows X-API-Key as bearer token fallback in /v1/auth/me",
+      "details": "auth_routes.py:221-226 accepts Authorization: Bearer <token> OR X-API-Key header. This conflates API keys (service-to-service) with JWTs (user sessions). An API key valid for /v1/* endpoints could be used to call /v1/auth/me and retrieve user info.",
+      "evidence": [
+        "auth_routes.py:221-226 - get_current_user accepts both Authorization: Bearer and X-API-Key",
+        "server.py:132-138 - api_key_middleware validates X-API-Key for /v1/*"
+      ],
+      "risk": "Service API keys can impersonate users for /v1/auth/me. Confusion between authentication mechanisms."
+    },
+    {
+      "id": "FIND-006",
+      "severity": "LOW",
+      "category": "auth_missing",
+      "title": "No rate limiting on auth endpoints",
+      "details": "POST /v1/auth/login and /v1/auth/register have no rate limiting. An attacker can brute-force passwords or enumerate emails.",
+      "evidence": [
+        "auth_routes.py:168-197 - register endpoint",
+        "auth_routes.py:199-216 - login endpoint",
+        "server.py - no slowapi or similar middleware"
+      ],
+      "risk": "Credential stuffing, password spraying, email enumeration attacks."
+    },
+    {
+      "id": "FIND-007",
+      "severity": "LOW",
+      "category": "token_expiration",
+      "title": "Token expiration not enforced on WebSocket connections",
+      "details": "WebSocket /v1/visuals/live and /ws/live have no token validation at connection time or during the session. A JWT could expire mid-session but the WebSocket stays open.",
+      "evidence": [
+        "visual_routes.py:253-308 - visuals_live WebSocket no auth",
+        "server.py:284-401 - live WebSocket only checks gemini_api_key"
+      ],
+      "risk": "Stale sessions remain active past token expiry. No re-authentication on long-lived connections."
+    },
+    {
+      "id": "FIND-008",
+      "severity": "HIGH",
+      "category": "auth_bypass",
+      "title": "Visual routes (town, log, hologram) also lack explicit auth",
+      "details": "GET /v1/visuals/town, /v1/visuals/log, /v1/visuals/hologram/state, POST /v1/visuals/hologram/arrive, /v1/visuals/hologram/dismiss all mounted under the same router prefix but have no individual auth checks. They rely entirely on the API-key middleware.",
+      "evidence": [
+        "visual_routes.py:72-146 - all visual REST endpoints",
+        "server.py:131 - protected_prefixes includes /v1/"
+      ],
+      "risk": "If ELARA_API_KEY is unset (common in dev), all visual endpoints are public. Information disclosure of agent roster, task state, system events, and hologram control."
+    }
+  ],
+  "implementation_risks": [
+    {
+      "id": "RISK-001",
+      "title": "Dual auth system confusion (API key + JWT)",
+      "description": "The codebase has two independent auth mechanisms: X-API-Key middleware (service-level) and JWT Bearer tokens (user-level). They protect overlapping path prefixes (/v1/*) but with different semantics. This creates ambiguity: which auth is required for which endpoint? The /v1/auth/me endpoint accepts both, conflating the two models.",
+      "impact": "HIGH",
+      "likelihood": "HIGH",
+      "mitigation": "Unify auth: use JWT for all /v1/* endpoints. Deprecate X-API-Key or restrict it to a specific /v1/service/* prefix. Add a clear auth architecture document."
+    },
+    {
+      "id": "RISK-002",
+      "title": "Default admin credentials in production",
+      "description": "_ensure_default_users() creates admin@elara.local with password 'admin123' (hashed but known). If deployed without changing this, attackers have immediate admin access.",
+      "impact": "CRITICAL",
+      "likelihood": "MEDIUM",
+      "mitigation": "Require ELARA_ADMIN_PASSWORD env var on first startup. Refuse to start if default credentials detected in production mode. Add a 'force password change on first login' flow."
+    },
+    {
+      "id": "RISK-003",
+      "title": "No token revocation mechanism",
+      "description": "JWTs are stateless with 7-day expiry. No blocklist, no refresh tokens, no way to invalidate a compromised token before expiry. Logout only works client-side.",
+      "impact": "HIGH",
+      "likelihood": "HIGH",
+      "mitigation": "Implement token blocklist in Redis/SQLite with short TTL. Add /v1/auth/logout that adds token jti to blocklist. Issue short-lived access tokens (15-30 min) + refresh tokens."
+    },
+    {
+      "id": "RISK-004",
+      "title": "WebSocket auth gap",
+      "description": "Two WebSocket endpoints (/v1/visuals/live, /ws/live) accept connections without any authentication. They expose real-time system events and accept control messages.",
+      "impact": "HIGH",
+      "likelihood": "HIGH",
+      "mitigation": "Require JWT in WebSocket handshake (query param or subprotocol). Validate token on connect and periodically during session. Reject messages from unauthenticated connections."
+    },
+    {
+      "id": "RISK-005",
+      "title": "In-memory user store not production-ready",
+      "description": "Global dict with threading.Lock loses all users on restart. No persistence, no horizontal scaling, no audit trail of user changes.",
+      "impact": "MEDIUM",
+      "likelihood": "HIGH",
+      "mitigation": "Implement SQLite backend as noted in docstring. Add user management API (list, update role, deactivate). Audit log all auth changes."
+    },
+    {
+      "id": "RISK-006",
+      "title": "No password complexity or breach checking",
+      "description": "RegisterRequest only enforces min_length=6. No complexity requirements, no pwned password check (HaveIBeenPwned), no rate limiting on registration.",
+      "impact": "MEDIUM",
+      "likelihood": "MEDIUM",
+      "mitigation": "Add zxcvbn or similar for strength estimation. Integrate HaveIBeenPwned API (k-anonymity). Rate limit /v1/auth/register per IP."
+    },
+    {
+      "id": "RISK-007",
+      "title": "CORS allows all origins with credentials",
+      "description": "server.py:110-116 sets allow_origins=['*'] with allow_credentials=True. This is a misconfiguration - wildcard origins cannot be used with credentials per spec, but some browsers may still send cookies/headers.",
+      "impact": "LOW",
+      "likelihood": "LOW",
+      "mitigation": "Restrict allow_origins to known domains. Set allow_credentials=False if wildcard is needed for dev."
+    }
+  ],
+  "negative_adversarial_edge_case_tests": [
+    {
+      "id": "TEST-NEG-001",
+      "category": "jwt_validation",
+      "name": "Expired JWT rejected",
+      "description": "Generate a token with exp in the past; verify 401 on /v1/auth/me and /v1/voice/* endpoints",
+      "priority": "HIGH",
+      "endpoint": "/v1/auth/me, /v1/voice/speak"
+    },
+    {
+      "id": "TEST-NEG-002",
+      "category": "jwt_validation",
+      "name": "JWT with invalid signature rejected",
+      "description": "Sign token with wrong secret; verify 401",
+      "priority": "HIGH",
+      "endpoint": "/v1/auth/me"
+    },
+    {
+      "id": "TEST-NEG-003",
+      "category": "jwt_validation",
+      "name": "JWT with algorithm confusion (none/RS256) rejected",
+      "description": "Send token with alg=none or alg=RS256; verify HS256 enforcement rejects it",
+      "priority": "HIGH",
+      "endpoint": "/v1/auth/me"
+    },
+    {
+      "id": "TEST-NEG-004",
+      "category": "jwt_validation",
+      "name": "JWT missing 'sub' claim rejected",
+      "description": "Token without subject claim; verify 401",
+      "priority": "MEDIUM",
+      "endpoint": "/v1/auth/me"
+    },
+    {
+      "id": "TEST-NEG-005",
+      "category": "jwt_validation",
+      "name": "JWT with tampered 'role' claim (viewer -> admin) rejected",
+      "description": "Modify role in payload without valid signature; verify rejection",
+      "priority": "HIGH",
+      "endpoint": "/v1/auth/me"
+    },
+    {
+      "id": "TEST-NEG-006",
+      "category": "jwt_validation",
+      "name": "JWT with future 'iat' (issued at) rejected",
+      "description": "Token issued in future; verify clock skew handling",
+      "priority": "LOW",
+      "endpoint": "/v1/auth/me"
+    },
+    {
+      "id": "TEST-NEG-007",
+      "category": "voice_endpoint_auth",
+      "name": "Voice speak without any auth header returns 401",
+      "description": "POST /v1/voice/speak with no Authorization or X-API-Key; expect 401 when ELARA_API_KEY is set",
+      "priority": "HIGH",
+      "endpoint": "/v1/voice/speak"
+    },
+    {
+      "id": "TEST-NEG-008",
+      "category": "voice_endpoint_auth",
+      "name": "Voice speak with invalid API key returns 401",
+      "description": "POST /v1/voice/speak with X-API-Key: wrong; expect 401",
+      "priority": "HIGH",
+      "endpoint": "/v1/voice/speak"
+    },
+    {
+      "id": "TEST-NEG-009",
+      "category": "voice_endpoint_auth",
+      "name": "Voice speak with valid API key but no JWT returns 200 (current behavior - gap)",
+      "description": "Documents current gap: API key alone authorizes voice control without user identity",
+      "priority": "HIGH",
+      "endpoint": "/v1/voice/speak"
+    },
+    {
+      "id": "TEST-NEG-010",
+      "category": "voice_endpoint_auth",
+      "name": "Voice interrupt without auth returns 401",
+      "description": "POST /v1/voice/interrupt no auth; expect 401",
+      "priority": "HIGH",
+      "endpoint": "/v1/voice/interrupt"
+    },
+    {
+      "id": "TEST-NEG-011",
+      "category": "voice_endpoint_auth",
+      "name": "Voice language switch without auth returns 401",
+      "description": "POST /v1/voice/language no auth; expect 401",
+      "priority": "HIGH",
+      "endpoint": "/v1/voice/language"
+    },
+    {
+      "id": "TEST-NEG-012",
+      "category": "voice_endpoint_auth",
+      "name": "Voice status without auth returns 401",
+      "description": "GET /v1/voice/status no auth; expect 401",
+      "priority": "MEDIUM",
+      "endpoint": "/v1/voice/status"
+    },
+    {
+      "id": "TEST-NEG-013",
+      "category": "voice_endpoint_auth",
+      "name": "WebSocket /v1/visuals/live connects without auth (current gap)",
+      "description": "WS connection succeeds without token; receives town_snapshot; can send voice_text to trigger TTS",
+      "priority": "CRITICAL",
+      "endpoint": "WS /v1/visuals/live"
+    },
+    {
+      "id": "TEST-NEG-014",
+      "category": "voice_endpoint_auth",
+      "name": "WebSocket voice_text message injects speech without auth",
+      "description": "Send {'type': 'voice_text', 'text': 'malicious'} over unauthenticated WS; verify TTS triggers",
+      "priority": "CRITICAL",
+      "endpoint": "WS /v1/visuals/live"
+    },
+    {
+      "id": "TEST-NEG-015",
+      "category": "voice_endpoint_auth",
+      "name": "WebSocket voice_interrupt message barges in without auth",
+      "description": "Send {'type': 'voice_interrupt'} over unauthenticated WS; verify interrupt triggers",
+      "priority": "HIGH",
+      "endpoint": "WS /v1/visuals/live"
+    },
+    {
+      "id": "TEST-NEG-016",
+      "category": "token_expiration",
+      "name": "Token expires mid-WebSocket session - connection stays open (current gap)",
+      "description": "Connect with valid token, wait for expiry, verify WS still accepts messages",
+      "priority": "MEDIUM",
+      "endpoint": "WS /v1/visuals/live"
+    },
+    {
+      "id": "TEST-NEG-017",
+      "category": "token_expiration",
+      "name": "Expired token rejected on REST endpoints",
+      "description": "Use expired JWT on /v1/voice/speak; verify 401",
+      "priority": "HIGH",
+      "endpoint": "/v1/voice/speak"
+    },
+    {
+      "id": "TEST-NEG-018",
+      "category": "unauthorized_access",
+      "name": "Viewer role cannot access admin-only endpoints (when RBAC wired)",
+      "description": "Login as viewer, call admin endpoint; expect 403. Currently no RBAC on visual routes.",
+      "priority": "MEDIUM",
+      "endpoint": "/v1/visuals/hologram/arrive"
+    },
+    {
+      "id": "TEST-NEG-019",
+      "category": "unauthorized_access",
+      "name": "API key from service A cannot call /v1/auth/me as user B",
+      "description": "Use X-API-Key on /v1/auth/me; verify it returns service identity not user identity (current conflation)",
+      "priority": "MEDIUM",
+      "endpoint": "/v1/auth/me"
+    },
+    {
+      "id": "TEST-NEG-020",
+      "category": "unauthorized_access",
+      "name": "Brute force login - rate limiting enforcement",
+      "description": "10 failed logins in 60s; expect 429. Currently no rate limiting.",
+      "priority": "HIGH",
+      "endpoint": "/v1/auth/login"
+    },
+    {
+      "id": "TEST-NEG-021",
+      "category": "unauthorized_access",
+      "name": "Email enumeration via register endpoint",
+      "description": "Register existing email; verify error message doesn't reveal existence (currently returns 409 'Email already registered')",
+      "priority": "MEDIUM",
+      "endpoint": "/v1/auth/register"
+    },
+    {
+      "id": "TEST-NEG-022",
+      "category": "unauthorized_access",
+      "name": "Default admin credentials work after deployment",
+      "description": "Login as admin@elara.local / admin123 on fresh deploy; expect success (critical vuln)",
+      "priority": "CRITICAL",
+      "endpoint": "/v1/auth/login"
+    },
+    {
+      "id": "TEST-NEG-023",
+      "category": "unauthorized_access",
+      "name": "CORS preflight with credentials from arbitrary origin",
+      "description": "Origin: https://evil.com, credentials: include; verify response headers",
+      "priority": "LOW",
+      "endpoint": "/v1/auth/login"
+    },
+    {
+      "id": "TEST-NEG-024",
+      "category": "jwt_validation",
+      "name": "JWT with missing 'exp' claim (non-expiring) rejected",
+      "description": "Token without expiration; verify rejection or max age enforcement",
+      "priority": "MEDIUM",
+      "endpoint": "/v1/auth/me"
+    },
+    {
+      "id": "TEST-NEG-025",
+      "category": "voice_endpoint_auth",
+      "name": "Visual routes (town, log, hologram) accessible without auth when API key unset",
+      "description": "Unset ELARA_API_KEY, call GET /v1/visuals/town; expect 200 (current gap)",
+      "priority": "HIGH",
+      "endpoint": "/v1/visuals/town"
+    }
+  ],
+  "test_matrix": {
+    "jwt_validation": {
+      "total": 7,
+      "existing": 0,
+      "proposed": 7,
+      "coverage": "0%",
+      "tests": ["TEST-NEG-001", "TEST-NEG-002", "TEST-NEG-003", "TEST-NEG-004", "TEST-NEG-005", "TEST-NEG-006", "TEST-NEG-024"]
+    },
+    "voice_endpoint_auth": {
+      "total": 10,
+      "existing": 0,
+      "proposed": 10,
+      "coverage": "0%",
+      "tests": ["TEST-NEG-007", "TEST-NEG-008", "TEST-NEG-009", "TEST-NEG-010", "TEST-NEG-011", "TEST-NEG-012", "TEST-NEG-013", "TEST-NEG-014", "TEST-NEG-015", "TEST-NEG-025"]
+    },
+    "token_expiration": {
+      "total": 3,
+      "existing": 1,
+      "proposed": 2,
+      "coverage": "33%",
+      "tests": ["SEC-06", "TEST-NEG-016", "TEST-NEG-017"]
+    },
+    "unauthorized_access": {
+      "total": 8,
+      "existing": 0,
+      "proposed": 8,
+      "coverage": "0%",
+      "tests": ["TEST-NEG-018", "TEST-NEG-019", "TEST-NEG-020", "TEST-NEG-021", "TEST-NEG-022", "TEST-NEG-023", "TEST-NEG-009", "TEST-NEG-025"]
+    },
+    "approval_gate": {
+      "total": 8,
+      "existing": 8,
+      "proposed": 0,
+      "coverage": "100%",
+      "tests": ["SEC-01", "SEC-02", "SEC-03", "SEC-04", "SEC-05", "SEC-06", "SEC-07", "SEC-08"]
+    },
+    "input_validation": {
+      "total": 1,
+      "existing": 1,
+      "proposed": 0,
+      "coverage": "100%",
+      "tests": ["SEC-09"]
+    },
+    "state_integrity": {
+      "total": 1,
+      "existing": 1,
+      "proposed": 0,
+      "coverage": "100%",
+      "tests": ["SEC-10"]
+    }
+  },
+  "summary": {
+    "critical_findings": 3,
+    "high_findings": 3,
+    "medium_findings": 2,
+    "low_findings": 1,
+    "total_proposed_tests": 25,
+    "existing_security_tests": 10,
+    "test_coverage_gaps": [
+      "JWT validation: 0% coverage (no tests exist)",
+      "Voice endpoint auth: 0% coverage (no tests exist)",
+      "Token expiration: 33% coverage (only approval expiry tested)",
+      "Unauthorized access: 0% coverage (no tests exist)",
+      "WebSocket auth: 0% coverage (completely untested)"
+    ],
+    "top_priority_fixes": [
+      "Add JWT dependency to visual_routes voice endpoints",
+      "Add WebSocket authentication to /v1/visuals/live",
+      "Remove default admin credentials or require env var",
+      "Implement token revocation/blocklist",
+      "Add rate limiting to auth endpoints",
+      "Unify API key vs JWT auth model"
+    ]
+  }
+}

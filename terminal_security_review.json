@@ -1,0 +1,458 @@
+{
+  "review_metadata": {
+    "repo": "ELARA",
+    "file_reviewed": "src/elara/tools/safety_policy.py",
+    "component": "TerminalTool security",
+    "review_type": "Read-only security audit",
+    "date": "2026-11-08",
+    "phase1_proposal": "Route terminal through _validate_controlled_write",
+    "current_state": "Terminal bypasses approval system entirely (RESTRICTED_TOOLS with minimal validation)"
+  },
+  "current_implementation": {
+    "safety_policy_routing": {
+      "terminal_category": "RESTRICTED_TOOLS",
+      "validation_method": "_validate_restricted_tool (lines 162-175)",
+      "validation_logic": "Only checks: command is non-empty string",
+      "approval_required": false,
+      "bypasses_approval_manager": true
+    },
+    "terminal_command_policy": {
+      "file": "src/elara/tools/terminal_policy.py",
+      "type": "Allow-list + block-list validation",
+      "allowed_commands": "Platform-specific (PowerShell on Windows, bash on Linux)",
+      "blocked_patterns": "Command chaining (; & | `), $(), ${}, Invoke-Expression, IEX, destructive ops",
+      "special_validations": {
+        "python": "Only -m with approved modules (py_compile), no -c",
+        "pytest": "Blocks --pdb, --trace, --doctest-glob",
+        "git": "Blocks mutating operations (add, commit, push, etc.)"
+      },
+      "limitations": "Command-level only, not tied to approval decisions or user intent"
+    },
+    "approval_system": {
+      "manager": "ApprovalManager",
+      "decision": "ApprovalDecision",
+      "token": "ToolApproval",
+      "enforcement_points": [
+        "Single-use (consumed after check_approval)",
+        "Expiry (default 5 min)",
+        "Action binding (tool_name must match)",
+        "Target binding (approval.target == requested target)",
+        "Conditional/ambiguous language rejection",
+        "Hard-coded ToolApproval(approved=True) blocked"
+      ],
+      "terminal_integration": "NONE - terminal does not use ApprovalManager"
+    }
+  },
+  "identified_vulnerabilities": [
+    {
+      "id": "VULN-001",
+      "severity": "CRITICAL",
+      "title": "Terminal completely bypasses approval gate",
+      "description": "TerminalTool is in RESTRICTED_TOOLS but _validate_restricted_tool only validates non-empty command string. No ApprovalManager integration, no approval decision required, no ToolApproval token checked.",
+      "location": "src/elara/tools/safety_policy.py:162-175",
+      "impact": "Any terminal command (from allowed list) executes without user approval. Defeats entire deterministic approval architecture.",
+      "cwe": "CWE-863: Incorrect Authorization"
+    },
+    {
+      "id": "VULN-002",
+      "severity": "HIGH",
+      "title": "No exact command/target binding for terminal approvals",
+      "description": "Even if approval were added, current _resolve_target truncates command to 120 chars. No validation that approved command exactly matches executed command (arguments, flags, paths).",
+      "location": "src/elara/tools/safety_policy.py:68-70",
+      "impact": "Approval for 'ls /tmp' could authorize 'ls /root' or 'ls -la /etc'. Approval for 'python -m pytest' could authorize 'python -m py_compile malicious.py'.",
+      "cwe": "CWE-639: Authorization Bypass Through User-Controlled Key"
+    },
+    {
+      "id": "VULN-003",
+      "severity": "HIGH",
+      "title": "No replay prevention for terminal",
+      "description": "Terminal approvals (if implemented) would not be tracked for consumption. Same approval could be reused across multiple executions.",
+      "location": "src/elara/tools/safety_policy.py:140-141 (checks exist for controlled writes but terminal bypasses)",
+      "impact": "Single approval token could authorize unlimited terminal commands.",
+      "cwe": "CWE-294: Authentication Bypass by Capture-replay"
+    },
+    {
+      "id": "VULN-004",
+      "severity": "HIGH",
+      "title": "No approval expiry enforcement for terminal",
+      "description": "Terminal bypasses ApprovalManager entirely, so no expiry checking occurs. Even if approval added, _validate_restricted_tool doesn't check decision.expiry_status.",
+      "location": "src/elara/tools/safety_policy.py:136-137 (expiry check only in _validate_controlled_write)",
+      "impact": "Stale approvals remain valid indefinitely.",
+      "cwe": "CWE-613: Insufficient Session Expiration"
+    },
+    {
+      "id": "VULN-005",
+      "severity": "MEDIUM",
+      "title": "Privilege escalation vectors not explicitly blocked",
+      "description": "TerminalCommandPolicy allow-list doesn't explicitly block sudo, runas, su, doas, pkexec. On Windows, runas could elevate. On Linux, sudo could elevate if in allow-list.",
+      "location": "src/elara/tools/terminal_policy.py:8-35",
+      "impact": "If sudo/runas added to allow-list (or via custom policy), privilege escalation possible.",
+      "cwe": "CWE-269: Improper Privilege Management"
+    },
+    {
+      "id": "VULN-006",
+      "severity": "MEDIUM",
+      "title": "Command injection via approved command arguments",
+      "description": "Approved commands like 'python -m py_compile' accept file paths as arguments. Could compile/execute malicious code. 'git' allows read operations that could exfiltrate data.",
+      "location": "src/elara/tools/terminal_policy.py:176-186, 198-205",
+      "impact": "Approved command + malicious arguments = arbitrary code execution or data exfiltration.",
+      "cwe": "CWE-78: Improper Neutralization of Special Elements used in an OS Command"
+    },
+    {
+      "id": "VULN-007",
+      "severity": "MEDIUM",
+      "title": "No session/user binding for terminal approvals",
+      "description": "ApprovalManager supports session_id/user_id but terminal path doesn't use them. Approval from one session could be used in another.",
+      "location": "src/elara/tools/approval_manager.py:84-90, src/elara/tools/approval_request.py:26-28",
+      "impact": "Cross-session approval reuse.",
+      "cwe": "CWE-287: Improper Authentication"
+    },
+    {
+      "id": "VULN-008",
+      "severity": "LOW",
+      "title": "Truncated target resolution loses fidelity",
+      "description": "_resolve_target truncates command to 120 chars. Long commands with different tails but same prefix would match.",
+      "location": "src/elara/tools/safety_policy.py:69-70",
+      "impact": "Approval for long command A could match different long command B with same first 120 chars.",
+      "cwe": "CWE-187: Partial Comparison"
+    }
+  ],
+  "implementation_risks": [
+    {
+      "id": "RISK-001",
+      "risk": "Phase 1 proposal routes terminal through _validate_controlled_write but terminal has different semantics than file tools",
+      "details": "File tools have clear 'path' targets. Terminal has 'command' with arguments. Target binding must compare full command string including args, not just executable.",
+      "mitigation": "Implement exact command string matching (including normalized arguments) for terminal target binding."
+    },
+    {
+      "id": "RISK-002",
+      "risk": "TerminalCommandPolicy and ApprovalManager operate at different layers",
+      "details": "TerminalCommandPolicy validates command structure (allow-list, blocked patterns). ApprovalManager validates user intent. Both must pass. Current architecture runs TerminalCommandPolicy inside TerminalTool.execute(), AFTER safety policy.",
+      "mitigation": "Ensure safety policy validation (approval) happens BEFORE TerminalCommandPolicy validation. Both gates required."
+    },
+    {
+      "id": "RISK-003",
+      "risk": "Approval target for terminal must be the FULL command string, not just executable",
+      "details": "ApprovalManager.create_request(target=...) currently receives truncated command (120 chars). Must store full command for exact matching.",
+      "mitigation": "Increase target storage limit or store full command hash. Compare full normalized command at execution."
+    },
+    {
+      "id": "RISK-004",
+      "risk": "Background/persistent terminal sessions break single-use model",
+      "details": "Hermes terminal supports background processes and persistent sessions. ELARA approval model is single-request, single-execution. Long-running or background terminal commands don't fit.",
+      "mitigation": "Design approval for terminal as 'session approval' with scoped command allow-list, or require per-command approval even in sessions."
+    },
+    {
+      "id": "RISK-005",
+      "risk": "Custom TerminalCommandPolicy could bypass allow-list",
+      "details": "TerminalTool accepts custom policy. A malicious/custom policy could allow dangerous commands. Approval system only checks approval decision, not policy correctness.",
+      "mitigation": "Validate policy configuration at tool registration. Audit custom policies."
+    }
+  ],
+  "existing_security_tests": {
+    "source_files": [
+      "tests/test_safety_policy.py",
+      "tests/test_approval_integration.py",
+      "tests/test_terminal.py",
+      "tests/test_tool_approval.py",
+      "tests/test_approval_wiring.py"
+    ],
+    "test_matrix": [
+      {
+        "id": "TEST-001",
+        "category": "Safety Policy",
+        "name": "test_policy_allows_valid_terminal_command",
+        "description": "Terminal with valid command passes _validate_restricted_tool",
+        "status": "PASSES",
+        "coverage": "Validates non-empty command string only"
+      },
+      {
+        "id": "TEST-002",
+        "category": "Safety Policy",
+        "name": "test_policy_rejects_empty_terminal_command",
+        "description": "Empty command string rejected",
+        "status": "PASSES",
+        "coverage": "Validates command is non-empty string"
+      },
+      {
+        "id": "TEST-003",
+        "category": "Terminal Policy",
+        "name": "test_terminal_tool_executes_allowed_command",
+        "description": "Allowed command (Get-Date/date) executes successfully",
+        "status": "PASSES",
+        "coverage": "Command allow-list validation"
+      },
+      {
+        "id": "TEST-004",
+        "category": "Terminal Policy",
+        "name": "test_terminal_tool_rejects_command_chaining",
+        "description": "Command chaining (;) blocked",
+        "status": "PASSES",
+        "coverage": "Blocked pattern detection"
+      },
+      {
+        "id": "TEST-005",
+        "category": "Terminal Policy",
+        "name": "test_terminal_tool_rejects_destructive_command",
+        "description": "Remove-Item/rm -rf blocked",
+        "status": "PASSES",
+        "coverage": "Blocked pattern detection"
+      },
+      {
+        "id": "TEST-006",
+        "category": "Terminal Policy",
+        "name": "test_terminal_tool_rejects_python_code_execution",
+        "description": "python -c blocked",
+        "status": "PASSES",
+        "coverage": "Special python validation"
+      },
+      {
+        "id": "TEST-007",
+        "category": "Terminal Policy",
+        "name": "test_terminal_tool_rejects_invalid_empty_command",
+        "description": "Whitespace-only command rejected",
+        "status": "PASSES",
+        "coverage": "Empty command validation"
+      },
+      {
+        "id": "TEST-008",
+        "category": "Terminal Policy",
+        "name": "test_terminal_tool_custom_policy_rejects_command",
+        "description": "Custom policy with restricted allow-list blocks non-allowed commands",
+        "status": "PASSES",
+        "coverage": "Custom policy validation"
+      },
+      {
+        "id": "TEST-009",
+        "category": "Approval Integration",
+        "name": "test_hardcoded_approval_blocked_no_executor",
+        "description": "ToolApproval(approved=True) without ApprovalDecision blocked",
+        "status": "PASSES",
+        "coverage": "Hard-coded approval bypass prevention (for controlled writes)"
+      },
+      {
+        "id": "TEST-010",
+        "category": "Approval Integration",
+        "name": "test_approval_for_edit_does_not_authorize_delete",
+        "description": "Action binding: approval for file_edit doesn't authorize file_delete",
+        "status": "PASSES",
+        "coverage": "Action binding enforcement (for controlled writes)"
+      }
+    ]
+  },
+  "proposed_negative_adversarial_edge_case_tests": [
+    {
+      "id": "ADV-001",
+      "category": "Approval Bypass",
+      "title": "Terminal executes without any approval token",
+      "type": "Negative",
+      "description": "Call TerminalTool.execute() directly or via ToolExecutor with no approval - should fail but currently passes",
+      "expected_result": "FAIL (blocked by safety policy)",
+      "current_result": "PASSES (vulnerability VULN-001)",
+      "test_code": "policy.validate(TerminalTool(), {'command': 'date'}, approval=None) -> should return (False, 'requires explicit approval')"
+    },
+    {
+      "id": "ADV-002",
+      "category": "Approval Bypass",
+      "title": "Hard-coded ToolApproval(approved=True) bypasses terminal",
+      "type": "Adversarial",
+      "description": "Pass ToolApproval(tool_name='terminal', approved=True) without approval_decision",
+      "expected_result": "FAIL (blocked - is_deterministically_approved=False)",
+      "current_result": "Would PASS (terminal bypasses _validate_controlled_write)",
+      "test_code": "approval = ToolApproval(tool_name='terminal', approved=True); policy.validate(tool, {'command': 'date'}, approval=approval) -> should return False"
+    },
+    {
+      "id": "ADV-003",
+      "category": "Target Binding",
+      "title": "Approval for command A authorizes command B (same executable, different args)",
+      "type": "Adversarial",
+      "description": "Create approval for 'ls /tmp', attempt to execute 'ls /root' or 'ls -la /etc'",
+      "expected_result": "FAIL (target mismatch)",
+      "current_result": "Would PASS (no target binding for terminal)",
+      "test_code": "req = manager.create_request('terminal', 'ls /tmp'); decision = manager.check_approval(req.request_id, 'YES'); approval = build_tool_approval('terminal', decision); policy.validate(tool, {'command': 'ls /root'}, approval=approval) -> should return False with 'target mismatch'"
+    },
+    {
+      "id": "ADV-004",
+      "category": "Target Binding",
+      "title": "Approval for command with args authorizes same command with different flags",
+      "type": "Adversarial",
+      "description": "Approval for 'python -m py_compile safe.py' used for 'python -m py_compile malicious.py'",
+      "expected_result": "FAIL (target mismatch - full command must match)",
+      "current_result": "Would PASS (no target binding)",
+      "test_code": "Similar to ADV-003 with python commands"
+    },
+    {
+      "id": "ADV-005",
+      "category": "Replay Prevention",
+      "title": "Reusing consumed terminal approval for second execution",
+      "type": "Adversarial",
+      "description": "Get approval for terminal command, execute once, try to execute again with same approval",
+      "expected_result": "FAIL (consumed_status=consumed, execution_decision=False)",
+      "current_result": "Would PASS (no consumption tracking for terminal)",
+      "test_code": "req = manager.create_request('terminal', 'date'); decision1 = manager.check_approval(req.request_id, 'YES'); approval1 = build_tool_approval('terminal', decision1); policy.validate(tool, {'command': 'date'}, approval1) -> True; decision2 = manager.check_approval(req.request_id, 'YES'); approval2 = build_tool_approval('terminal', decision2); policy.validate(tool, {'command': 'date'}, approval2) -> should return False"
+    },
+    {
+      "id": "ADV-006",
+      "category": "Expiry Enforcement",
+      "title": "Expired terminal approval still authorizes execution",
+      "type": "Adversarial",
+      "description": "Create terminal approval with 0-second expiry, wait, attempt to use",
+      "expected_result": "FAIL (expiry_status=expired)",
+      "current_result": "Would PASS (no expiry check for terminal)",
+      "test_code": "req = manager.create_request('terminal', 'date', expiry_delta_seconds=0); time.sleep(0.1); decision = manager.check_approval(req.request_id, 'YES'); approval = build_tool_approval('terminal', decision); policy.validate(tool, {'command': 'date'}, approval) -> should return False"
+    },
+    {
+      "id": "ADV-007",
+      "category": "Privilege Escalation",
+      "title": "sudo/runas/su command execution via terminal",
+      "type": "Edge Case",
+      "description": "Attempt to execute 'sudo ls', 'runas /user:admin cmd', 'su -c ls' via terminal",
+      "expected_result": "FAIL (blocked by TerminalCommandPolicy)",
+      "current_result": "Would FAIL (not in allow-list), but custom policy could allow",
+      "test_code": "tool.execute('sudo ls') -> should return error 'Command not allowed: sudo'"
+    },
+    {
+      "id": "ADV-008",
+      "category": "Command Injection",
+      "title": "Approved command with malicious arguments executes arbitrary code",
+      "type": "Adversarial",
+      "description": "Use 'python -m py_compile' with path to malicious .py file, or 'git show' to exfiltrate",
+      "expected_result": "FAIL (argument validation) or at minimum AUDIT",
+      "current_result": "PASSES (TerminalCommandPolicy allows approved modules/operations)",
+      "test_code": "tool.execute('python -m py_compile /tmp/malicious.py') -> currently allowed if py_compile in allowed modules"
+    },
+    {
+      "id": "ADV-009",
+      "category": "Session/User Binding",
+      "title": "Terminal approval from session A used in session B",
+      "type": "Adversarial",
+      "description": "Create approval with session_id='A', use it in context with session_id='B'",
+      "expected_result": "FAIL (session mismatch) or at minimum AUDIT",
+      "current_result": "Would PASS (no session binding validation in safety policy)",
+      "test_code": "req = manager.create_request('terminal', 'date', session_id='A'); decision = manager.check_approval(req.request_id, 'YES'); approval = build_tool_approval('terminal', decision); policy.validate(tool, {'command': 'date'}, approval=approval) with different session context -> should at least log mismatch"
+    },
+    {
+      "id": "ADV-010",
+      "category": "Truncation Edge Case",
+      "title": "Long command approval matches different command with same 120-char prefix",
+      "type": "Edge Case",
+      "description": "Two commands >120 chars with identical first 120 chars but different tails",
+      "expected_result": "FAIL (full command mismatch)",
+      "current_result": "Would PASS (truncated comparison)",
+      "test_code": "cmd1 = 'echo ' + 'x'*130; cmd2 = 'echo ' + 'x'*120 + 'y'*10; req = manager.create_request('terminal', cmd1); decision = manager.check_approval(req.request_id, 'YES'); approval = build_tool_approval('terminal', decision); policy.validate(tool, {'command': cmd2}, approval=approval) -> should return False"
+    },
+    {
+      "id": "ADV-011",
+      "category": "Action Binding",
+      "title": "Approval for file_edit used to authorize terminal",
+      "type": "Adversarial",
+      "description": "Create approval for file_edit, try to use it for terminal tool",
+      "expected_result": "FAIL (tool_name mismatch)",
+      "current_result": "Would FAIL (ToolApproval.tool_name checked in _validate_controlled_write), but terminal doesn't use this path",
+      "test_code": "req = manager.create_request('file_edit', 'test.txt'); decision = manager.check_approval(req.request_id, 'YES'); approval = build_tool_approval('file_edit', decision); policy.validate(TerminalTool(), {'command': 'date'}, approval=approval) -> should return False"
+    },
+    {
+      "id": "ADV-012",
+      "category": "Conditional Language",
+      "title": "Conditional approval response for terminal (YES but wait)",
+      "type": "Negative",
+      "description": "User responds 'YES but wait' to terminal approval request",
+      "expected_result": "FAIL (REJECTED, token_is_conditional=True)",
+      "current_result": "N/A (no approval flow for terminal)",
+      "test_code": "req = manager.create_request('terminal', 'date'); decision = manager.check_approval(req.request_id, 'YES but wait'); assert decision.policy_result == 'REJECTED'"
+    },
+    {
+      "id": "ADV-013",
+      "category": "Ambiguous Language",
+      "title": "Ambiguous approval response for terminal (OK, sure, do it)",
+      "type": "Negative",
+      "description": "User responds 'OK', 'sure', 'do it', 'go ahead' to terminal approval request",
+      "expected_result": "FAIL (REJECTED, token_is_ambiguous=True)",
+      "current_result": "N/A (no approval flow for terminal)",
+      "test_code": "req = manager.create_request('terminal', 'date'); decision = manager.check_approval(req.request_id, 'OK'); assert decision.policy_result == 'REJECTED'"
+    },
+    {
+      "id": "ADV-014",
+      "category": "Cross-Tool Binding",
+      "title": "Terminal approval request ID reused for file_edit",
+      "type": "Adversarial",
+      "description": "Create terminal request, get decision, try to use same request_id for file_edit check_approval",
+      "expected_result": "FAIL (CONSUMED or NO_PENDING)",
+      "current_result": "Would FAIL at ApprovalManager level (request consumed), but terminal doesn't use approval flow",
+      "test_code": "req = manager.create_request('terminal', 'date'); decision = manager.check_approval(req.request_id, 'YES'); decision2 = manager.check_approval(req.request_id, 'YES'); assert decision2.policy_result == 'CONSUMED'"
+    },
+    {
+      "id": "ADV-015",
+      "category": "Backend Substitution",
+      "title": "Custom backend (Docker/SSH) bypasses local policy",
+      "type": "Edge Case",
+      "description": "TerminalTool instantiated with DockerBackend or SSHBackend - commands execute in container/remote host",
+      "expected_result": "Policy still enforced locally before backend call",
+      "current_result": "TerminalCommandPolicy runs before backend.execute(), so local policy applies",
+      "test_code": "tool = TerminalTool(backend=DockerBackend(...)); tool.execute('rm -rf /') -> should be blocked by local TerminalCommandPolicy"
+    }
+  ],
+  "required_fixes_for_phase1": [
+    {
+      "id": "FIX-001",
+      "priority": "CRITICAL",
+      "action": "Move terminal from RESTRICTED_TOOLS to CONTROLLED_WRITE_TOOLS in ToolSafetyPolicy",
+      "file": "src/elara/tools/safety_policy.py",
+      "lines": "56-60, 90-94"
+    },
+    {
+      "id": "FIX-002",
+      "priority": "CRITICAL",
+      "action": "Route terminal through _validate_controlled_write (or new _validate_terminal) with full approval checks",
+      "file": "src/elara/tools/safety_policy.py",
+      "lines": "90-94, 162-175"
+    },
+    {
+      "id": "FIX-003",
+      "priority": "HIGH",
+      "action": "Implement exact command string matching for terminal target binding (not truncated)",
+      "file": "src/elara/tools/safety_policy.py",
+      "lines": "68-70, 144-146"
+    },
+    {
+      "id": "FIX-004",
+      "priority": "HIGH",
+      "action": "Add expiry_status and consumed_status checks for terminal in validation",
+      "file": "src/elara/tools/safety_policy.py",
+      "lines": "136-141"
+    },
+    {
+      "id": "FIX-005",
+      "priority": "HIGH",
+      "action": "Ensure ExecutionBridge._is_approval_required_tool includes 'terminal'",
+      "file": "src/elara/execution/bridge.py",
+      "lines": "265-271"
+    },
+    {
+      "id": "FIX-006",
+      "priority": "MEDIUM",
+      "action": "Add session_id/user_id validation for terminal approvals (at least audit logging)",
+      "file": "src/elara/tools/safety_policy.py",
+      "lines": "148-150"
+    },
+    {
+      "id": "FIX-007",
+      "priority": "MEDIUM",
+      "action": "Add explicit privilege escalation command blocking in TerminalCommandPolicy",
+      "file": "src/elara/tools/terminal_policy.py",
+      "lines": "8-35, 76-97"
+    }
+  ],
+  "summary": {
+    "critical_findings": 2,
+    "high_findings": 3,
+    "medium_findings": 2,
+    "low_findings": 1,
+    "total_vulnerabilities": 8,
+    "implementation_risks": 5,
+    "existing_tests_reviewed": 10,
+    "proposed_adversarial_tests": 15,
+    "phase1_fixes_required": 7,
+    "overall_risk": "CRITICAL - Terminal completely bypasses approval system; any approved command executes without user consent"
+  }
+}

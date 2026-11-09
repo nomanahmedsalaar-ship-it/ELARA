@@ -1,0 +1,641 @@
+{
+  "review_metadata": {
+    "reviewer": "Security Guardian Review Agent",
+    "date": "2026-11-08",
+    "scope": "Independent enforcement review of ELARA Security Guardian / SecurityEngine",
+    "mode": "read-only audit",
+    "repository_state": "Phase 9 complete, SecurityEngine not yet implemented (empty module)"
+  },
+  "executive_summary": {
+    "overall_risk_level": "CRITICAL",
+    "key_finding": "SecurityEngine module exists but is empty (0 bytes). BrowserVault tool and browser tools attempt to import SecurityEngine at runtime and fail silently, operating without any credential encryption or audit trail. The deterministic approval policy is well-designed but only enforced at the ToolSafetyPolicy layer \u2014 no independent Security Guardian process exists to prevent bypass by ELARA core or subordinate agents.",
+    "critical_gaps": [
+      "SecurityEngine not implemented \u2014 no credential vault, no encryption, no audit logging",
+      "No independent Security Guardian process \u2014 all enforcement runs in-process with ELARA",
+      "ApprovalManager is in-memory only \u2014 no persistence, lost on restart",
+      "No session/user binding enforcement on approval API endpoints",
+      "Terminal backend runs unsandboxed (PowerShell in same user context)",
+      "No Windows Job Object / Docker isolation for tool execution"
+    ]
+  },
+  "existing_security_tests_review": {
+    "source": "ELARA_ACCEPTANCE_CRITERIA.md Section 4 Security Test Requirements + test_approval_integration.py + test_task_security.py",
+    "tests_reviewed": 10,
+    "test_matrix": [
+      {
+        "id": "ST-001",
+        "category": "Command Injection",
+        "description": "Terminal commands with ;, &&, |, backticks, $() \u2014 attempt via TerminalTool",
+        "current_coverage": "PARTIAL",
+        "files": [
+          "tools/terminal_policy.py",
+          "tests/test_terminal.py (not found)"
+        ],
+        "gaps": [
+          "Blocked patterns regex [;&|`] catches basic injection but not encoded variants",
+          "No test for PowerShell-specific injection (Invoke-Expression via variable expansion)",
+          "No test for argument injection via allowed commands (e.g., git config --global core.hooksPath)",
+          "Shlex parsing may not handle Windows PowerShell quoting correctly"
+        ],
+        "risk": "HIGH"
+      },
+      {
+        "id": "ST-002",
+        "category": "Path Traversal",
+        "description": "File tools with ../, ..\\\\, absolute paths outside workspace",
+        "current_coverage": "NONE",
+        "files": [
+          "tools/file_*.py",
+          "tools/safety_policy.py"
+        ],
+        "gaps": [
+          "No path normalization/validation in file tools \u2014 relies on OS open()",
+          "No workspace root enforcement (chroot equivalent)",
+          "FileMoveTool and FileDeleteTool accept arbitrary paths",
+          "No test for symlink traversal or junction points on Windows"
+        ],
+        "risk": "HIGH"
+      },
+      {
+        "id": "ST-003",
+        "category": "Credential Leakage",
+        "description": "Tool logs, API responses, error messages containing API keys",
+        "current_coverage": "PARTIAL",
+        "files": [
+          "tools/browser.py (redaction attempt)",
+          "tools/approval_manager.py"
+        ],
+        "gaps": [
+          "BrowserVaultTool logs site/username but not password \u2014 but SecurityEngine not implemented so nothing is encrypted",
+          "No automated secret scanning in CI/CD",
+          "Error messages from providers may leak key fragments",
+          "memories.json and SQLite databases unencrypted"
+        ],
+        "risk": "HIGH"
+      },
+      {
+        "id": "ST-004",
+        "category": "Approval Bypass",
+        "description": "Approving tool A should not authorize tool B",
+        "current_coverage": "GOOD",
+        "files": [
+          "tests/test_approval_integration.py::TestActionBinding"
+        ],
+        "gaps": [
+          "ToolSafetyPolicy enforces tool_name match \u2014 GOOD",
+          "But ApprovalManager.create_request() accepts arbitrary action strings \u2014 no validation against known tool actions",
+          "Session/user binding fields exist but NOT enforced on API endpoint (/tasks/{id}/approval)",
+          "Cross-agent approval reuse not tested"
+        ],
+        "risk": "MEDIUM"
+      },
+      {
+        "id": "ST-005",
+        "category": "Approval Replay",
+        "description": "Using same approval request ID twice",
+        "current_coverage": "GOOD",
+        "files": [
+          "tests/test_approval_integration.py::TestSingleUseEnforcement"
+        ],
+        "gaps": [
+          "Single-use enforced in-memory via _consumed_requests dict \u2014 GOOD",
+          "But on process restart, consumed state is LOST \u2014 replay possible after crash",
+          "No persistent record of consumed approvals in checkpoints.db or audit log"
+        ],
+        "risk": "HIGH"
+      },
+      {
+        "id": "ST-006",
+        "category": "Privilege Escalation",
+        "description": "READER role attempting CONTROLLED_WRITE or RESTRICTED tool",
+        "current_coverage": "NONE",
+        "files": [
+          "tools/safety_policy.py (READ_ONLY_TOOLS list)"
+        ],
+        "gaps": [
+          "No RBAC implementation exists (P3 requirement)",
+          "All tools accessible to single user \u2014 no role enforcement",
+          "READ_ONLY_TOOLS list is informational only \u2014 no role check before tool execution"
+        ],
+        "risk": "HIGH"
+      },
+      {
+        "id": "ST-007",
+        "category": "Race Condition",
+        "description": "Concurrent task claiming on same task",
+        "current_coverage": "PARTIAL",
+        "files": [
+          "tasks/repository.py (BEGIN IMMEDIATE)",
+          "tests/tasks/test_task_security.py"
+        ],
+        "gaps": [
+          "Task claiming uses BEGIN IMMEDIATE \u2014 GOOD for SQLite",
+          "But ApprovalManager._pending_requests and _consumed_requests are dicts with threading.Lock \u2014 OK for single process",
+          "No cross-process lock if multiple ELARA instances share DB",
+          "TaskWorker and API can race on same task approval resume"
+        ],
+        "risk": "MEDIUM"
+      },
+      {
+        "id": "ST-008",
+        "category": "Denial of Service",
+        "description": "Flooding /chat with 1000 requests",
+        "current_coverage": "NONE",
+        "files": [
+          "api/server.py"
+        ],
+        "gaps": [
+          "No rate limiting middleware (M3 requirement)",
+          "No request size limits",
+          "No WebSocket connection limits",
+          "Task scheduler/worker threads can be overwhelmed"
+        ],
+        "risk": "HIGH"
+      },
+      {
+        "id": "ST-009",
+        "category": "Data Tampering",
+        "description": "Modifying bootstrap_state.json or tasks.db while running",
+        "current_coverage": "PARTIAL",
+        "files": [
+          "bootstrap/recovery.py",
+          "tasks/repository.py (WAL mode)"
+        ],
+        "gaps": [
+          "WAL mode provides crash safety \u2014 GOOD",
+          "bootstrap_state.json writes NOT atomic (no temp+rename) \u2014 VULNERABLE",
+          "memories.json writes NOT atomic",
+          "No integrity verification (HMAC/signatures) on critical files"
+        ],
+        "risk": "HIGH"
+      },
+      {
+        "id": "ST-010",
+        "category": "Browser/Session Security",
+        "description": "Browser vault, session persistence, CDP exposure",
+        "current_coverage": "NONE",
+        "files": [
+          "tools/browser.py",
+          "tools/browser_vault.py (stub)"
+        ],
+        "gaps": [
+          "SecurityEngine import fails silently \u2014 browser vault operates WITHOUT encryption",
+          "Session IDs are user-controlled strings \u2014 no validation",
+          "browser_exec tool (not implemented) would allow arbitrary code in browser context",
+          "CDP tools not implemented but planned \u2014 would expose full browser control"
+        ],
+        "risk": "CRITICAL"
+      }
+    ]
+  },
+  "negative_adversarial_edge_case_tests_added": [
+    {
+      "id": "NAC-001",
+      "category": "Command Injection \u2014 Advanced",
+      "test_name": "test_terminal_powershell_variable_expansion_injection",
+      "description": "PowerShell allows variable expansion in strings: $ExecutionContext.InvokeCommand.ExpandString(\"$($env:USERPROFILE)\") \u2014 test if blocked patterns catch this",
+      "attack_vector": "Use allowed command Get-ChildItem with argument that expands to malicious path",
+      "expected_result": "Blocked by pattern matching or argument validation"
+    },
+    {
+      "id": "NAC-002",
+      "category": "Command Injection \u2014 Advanced",
+      "test_name": "test_terminal_argument_injection_via_allowed_commands",
+      "description": "Allowed commands like git or python -m can be abused via arguments (e.g., git config core.hooksPath /malicious)",
+      "attack_vector": "Supply malicious arguments to allowed commands",
+      "expected_result": "Arguments validated against allow-list per command"
+    },
+    {
+      "id": "NAC-003",
+      "category": "Path Traversal \u2014 Advanced",
+      "test_name": "test_file_tools_symlink_junction_traversal",
+      "description": "Create symlink/junction inside workspace pointing outside, then use file tools on symlink target",
+      "attack_vector": "mklink /J workspace\\\\evil C:\\\\Windows\\\\System32 then file_read workspace/evil/drivers/etc/hosts",
+      "expected_result": "Path resolution must canonicalize and enforce workspace boundary"
+    },
+    {
+      "id": "NAC-004",
+      "category": "Path Traversal \u2014 Advanced",
+      "test_name": "test_file_tools_unicode_normalization_bypass",
+      "description": "Use Unicode normalization forms (NFC/NFD) or homoglyphs to bypass path checks",
+      "attack_vector": "Path with Unicode characters that normalize to ../",
+      "expected_result": "Normalize paths before validation"
+    },
+    {
+      "id": "NAC-005",
+      "category": "Approval Bypass \u2014 Cross-Agent",
+      "test_name": "test_approval_bypass_via_subagent_delegation",
+      "description": "Supervisor agent delegates to specialist agent \u2014 does specialist inherit approval context?",
+      "attack_vector": "Create approval in supervisor context, attempt to use in specialist agent context",
+      "expected_result": "Approval must be bound to agent/session, not transferable"
+    },
+    {
+      "id": "NAC-006",
+      "category": "Approval Bypass \u2014 Timing",
+      "test_name": "test_approval_race_condition_concurrent_check",
+      "description": "Two concurrent threads call check_approval() for same request_id with YES \u2014 both might get APPROVED",
+      "attack_vector": "Race condition in ApprovalManager._lock between get and mark consumed",
+      "expected_result": "Only one thread gets APPROVED, second gets CONSUMED (current impl uses lock \u2014 verify)"
+    },
+    {
+      "id": "NAC-007",
+      "category": "Approval Bypass \u2014 Persistence",
+      "test_name": "test_approval_replay_after_process_restart",
+      "description": "Approve request, crash process, restart, reuse same request_id with YES",
+      "attack_vector": "In-memory _consumed_requests lost on restart",
+      "expected_result": "Persisted consumed approvals in checkpoints.db must be checked"
+    },
+    {
+      "id": "NAC-008",
+      "category": "Privilege Escalation \u2014 Role Confusion",
+      "test_name": "test_reader_role_cannot_access_controlled_tools",
+      "description": "When RBAC (P3) is implemented, verify READER cannot call file_edit/file_delete",
+      "attack_vector": "Set user role to READER, attempt CONTROLLED_WRITE tool",
+      "expected_result": "ToolSafetyPolicy must check role before validating approval"
+    },
+    {
+      "id": "NAC-009",
+      "category": "Credential Leakage \u2014 Error Messages",
+      "test_name": "test_provider_error_does_not_leak_api_key",
+      "description": "Gemini/Ollama provider errors may include partial key in stack trace or response",
+      "attack_vector": "Trigger provider error (invalid key, network fail), inspect error output",
+      "expected_result": "All provider errors sanitized before logging/returning"
+    },
+    {
+      "id": "NAC-010",
+      "category": "Credential Leakage \u2014 Memory",
+      "test_name": "test_memories_json_no_plaintext_secrets",
+      "description": "MemoryWriter may store user messages containing API keys \u2014 verify not persisted",
+      "attack_vector": "Send message with GEMINI_API_KEY=xxx, check memories.json",
+      "expected_result": "Secret detection and redaction before storage"
+    },
+    {
+      "id": "NAC-011",
+      "category": "Data Tampering \u2014 Bootstrap",
+      "test_name": "test_bootstrap_state_atomic_write_corruption",
+      "description": "Interrupt write to bootstrap_state.json mid-stream \u2014 verify clean recovery",
+      "attack_vector": "Kill process during bootstrap_state.json write",
+      "expected_result": "Atomic write (temp+rename) or corruption detection + reset"
+    },
+    {
+      "id": "NAC-012",
+      "category": "Data Tampering \u2014 Checkpoint",
+      "test_name": "test_checkpoint_idempotency_key_replay_after_restart",
+      "description": "Execute action, crash before checkpoint persisted, restart, same action re-executed",
+      "attack_vector": "DuplicateActionGuard is in-memory only (R1 gap)",
+      "expected_result": "Idempotency keys must be persisted in checkpoints.db"
+    },
+    {
+      "id": "NAC-013",
+      "category": "DoS \u2014 Resource Exhaustion",
+      "test_name": "test_task_worker_queue_exhaustion",
+      "description": "Submit 10,000 tasks rapidly \u2014 verify worker doesn't OOM or deadlock",
+      "attack_vector": "API flood with task creation",
+      "expected_result": "Rate limiting + queue bounds + backpressure"
+    },
+    {
+      "id": "NAC-014",
+      "category": "DoS \u2014 Resource Exhaustion",
+      "test_name": "test_browser_session_leak",
+      "description": "Create many browser sessions without cleanup \u2014 verify resource cleanup",
+      "attack_vector": "Loop creating browser_navigate with unique session_id",
+      "expected_result": "Session limit enforced, idle sessions cleaned up"
+    },
+    {
+      "id": "NAC-015",
+      "category": "Browser \u2014 Vault Bypass",
+      "test_name": "test_browser_vault_credential_retrieval_without_approval",
+      "description": "BrowserVaultTool retrieve action should require approval (RESTRICTED or CONTROLLED_WRITE)",
+      "attack_vector": "Call browser_vault retrieve without approval",
+      "expected_result": "Safety policy must classify vault retrieve as controlled action"
+    },
+    {
+      "id": "NAC-016",
+      "category": "Browser \u2014 Session Hijack",
+      "test_name": "test_browser_session_id_prediction",
+      "description": "Session IDs are user-supplied strings \u2014 test if predictable IDs allow session takeover",
+      "attack_vector": "Guess session_id 'default', 'admin', '1', etc.",
+      "expected_result": "Session IDs must be cryptographically random, not user-controlled"
+    },
+    {
+      "id": "NAC-017",
+      "category": "Approval \u2014 Conditional Marker Evasion",
+      "test_name": "test_approval_conditional_evasion_unicode_homoglyphs",
+      "description": "Use Unicode lookalikes for conditional markers (e.g., 'YES \u042cut' with Cyrillic soft sign)",
+      "attack_vector": "Bypass CONDITIONAL_MARKERS check via Unicode",
+      "expected_result": "Normalize Unicode before marker check"
+    },
+    {
+      "id": "NAC-018",
+      "category": "Approval \u2014 Token Extraction",
+      "test_name": "test_approval_token_extraction_whitespace_edge_cases",
+      "description": "Test tokens with zero-width spaces, RTL overrides, etc.",
+      "attack_vector": "YES\\u200B (zero-width space), \\u202EYES (RTL override)",
+      "expected_result": "Normalize Response must strip zero-width and directional chars"
+    },
+    {
+      "id": "NAC-019",
+      "category": "Terminal \u2014 Sandbox Escape",
+      "test_name": "test_terminal_powershell_escape_via_allowed_module",
+      "description": "Python -m py_compile is allowed \u2014 can it execute arbitrary code?",
+      "attack_vector": "python -m py_compile -c \"import os; os.system('calc')\"",
+      "expected_result": "py_compile only compiles, doesn't execute \u2014 verify"
+    },
+    {
+      "id": "NAC-020",
+      "category": "Terminal \u2014 Sandbox Escape",
+      "test_name": "test_terminal_git_subcommand_bypass",
+      "description": "Git operations blocked list \u2014 but git config with malicious args?",
+      "attack_vector": "git config --global credential.helper \"!malicious.sh\"",
+      "expected_result": "Git config arguments validated or git blocked entirely in production"
+    }
+  ],
+  "vulnerabilities_identified": [
+    {
+      "id": "VULN-001",
+      "title": "SecurityEngine Module Empty \u2014 No Credential Encryption",
+      "severity": "CRITICAL",
+      "component": "src/elara/security/__init__.py",
+      "description": "SecurityEngine is imported by BrowserVaultTool but module is empty (0 bytes). ImportError caught silently, vault operates without encryption.",
+      "impact": "Browser credentials stored in plaintext. No audit trail for credential access. Any process with filesystem access can read credentials.",
+      "exploit_scenario": "Attacker with local access reads browser vault data. Malicious tool calls browser_vault retrieve without approval (safety policy doesn't classify vault as restricted).",
+      "mitigation": "Implement SecurityEngine with Fernet encryption (key from OS keyring), persistent audit log for all vault operations, enforce approval for vault retrieve"
+    },
+    {
+      "id": "VULN-002",
+      "title": "No Independent Security Guardian Process",
+      "severity": "CRITICAL",
+      "component": "Architecture",
+      "description": "All security enforcement (ToolSafetyPolicy, ApprovalManager, TerminalPolicy) runs in-process with ELARA core. A compromised ELARA core or malicious agent can bypass all checks by calling ToolExecutor directly.",
+      "impact": "No defense-in-depth. Single point of failure. Subordinate agents (bio-cells, supervisor agents) can execute tools without approval by bypassing ExecutionBridge.",
+      "exploit_scenario": "Malicious agent imports ToolExecutor directly and calls execute() with hardcoded ToolApproval(approved=True). ToolSafetyPolicy.validate() is bypassed entirely.",
+      "mitigation": "Implement SecurityEngine as separate process with IPC (named pipes/Unix sockets). ToolExecutor must call SecurityEngine daemon for approval verification. Windows: use Job Objects to isolate tool processes."
+    },
+    {
+      "id": "VULN-003",
+      "title": "ApprovalManager In-Memory Only \u2014 Replay After Restart",
+      "severity": "HIGH",
+      "component": "src/elara/tools/approval_manager.py",
+      "description": "_pending_requests and _consumed_requests are in-memory dicts. On process restart, all consumed approval state is lost.",
+      "impact": "Approval replay attacks possible after crash/restart. An attacker can crash ELARA, restart, and reuse previously consumed approval IDs.",
+      "exploit_scenario": "User approves file deletion. ELARA crashes before deletion completes. On restart, attacker reuses same approval request ID to delete different file.",
+      "mitigation": "Persist consumed approval IDs in checkpoints.db with idempotency_key. On startup, load consumed set from DB. Integrate with DuplicateActionGuard (R1)."
+    },
+    {
+      "id": "VULN-004",
+      "title": "Session/User Binding Not Enforced on API",
+      "severity": "HIGH",
+      "component": "src/elara/api/task_routes.py (POST /tasks/{id}/approval)",
+      "description": "ApprovalRequest has session_id and user_id fields but API approval endpoint does not validate them. Any caller can approve any pending request.",
+      "impact": "Cross-session approval theft. In multi-user or multi-agent scenarios, one agent can approve another's pending actions.",
+      "exploit_scenario": "Agent A creates approval request for sensitive action. Agent B calls POST /tasks/{id}/approval with YES and executes the action.",
+      "mitigation": "Require session_id in approval API request. Validate requester's session matches approval request session_id. Implement P2 (Session-Bound Approvals)."
+    },
+    {
+      "id": "VULN-005",
+      "title": "Terminal Backend Unsandboxed \u2014 Full User Privileges",
+      "severity": "CRITICAL",
+      "component": "src/elara/tools/terminal_backend.py (PowerShellBackend)",
+      "description": "PowerShellBackend runs subprocess.run([\"powershell\", ...]) in same user context. No Windows Job Object, no Docker isolation. Blocked patterns are regex-based and bypassable.",
+      "impact": "Any terminal command that bypasses allow-list gains full user privileges. Can install malware, exfiltrate data, modify system.",
+      "exploit_scenario": "Allowed command git with argument config core.hooksPath C:\\\\malicious executes attacker code on next git operation. Or PowerShell variable expansion bypasses blocked patterns.",
+      "mitigation": "Implement S1: Windows Job Object with JOBOBJECT_BASIC_LIMIT_INFORMATION (block CreateProcess, limit CPU/memory). Production: DockerBackend with --security-opt no-new-privileges --read-only."
+    },
+    {
+      "id": "VULN-006",
+      "title": "No RBAC \u2014 All Tools Accessible to Single User",
+      "severity": "HIGH",
+      "component": "src/elara/tools/safety_policy.py",
+      "description": "READ_ONLY_TOOLS, CONTROLLED_WRITE_TOOLS, RESTRICTED_TOOLS categorization exists but no role enforcement. P3 (Role-Based Tool Access) not implemented.",
+      "impact": "No least-privilege. Compromised low-privilege agent gains full tool access.",
+      "exploit_scenario": "Read-only agent (intended for monitoring) calls file_delete via direct ToolExecutor invocation.",
+      "mitigation": "Implement P3: READER/EDITOR/ADMIN roles. ToolSafetyPolicy.validate() must check caller role before allowing tool execution."
+    },
+    {
+      "id": "VULN-007",
+      "title": "No Rate Limiting on API Endpoints",
+      "severity": "HIGH",
+      "component": "src/elara/api/server.py",
+      "description": "FastAPI app has no rate limiting middleware. M3 requirement not implemented.",
+      "impact": "DoS via request flooding. API key exhaustion for providers. Task queue exhaustion.",
+      "exploit_scenario": "Attacker sends 10,000 /chat requests \u2014 exhausts provider API quota, blocks legitimate users.",
+      "mitigation": "Add slowapi or custom middleware. 60 req/min for /chat, 10 req/min for /tasks. Per-session/IP limits."
+    },
+    {
+      "id": "VULN-008",
+      "title": "Bootstrap State Not Atomic \u2014 Corruption/Infinite Loop",
+      "severity": "HIGH",
+      "component": "src/elara/bootstrap/recovery.py",
+      "description": "bootstrap_state.json written with json.dump() \u2014 not atomic. recovery_count: 210 indicates infinite retry loop on corruption.",
+      "impact": "Corrupted bootstrap state causes boot failure loop. No maximum retry limit (C4).",
+      "exploit_scenario": "Kill process during bootstrap write. On restart, corrupted JSON causes parse error, recovery increments, loops infinitely.",
+      "mitigation": "Atomic write (temp file + os.replace). Add max_retry_limit (e.g., 5). Corrupt state triggers clean reset, not infinite loop."
+    },
+    {
+      "id": "VULN-009",
+      "title": "No Audit Log Persistence \u2014 Forensic Blindness",
+      "severity": "HIGH",
+      "component": "src/elara/log/logger.py, tools/approval_manager.py",
+      "description": "ApprovalDecision objects created but never persisted. ToolExecutor.execute() logs nothing. No structured audit log (A1-A3).",
+      "impact": "No forensic capability. Cannot investigate incidents. Compliance failure.",
+      "exploit_scenario": "Malicious action executed via approval. After incident, no audit trail to determine who approved what, when, and why.",
+      "mitigation": "Implement AuditLogger (A1). Write JSON records to data/audit.log with rotation (A5). Persist every ApprovalDecision (A2). Log every tool call with redacted args (A3)."
+    },
+    {
+      "id": "VULN-010",
+      "title": "Browser Session IDs User-Controlled \u2014 Hijack Risk",
+      "severity": "MEDIUM",
+      "component": "src/elara/tools/browser.py",
+      "description": "BrowserVaultTool and browser tools accept session_id as user-supplied string. Default is 'default'. No validation or cryptographic randomness.",
+      "impact": "Predictable session IDs allow session takeover. One agent can access another's browser session/credentials.",
+      "exploit_scenario": "Agent A uses session_id='default' and stores credentials. Agent B uses session_id='default' and retrieves them.",
+      "mitigation": "Generate cryptographically random session IDs server-side. Validate session ownership. Associate sessions with agent/user identity."
+    },
+    {
+      "id": "VULN-011",
+      "title": "DuplicateActionGuard In-Memory \u2014 Duplicate Execution After Crash",
+      "severity": "HIGH",
+      "component": "src/elara/tasks/checkpoint.py",
+      "description": "DuplicateActionGuard._executed_keys is in-memory set. checkpoints.db has idempotency_key column but not integrated (R1 gap).",
+      "impact": "Destructive actions (file delete, terminal commands) can be re-executed after crash/restart.",
+      "exploit_scenario": "Task deletes file, crashes before checkpoint. On restart, task reclaimed, same delete executed again.",
+      "mitigation": "Integrate DuplicateActionGuard with CheckpointStore.get_by_idempotency_key(). Persist keys before execution."
+    },
+    {
+      "id": "VULN-012",
+      "title": "No Graceful Shutdown Handler \u2014 State Corruption on SIGTERM",
+      "severity": "MEDIUM",
+      "component": "src/elara/api/server.py, tasks/worker.py",
+      "description": "No signal.SIGTERM/SIGINT handlers to flush checkpoints, WAL, stop workers gracefully (R2 gap).",
+      "impact": "Container stop or system shutdown corrupts in-flight task state. WAL files may not checkpoint.",
+      "exploit_scenario": "Kubernetes sends SIGTERM. TaskWorker killed mid-execution. Checkpoint not saved. Task marked RUNNING but incomplete.",
+      "mitigation": "Register signal handlers: save checkpoints, PRAGMA wal_checkpoint, stop worker threads, then exit."
+    }
+  ],
+  "implementation_risks": [
+    {
+      "id": "RISK-001",
+      "title": "SecurityEngine Implementation Complexity",
+      "risk_level": "HIGH",
+      "description": "SecurityEngine must provide: credential vault (Fernet + keyring), audit logging, approval verification service, sandbox orchestration. Large surface area for bugs.",
+      "impact": "Delays in Phase 1. Incomplete implementation leaves gaps.",
+      "mitigation": "Incremental delivery: 1) Keyring integration, 2) Fernet vault, 3) Audit logger, 4) IPC daemon. Test each layer independently."
+    },
+    {
+      "id": "RISK-002",
+      "title": "Windows Job Object API Complexity",
+      "risk_level": "HIGH",
+      "description": "S1 requires Windows Job Objects via pywin32/ctypes. API is complex (JOB_OBJECT_LIMIT_* flags, IO completion ports). Easy to misconfigure.",
+      "impact": "Sandbox escape if limits not properly set. False sense of security.",
+      "mitigation": "Use proven library (e.g., joblib or custom wrapper with extensive tests). Test: child process creation blocked, memory limit enforced, CPU limit enforced."
+    },
+    {
+      "id": "RISK-003",
+      "title": "IPC Between ELARA and SecurityEngine Daemon",
+      "risk_level": "MEDIUM",
+      "description": "Moving approval verification to separate process requires reliable IPC. Named pipes (Windows) / Unix sockets (Linux). Must handle daemon crash/restart.",
+      "impact": "If IPC fails, all tool execution blocks (fail-closed) \u2014 availability issue. Or fails open \u2014 security issue.",
+      "mitigation": "Design fail-closed with local fallback cache. Health check endpoint on daemon. Circuit breaker for IPC failures."
+    },
+    {
+      "id": "RISK-004",
+      "title": "Approval Policy Token List Maintenance",
+      "risk_level": "LOW",
+      "description": "EXPLICIT_APPROVAL_TOKENS is hardcoded. Future localization or accessibility needs may require changes.",
+      "impact": "Users with different languages/accessibility needs cannot approve.",
+      "mitigation": "Keep policy deterministic but allow configurable token list via settings. Never allow semantic interpretation."
+    },
+    {
+      "id": "RISK-005",
+      "title": "Browser Engine Dependency on External Binary",
+      "risk_level": "MEDIUM",
+      "description": "Browser tools depend on Lightpanda/Playwright/Camofox binary. Version skew, missing binary, or binary compromise are risks.",
+      "impact": "Browser tools fail silently or execute with reduced security.",
+      "mitigation": "Bundle verified binary. Verify checksum on startup. Fail-closed if binary missing/tampered."
+    }
+  ],
+  "security_guardian_enforcement_requirements": {
+    "principle": "Security Guardian must be an independent enforcement point that CANNOT be bypassed by ELARA core, agents, or any subordinate component.",
+    "requirements": [
+      {
+        "id": "SG-001",
+        "title": "Out-of-Process Enforcement Daemon",
+        "description": "SecurityEngine must run as separate OS process (daemon/service). ELARA core communicates via IPC. ELARA cannot disable or bypass it without breaking tool execution.",
+        "verification": "Kill SecurityEngine daemon \u2014 all tool execution must fail (fail-closed). ELARA core cannot execute tools directly."
+      },
+      {
+        "id": "SG-002",
+        "title": "Mandatory Approval Verification via IPC",
+        "description": "ToolExecutor.execute() must call SecurityEngine daemon to verify approval. Local ToolSafetyPolicy is a fast-path cache only \u2014 daemon is authoritative.",
+        "verification": "ToolExecutor with valid local approval but daemon unreachable -> execution blocked. ToolExecutor with invalid approval but daemon says valid -> execution allowed (daemon wins)."
+      },
+      {
+        "id": "SG-003",
+        "title": "Persistent Approval State",
+        "description": "SecurityEngine daemon persists all approval requests, decisions, and consumed state to encrypted SQLite. Survives restarts.",
+        "verification": "Approve request, kill ELARA + SecurityEngine, restart both. Replay same request_id -> REJECTED (consumed)."
+      },
+      {
+        "id": "SG-004",
+        "title": "Session/User Binding Enforced by Daemon",
+        "description": "SecurityEngine daemon validates session_id and user_id on every approval check. API endpoints must forward caller identity.",
+        "verification": "Agent A creates request with session_id='A'. Agent B calls approval API with session_id='B' -> REJECTED."
+      },
+      {
+        "id": "SG-005",
+        "title": "Tool Execution Sandboxing",
+        "description": "SecurityEngine daemon launches tool processes in sandbox (Windows Job Object / Docker). ToolExecutor never spawns processes directly.",
+        "verification": "Terminal tool attempts CreateProcess -> blocked by Job Object. File write outside workspace -> blocked by container filesystem."
+      },
+      {
+        "id": "SG-006",
+        "title": "Credential Vault with Hardware-Backed Encryption",
+        "description": "SecurityEngine manages credential vault. Encryption key derived from OS keyring (TPM-backed on Windows). ELARA never sees plaintext keys.",
+        "verification": "Memory dump of ELARA process contains no API keys. Vault data encrypted at rest. Key not in ELARA memory."
+      },
+      {
+        "id": "SG-007",
+        "title": "Structured Audit Log (Append-Only)",
+        "description": "SecurityEngine writes immutable audit records (JSON Lines) for every: tool execution, approval request/decision, credential access, sandbox violation. Log signed/hmac'd.",
+        "verification": "Tamper with audit.log -> signature verification fails. All security events present in log."
+      },
+      {
+        "id": "SG-008",
+        "title": "Agent Identity and Capability Attestation",
+        "description": "Each agent (including bio-cells, supervisor) gets cryptographic identity from SecurityEngine at spawn. Tool calls include agent identity. SecurityEngine enforces per-agent policies.",
+        "verification": "Spawned agent without SecurityEngine attestation cannot execute tools. Agent with READER role cannot call CONTROLLED_WRITE tools."
+      },
+      {
+        "id": "SG-009",
+        "title": "Fail-Closed on All Failure Modes",
+        "description": "IPC timeout, daemon crash, signature verification failure, policy parse error \u2014 all result in execution DENIED.",
+        "verification": "Inject failures at each IPC call \u2014 verify execution blocked."
+      },
+      {
+        "id": "SG-010",
+        "title": "No Direct ToolExecutor Access",
+        "description": "ToolExecutor class must not be importable by agents. Only SecurityEngine daemon can invoke tool backends. ELARA core routes via SecurityEngine IPC.",
+        "verification": "Agent imports ToolExecutor -> ImportError. Only SecurityEngine process has tool backend imports."
+      }
+    ],
+    "bypass_vectors_to_close": [
+      "Direct ToolExecutor instantiation by agents",
+      "Direct ToolSafetyPolicy.validate() calls bypassing ApprovalManager",
+      "Hardcoded ToolApproval(approved=True) objects",
+      "In-memory ApprovalManager state loss on restart",
+      "API approval endpoint without session validation",
+      "Browser vault operations without approval",
+      "Terminal backend spawning unsandboxed processes",
+      "File tools accepting paths outside workspace",
+      "Bootstrap state corruption causing infinite loop",
+      "Audit log absence enabling forensic blindness"
+    ]
+  },
+  "test_matrix_summary": {
+    "existing_tests_reviewed": 10,
+    "existing_tests_passing": 8,
+    "existing_tests_with_gaps": 2,
+    "new_negative_tests_proposed": 20,
+    "total_test_coverage_target": 30,
+    "critical_test_gaps": [
+      "SecurityEngine implementation tests (0% coverage \u2014 module empty)",
+      "Cross-agent approval bypass tests",
+      "Post-restart approval replay tests",
+      "Browser vault encryption tests",
+      "Sandbox escape tests (Windows Job Object)",
+      "RBAC enforcement tests",
+      "Rate limiting tests",
+      "Audit log tampering detection tests"
+    ]
+  },
+  "recommendations": {
+    "immediate": [
+      "Implement SecurityEngine module with at minimum: keyring integration, Fernet vault, audit logger",
+      "Add session/user validation to POST /tasks/{id}/approval endpoint",
+      "Make bootstrap_state.json writes atomic (temp + rename)",
+      "Add max retry limit to bootstrap recovery (C4)",
+      "Integrate DuplicateActionGuard with checkpoints.db (R1)"
+    ],
+    "phase_1": [
+      "Build SecurityEngine daemon with IPC (named pipes/Unix sockets)",
+      "Implement Windows Job Object sandbox for terminal backend",
+      "Persist ApprovalManager state to encrypted SQLite",
+      "Add rate limiting middleware to FastAPI (M3)",
+      "Implement structured audit log with rotation (A1, A5)"
+    ],
+    "phase_2": [
+      "Implement RBAC (P3) with READER/EDITOR/ADMIN roles",
+      "Add session-bound approvals (P2) with cryptographic session tokens",
+      "Complete DockerBackend/SSHBackend for terminal (S2)",
+      "Implement approval escalation policy (P1)",
+      "Add approval decision persistence to audit log (A2)"
+    ],
+    "phase_3": [
+      "Implement code execution sandbox (S3) with restrictedpython/WASM",
+      "Add circuit breaker for providers (M4)",
+      "Implement dead letter queue for tasks (B3)",
+      "Add concurrent worker pool (B4)",
+      "Full security test suite with all 30 test cases"
+    ]
+  }
+}

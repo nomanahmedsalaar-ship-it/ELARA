@@ -26,7 +26,7 @@ def test_layer_isolation(hippocampus_cell):
 
     # Grant consent for all layers for this test
     for layer in [MemoryLayer.WORKING, MemoryLayer.EPISODIC, MemoryLayer.SEMANTIC, MemoryLayer.USER_APPROVED]:
-        hc.request_consent(layer)
+        hc.grant_consent(layer)
 
     # Write a unique marker per layer
     hc.add_working("user", "working_data_xyz")
@@ -87,9 +87,9 @@ def test_consent_blocks():
     assert len(hc._user_store.all()) == 0
 
     # Grant consent
-    hc.request_consent(MemoryLayer.EPISODIC)
-    hc.request_consent(MemoryLayer.SEMANTIC)
-    hc.request_consent(MemoryLayer.USER_APPROVED)
+    hc.grant_consent(MemoryLayer.EPISODIC)
+    hc.grant_consent(MemoryLayer.SEMANTIC)
+    hc.grant_consent(MemoryLayer.USER_APPROVED)
 
     # Now works
     event = hc.record_event("task_completed", "allowed_event")
@@ -128,8 +128,8 @@ def test_consent_blocks():
 def test_consolidation():
     """Episodic events are consolidated into semantic memory."""
     hc = HippocampusCell(id="test-hippo-003")
-    hc.request_consent(MemoryLayer.EPISODIC)
-    hc.request_consent(MemoryLayer.SEMANTIC)
+    hc.grant_consent(MemoryLayer.EPISODIC)
+    hc.grant_consent(MemoryLayer.SEMANTIC)
 
     # Record two task_completed events (should be consolidated)
     event1 = hc.record_event(
@@ -173,7 +173,7 @@ def test_search_across_layers():
     """A single query returns results from all consented layers."""
     hc = HippocampusCell(id="test-hippo-004")
     for layer in [MemoryLayer.WORKING, MemoryLayer.EPISODIC, MemoryLayer.SEMANTIC, MemoryLayer.USER_APPROVED]:
-        hc.request_consent(layer)
+        hc.grant_consent(layer)
 
     shared_keyword = "shared_keyword_123"
 
@@ -210,7 +210,7 @@ def test_search_across_layers():
 def test_pruning_removes_old_entries():
     """Pruning removes entries older than threshold and archives them."""
     hc = HippocampusCell(id="test-hippo-005")
-    hc.request_consent(MemoryLayer.EPISODIC)
+    hc.grant_consent(MemoryLayer.EPISODIC)
 
     # Add three episodic events with different timestamps (manipulated via private APIs)
     now = utc_now()
@@ -277,10 +277,10 @@ def test_pruning_removes_old_entries():
 def test_structured_query_result():
     """MemoryQueryResult provides a clean dict structure."""
     hc = HippocampusCell(id="test-hippo-006")
-    hc.request_consent(MemoryLayer.WORKING)
-    hc.request_consent(MemoryLayer.EPISODIC)
-    hc.request_consent(MemoryLayer.SEMANTIC)
-    hc.request_consent(MemoryLayer.USER_APPROVED)
+    hc.grant_consent(MemoryLayer.WORKING)
+    hc.grant_consent(MemoryLayer.EPISODIC)
+    hc.grant_consent(MemoryLayer.SEMANTIC)
+    hc.grant_consent(MemoryLayer.USER_APPROVED)
 
     hc.add_working("user", "test_query")
     hc.record_event("task_completed", "test_ep_query")
@@ -314,10 +314,10 @@ def test_structured_query_result():
 def test_stats_and_organelles():
     """Stats include layer counts and organelles are present."""
     hc = HippocampusCell(id="test-hippo-007")
-    hc.request_consent(MemoryLayer.WORKING)
-    hc.request_consent(MemoryLayer.EPISODIC)
-    hc.request_consent(MemoryLayer.SEMANTIC)
-    hc.request_consent(MemoryLayer.USER_APPROVED)
+    hc.grant_consent(MemoryLayer.WORKING)
+    hc.grant_consent(MemoryLayer.EPISODIC)
+    hc.grant_consent(MemoryLayer.SEMANTIC)
+    hc.grant_consent(MemoryLayer.USER_APPROVED)
 
     hc.add_working("user", "stat_test")
     hc.record_event("task_completed", "stat_ep")

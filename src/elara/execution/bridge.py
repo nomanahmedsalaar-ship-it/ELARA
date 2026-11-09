@@ -268,7 +268,10 @@ class ExecutionBridge:
         from elara.tools.safety_policy import ToolSafetyPolicy
 
         policy = ToolSafetyPolicy()
-        return tool_name in policy.CONTROLLED_WRITE_TOOLS
+        return (
+            tool_name in policy.CONTROLLED_WRITE_TOOLS
+            or tool_name in policy.RESTRICTED_TOOLS
+        )
 
     def _extract_target(self, tool_name: str, arguments: dict) -> str:
         if tool_name in ("file_edit", "file_delete"):
