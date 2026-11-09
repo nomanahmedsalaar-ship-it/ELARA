@@ -31,7 +31,9 @@ import logging
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, FastAPI, HTTPException, Request, Depends, status, WebSocket, WebSocketDisconnect
+from jose import JWTError
+from elara.api.auth_routes import _decode_access_token, has_permission
 
 from elara.visuals.bridge import VisualEventBridge
 from elara.visuals.engine import get_default as get_engine
@@ -64,6 +66,54 @@ def _get_voice() -> VoiceController:
     if voice_controller is None:
         raise RuntimeError("VoiceController not initialised. Call lifespan first.")
     return voice_controller
+
+
+# -- Voice auth helpers ---------------------------------------------------
+
+
+def _require_voice_token(request: Request) -> str:
+    """Extract the Bearer token from the Authorization header.
+
+    Raises 401 on missing or malformed Authorization header.
+    """
+    auth = request.headers.get("Authorization", "")
+    if not auth.startswith("Bearer "):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing or invalid Authorization header",
+        )
+    token = auth[len("Bearer "):].strip()
+    if not token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing bearer token",
+        )
+    return token
+
+
+def _voice_auth_required(request: Request) -> None:
+    """Validate the Bearer JWT and require editor/admin role.
+
+    Calls _require_voice_token, decodes via _decode_access_token, then checks
+    has_permission(claims['role'], 'editor'). Raises 401 on missing/invalid
+    token and 403 if the role is not editor/admin.
+    """
+    token = _require_voice_token(request)
+    try:
+        claims = _decode_access_token(token)
+    except HTTPException:
+        raise
+    except JWTError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid token",
+        )
+    role = claims.get("role")
+    if not role or not has_permission(role, "editor"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Voice editor role required",
+        )
 
 
 # -- REST endpoints ---------------------------------------------------------
@@ -146,7 +196,7 @@ def hologram_dismiss() -> dict[str, Any]:
     }
 
 
-@router.post("/voice/speak")
+@router.post("/voice/speak", dependencies=[Depends(_voice_auth_required)])
 def voice_speak(payload: dict[str, Any]) -> dict[str, Any]:
     """Speak (or queue) text through the voice pipeline - interruptible."""
     controller = _get_voice()
@@ -158,7 +208,7 @@ def voice_speak(payload: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "job": job.to_dict(), "status": controller.status.to_dict()}
 
 
-@router.post("/voice/interrupt")
+@router.post("/voice/interrupt", dependencies=[Depends(_voice_auth_required)])
 def voice_interrupt() -> dict[str, Any]:
     """Barge-in: cancel the in-flight utterance."""
     controller = _get_voice()
@@ -166,7 +216,7 @@ def voice_interrupt() -> dict[str, Any]:
     return {"ok": ok, "status": controller.status.to_dict()}
 
 
-@router.post("/voice/language")
+@router.post("/voice/language", dependencies=[Depends(_voice_auth_required)])
 def voice_language(payload: dict[str, Any]) -> dict[str, Any]:
     """Switch the active voice language: en | ur | auto."""
     controller = _get_voice()
@@ -185,7 +235,7 @@ def voice_language(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-@router.get("/voice/status")
+@router.get("/voice/status", dependencies=[Depends(_voice_auth_required)])
 def voice_status() -> dict[str, Any]:
     return {
         "status": _get_voice().status.to_dict(),
@@ -252,6 +302,22 @@ def register_routes(app: FastAPI, agents: list[dict[str, Any]] | None = None) ->
 
     @app.websocket("/v1/visuals/live")
     async def visuals_live(websocket: WebSocket) -> None:
+        auth_header = websocket.headers.get("authorization", "")
+        token = ""
+        if auth_header.startswith("Bearer "):
+            token = auth_header[len("Bearer "):].strip()
+        if not token:
+            await websocket.close(code=4401)
+            return
+        try:
+            claims = _decode_access_token(token)
+        except HTTPException:
+            await websocket.close(code=4401)
+            return
+        role = claims.get("role")
+        if not role or not has_permission(role, "editor"):
+            await websocket.close(code=4403)
+            return
         await websocket.accept()
         clients.add(websocket)
         try:

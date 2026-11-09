@@ -190,7 +190,8 @@ def test_project_requirements_returns_all_declared_deps():
     requirements = DependencyAuditor.project_requirements()
     names = set(requirements.keys())
     # rich added for CLI formatting support
-    assert names == {"fastapi", "pydantic", "google-genai", "uvicorn", "rich"}
+    # python-jose added for JWT auth (B3 Voice/WS auth)
+    assert names == {"fastapi", "pydantic", "google-genai", "uvicorn", "rich", "python-jose"}
 
 
 def test_project_requirements_extras_preserved_for_install():

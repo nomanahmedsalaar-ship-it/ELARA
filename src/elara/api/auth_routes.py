@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request, status
+from jose import JWTError
 from pydantic import BaseModel, Field
 
 from elara.config import ElaraSettings
@@ -64,21 +65,6 @@ def _verify_password(password: str, stored_hash: str) -> bool:
 _users_lock = threading.Lock()
 _users: dict[str, dict[str, Any]] = {}
 
-# Seed a default admin if none exist
-def _ensure_default_users() -> None:
-    with _users_lock:
-        if not _users:
-            _users["admin@elara.local"] = {
-                "email": "admin@elara.local",
-                "password": _hash_password("admin123"),  # hashed; change on first login
-                "role": "admin",
-                "name": "Admin",
-                "created_at": datetime.now(timezone.utc).isoformat(),
-            }
-
-_ensure_default_users()
-
-
 # ---------------------------------------------------------------------------
 # JWT helpers
 # ---------------------------------------------------------------------------
@@ -105,7 +91,7 @@ def _create_access_token(email: str, role: str) -> str:
 
 
 def _decode_access_token(token: str) -> dict[str, Any]:
-    from jose import jwt, JWTError
+    from jose import jwt
     try:
         return jwt.decode(token, _get_jwt_secret(), algorithms=["HS256"])
     except JWTError as exc:
@@ -146,6 +132,12 @@ class UserResponse(BaseModel):
     created_at: str
 
 
+class ChangePasswordRequest(BaseModel):
+    email: str = Field(min_length=3)
+    current_password: str = Field(min_length=1)
+    new_password: str = Field(min_length=1)
+
+
 # ---------------------------------------------------------------------------
 # Role-based permission helper
 # ---------------------------------------------------------------------------
@@ -161,19 +153,85 @@ def has_permission(role: str | None, required: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
+# Dependency injection helpers
+# ---------------------------------------------------------------------------
+
+
+def get_current_user(request: Request) -> dict[str, Any]:
+    """Extract and decode the Bearer JWT; return the claims dict.
+
+    Bearer-only extraction — no X-API-Key fallback. Raises 401 on missing,
+    malformed, expired or invalid token, or missing ``sub``/``role`` claim.
+    """
+    auth = request.headers.get("Authorization", "")
+    token = ""
+    if auth.startswith("Bearer "):
+        token = auth[len("Bearer "):].strip()
+    if not token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing authorization token",
+        )
+    claims = _decode_access_token(token)
+    if not claims.get("sub"):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid token: missing subject",
+        )
+    if not claims.get("role"):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid token: missing role",
+        )
+    return claims
+
+
+def require_voice_role(request: Request) -> None:
+    """Require an editor/admin role for voice endpoints.
+
+    Calls :func:`get_current_user` and checks ``has_permission`` for ``editor``.
+    Raises 401 if the token is missing/invalid; 403 if the role is not editor/admin.
+    """
+    claims = get_current_user(request)
+    role = claims.get("role")
+    if not has_permission(role, "editor"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Voice editor role required",
+        )
+
+
+# ---------------------------------------------------------------------------
 # Route registration
 # ---------------------------------------------------------------------------
 
 def register_routes(app: FastAPI) -> None:
     @app.post("/v1/auth/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
-    def register(request: RegisterRequest) -> TokenResponse:
-        email = request.email.strip().lower()
-        # Block unauthenticated admin registration — only existing admins can create admins
-        if request.role == "admin":
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Admin registration requires existing admin authorization. Contact an administrator.",
-            )
+    def register(request: Request, body: RegisterRequest) -> TokenResponse:
+        email = body.email.strip().lower()
+        # Block unauthenticated admin registration — only a valid admin
+        # (existing admin) can create other admins
+        if body.role == "admin":
+            token = request.headers.get("Authorization", "")
+            if token.startswith("Bearer "):
+                token = token[len("Bearer "):].strip()
+            if not token:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Admin registration requires existing admin authorization. Contact an administrator.",
+                )
+            try:
+                claims = _decode_access_token(token)
+            except HTTPException:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Admin registration requires existing admin authorization. Contact an administrator.",
+                ) from None
+            if claims.get("role") != "admin":
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Admin registration requires existing admin authorization. Contact an administrator.",
+                )
         with _users_lock:
             if email in _users:
                 raise HTTPException(
@@ -182,16 +240,16 @@ def register_routes(app: FastAPI) -> None:
                 )
             _users[email] = {
                 "email": email,
-                "password": _hash_password(request.password),
-                "role": request.role,
-                "name": request.name or email.split("@")[0],
+                "password": _hash_password(body.password),
+                "role": body.role,
+                "name": body.name or email.split("@")[0],
                 "created_at": datetime.now(timezone.utc).isoformat(),
             }
-        token = _create_access_token(email, request.role)
-        logger.info("Registered new user: %s (role=%s)", email, request.role)
+        token = _create_access_token(email, body.role)
+        logger.info("Registered new user: %s (role=%s)", email, body.role)
         return TokenResponse(
             access_token=token,
-            role=request.role,
+            role=body.role,
             email=email,
             name=_users[email]["name"],
         )
@@ -205,6 +263,17 @@ def register_routes(app: FastAPI) -> None:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid email or password",
+            )
+        # Migrated from the old default admin: force a password change before login
+        import logging
+        logger.debug("login guard: user=%r flags=%r", user.get("email"), user.get("password_change_required"))
+        if user.get("password_change_required"):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    "Password change required. Use POST /v1/auth/change-password "
+                    "to set a new password."
+                ),
             )
         token = _create_access_token(email, user["role"])
         logger.info("User logged in: %s", email)
@@ -244,3 +313,35 @@ def register_routes(app: FastAPI) -> None:
             role=user["role"],
             created_at=user["created_at"],
         )
+
+    @app.post(
+        "/v1/auth/change-password",
+        response_model=dict,
+        status_code=status.HTTP_200_OK,
+    )
+    def change_password(request: Request, body: ChangePasswordRequest) -> dict[str, str]:
+        """Set a new password for an account flagged by the migration script.
+
+        Only reachable without a JWT: the migrated default admin cannot obtain
+        an access token until the password is changed. Ownership is proven by
+        supplying the current (old) password.
+        """
+        email = body.email.strip().lower()
+        with _users_lock:
+            user = _users.get(email)
+        if user is None or not user.get("password_change_required"):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Password change required is not flagged for this account.",
+            )
+        if not _verify_password(body.current_password, user["password"]):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Current password is incorrect.",
+            )
+        with _users_lock:
+            user["password"] = _hash_password(body.new_password)
+            user["password_change_required"] = False
+            user["migrated_from_default"] = False
+        logger.info("Password changed for migrated admin: %s", email)
+        return {"message": "Password changed successfully"}

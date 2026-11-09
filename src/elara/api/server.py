@@ -124,18 +124,32 @@ _API_KEY = os.environ.get("ELARA_API_KEY", "")
 @app.middleware("http")
 async def api_key_middleware(request: Request, call_next):
     # Allow health check and docs without auth
-    if request.url.path in ("/health", "/docs", "/openapi.json", "/redoc"):
+    if request.url.path in ("/health", "/docs", "/openapi.json", "/redoc", "/v1/auth/register", "/v1/auth/login", "/v1/auth/me", "/v1/service/"):
         return await call_next(request)
 
-    # /v1/* and /static/* require X-API-Key when set
+    # /v1/* and /static/* require at least one credential when ELARA_API_KEY is set
+    # Bearer tokens are accepted as an alternative to X-API-Key.
+    # When ELARA_API_KEY is unset, requests must still carry a credential
+    # (Bearer or X-API-Key) so route-level JWT gates can decide.
     protected_prefixes = ("/v1/", "/static/")
-    if _API_KEY and request.url.path.startswith(protected_prefixes):
-        provided = request.headers.get("X-API-Key", "")
-        if provided != _API_KEY:
-            return JSONResponse(
-                status_code=401,
-                content={"error": "Unauthorized", "detail": "Invalid or missing X-API-Key"},
-            )
+    if request.url.path.startswith(protected_prefixes):
+        auth = request.headers.get("Authorization", "")
+        bearer = ""
+        if auth.startswith("Bearer "):
+            bearer = auth[len("Bearer "):].strip()
+        x_api_key = request.headers.get("X-API-Key", "")
+        if _API_KEY:
+            if not bearer and x_api_key != _API_KEY:
+                return JSONResponse(
+                    status_code=401,
+                    content={"error": "Unauthorized", "detail": "Invalid or missing credential"},
+                )
+        else:
+            if not bearer and not x_api_key:
+                return JSONResponse(
+                    status_code=401,
+                    content={"error": "Unauthorized", "detail": "Missing credential"},
+                )
     return await call_next(request)
 
 # â”€â”€ Import and register task routes â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
