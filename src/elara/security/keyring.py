@@ -71,8 +71,14 @@ class SystemKeyringBackend(KeyringBackend):
         try:
             import keyring
             self._keyring = keyring
-            # Test that a backend is actually available
-            self._keyring.get_keyring()
+            # Test that a backend is actually available and not the fail backend
+            backend = keyring.get_keyring()
+            if backend is None:
+                raise KeyringUnavailableError("No keyring backend available")
+            # Check if it's the fail backend (no real backend installed)
+            backend_name = type(backend).__name__
+            if backend_name == "Keyring" or backend_name == "FailKeyring":
+                raise KeyringUnavailableError("No real keyring backend available")
         except ImportError:
             raise KeyringUnavailableError("keyring module not installed")
         except Exception as e:
