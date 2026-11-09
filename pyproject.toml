@@ -16,7 +16,7 @@ dependencies = [
     "uvicorn[standard]>=0.35,<1",
     "rich>=13.0,<14",
     "cryptography>=41,<51",
-    "keyring>=24,<25",
+    "keyring>=24,<26",
 ]
 
 [project.scripts]
