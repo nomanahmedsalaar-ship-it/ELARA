@@ -5,14 +5,13 @@ Receives messages from the neonize worker and routes them through ELARA's core.
 """
 from __future__ import annotations
 
-import asyncio
 import logging
-import os
 import time
 from datetime import datetime, timezone
 from typing import Optional
 
-from aiohttp import web
+from fastapi import FastAPI, Request, Response
+from fastapi.responses import JSONResponse
 
 from elara.channels.whatsapp.approval_bridge import (
     ApprovalBridge,
@@ -38,7 +37,7 @@ def initialize(elara_core: ElaraCore, settings: WhatsAppSettings) -> None:
     _approval_bridge = get_approval_bridge(elara_core.approval_manager)
 
 
-def require_verify_token(request: web.Request) -> bool:
+def require_verify_token(request: Request) -> bool:
     """Verify the X-Verify-Token header."""
     if not _settings:
         return False
@@ -50,23 +49,23 @@ def chunk_message(text: str, max_length: int = 4096) -> list[str]:
     """Split a long message into chunks."""
     if len(text) <= max_length:
         return [text]
-    
+
     chunks = []
     while text:
         if len(text) <= max_length:
             chunks.append(text)
             break
-        
+
         # Try to split at newline
         split_pos = text.rfind("\n", 0, max_length)
         if split_pos == -1:
             split_pos = text.rfind(" ", 0, max_length)
         if split_pos == -1:
             split_pos = max_length
-        
+
         chunks.append(text[:split_pos])
         text = text[split_pos:].lstrip()
-    
+
     return chunks
 
 
@@ -74,20 +73,20 @@ async def process_message(payload: dict) -> dict:
     """Process an inbound WhatsApp message through ELARA core."""
     if not _elara_core or not _settings:
         return {"error": "ELARA core not initialized"}
-    
+
     chat_id = payload.get("chatId")
     sender_id = payload.get("senderId")
     text = payload.get("text", "")
     msg_type = payload.get("type", "text")
     media_path = payload.get("mediaPath")
-    
+
     if not chat_id:
         return {"error": "Missing chatId"}
-    
+
     # Get or create ELARA session
     session_map = get_session_map(_settings.session_ttl_hours)
     session_id, user_id = session_map.get_or_create(chat_id, sender_id or "")
-    
+
     # Check if this is an approval response
     if _approval_bridge:
         result = _approval_bridge.check_reply(text, session_id, user_id)
@@ -100,7 +99,7 @@ async def process_message(payload: dict) -> dict:
             else:
                 # Ambiguous response
                 return {"status": "clarify", "message": result.reason}
-    
+
     # Build the prompt
     if msg_type == "text":
         prompt = text
@@ -114,7 +113,7 @@ async def process_message(payload: dict) -> dict:
         prompt = f"[Document: {media_path}] {text}"
     else:
         prompt = text
-    
+
     # Route through ELARA core (uses process() method)
     try:
         response = _elara_core.process(
@@ -122,14 +121,14 @@ async def process_message(payload: dict) -> dict:
             task_type="normal_chat",
             capabilities=(),
         )
-        
+
         # Format response with prefix
         response_text = response.content if hasattr(response, 'content') else str(response)
         formatted = _settings.reply_prefix + response_text
-        
+
         # Chunk and return
         chunks = chunk_message(formatted, _settings.max_message_length)
-        
+
         return {
             "status": "processed",
             "session_id": session_id,
@@ -142,29 +141,29 @@ async def process_message(payload: dict) -> dict:
         return {"error": f"Processing failed: {e}"}
 
 
-async def webhook_handler(request: web.Request) -> web.Response:
+async def webhook_handler(request: Request) -> JSONResponse:
     """Handle incoming WhatsApp messages from the worker."""
     if not require_verify_token(request):
-        return web.json_response({"error": "Invalid verify token"}, status=401)
-    
+        return JSONResponse({"error": "Invalid verify token"}, status_code=401)
+
     try:
         payload = await request.json()
         result = await process_message(payload)
-        return web.json_response(result)
+        return JSONResponse(result)
     except Exception as e:
         logger.error("Webhook handler error: %s", e)
-        return web.json_response({"error": str(e)}, status=500)
+        return JSONResponse({"error": str(e)}, status_code=500)
 
 
-async def status_handler(request: web.Request) -> web.Response:
+async def status_handler(request: Request) -> JSONResponse:
     """Get WhatsApp channel status."""
     if not require_verify_token(request):
-        return web.json_response({"error": "Invalid verify token"}, status=401)
-    
+        return JSONResponse({"error": "Invalid verify token"}, status_code=401)
+
     session_map = get_session_map(_settings.session_ttl_hours) if _settings else None
     stats = session_map.stats() if session_map else {}
-    
-    return web.json_response({
+
+    return JSONResponse({
         "channel": "whatsapp",
         "enabled": _settings.enabled if _settings else False,
         "core_initialized": _elara_core is not None,
@@ -172,9 +171,7 @@ async def status_handler(request: web.Request) -> web.Response:
     })
 
 
-def create_routes() -> list:
-    """Create webhook routes."""
-    return [
-        ("/whatsapp/webhook", webhook_handler),
-        ("/whatsapp/status", status_handler),
-    ]
+def create_routes(app: FastAPI) -> None:
+    """Create webhook routes on the FastAPI app."""
+    app.add_api_route("/whatsapp/webhook", webhook_handler, methods=["POST"])
+    app.add_api_route("/whatsapp/status", status_handler, methods=["GET"])

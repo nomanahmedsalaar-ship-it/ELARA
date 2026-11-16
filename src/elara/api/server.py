@@ -93,7 +93,7 @@ async def lifespan(app: FastAPI):
     if core.settings.whatsapp.enabled:
         from elara.channels.whatsapp.worker import WorkerSupervisor
         from elara.channels.whatsapp.webhook import initialize as init_webhook
-        from elara.channels.whatsapp import create_routes as create_whatsapp_routes
+        from elara.channels.whatsapp.webhook import create_routes as create_whatsapp_routes
 
         whatsapp_worker = WorkerSupervisor(core.settings.whatsapp)
         await whatsapp_worker.start()
@@ -101,11 +101,8 @@ async def lifespan(app: FastAPI):
         # Initialize webhook handler with ELARA core
         init_webhook(core, core.settings.whatsapp)
 
-        # Register WhatsApp routes
-        for path, handler in create_whatsapp_routes():
-            app.router.add_route("POST", path, handler)
-            if path.endswith("/status"):
-                app.router.add_route("GET", path, handler)
+        # Register WhatsApp routes on FastAPI app
+        create_whatsapp_routes(app)
 
     try:
         yield
