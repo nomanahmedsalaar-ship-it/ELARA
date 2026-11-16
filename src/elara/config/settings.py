@@ -1,5 +1,10 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import os
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from elara.channels.whatsapp.config import WhatsAppSettings
 
 
 @dataclass(frozen=True)
@@ -26,8 +31,13 @@ class ElaraSettings:
 
     memory_path: str = "data/memories.json"
 
+    # WhatsApp channel settings (optional, independent)
+    whatsapp: "WhatsAppSettings" = field(default_factory=lambda: WhatsAppSettings())
+
     @classmethod
     def from_environment(cls) -> "ElaraSettings":
+        from elara.channels.whatsapp.config import WhatsAppSettings as _WS
+
         return cls(
             environment=os.getenv("ELARA_ENV", "development"),
             app_name=os.getenv("ELARA_APP_NAME", "ELARA"),
@@ -78,5 +88,5 @@ class ElaraSettings:
                 "ELARA_MEMORY_PATH",
                 "data/memories.json",
             ),
+            whatsapp=_WS.from_environment(),
         )
-

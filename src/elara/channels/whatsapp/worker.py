@@ -1,0 +1,388 @@
+"""
+WhatsApp Worker Supervisor for ELARA.
+
+Manages the neonize worker subprocess lifecycle:
+- Spawns the worker process
+- Monitors health via HTTP endpoint
+- Auto-restarts on failure
+- Graceful shutdown
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import signal
+import subprocess
+import sys
+import threading
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Optional
+
+import aiohttp
+
+from elara.channels.whatsapp.config import WhatsAppSettings
+
+logger = logging.getLogger("elara.whatsapp.worker")
+
+
+@dataclass
+class WorkerConfig:
+    """Configuration for the neonize worker."""
+    host: str = "127.0.0.1"
+    port: int = 8081
+    access_token: str = ""
+    session_db: Path = Path("~/.elara/whatsapp/session.db").expanduser()
+    media_dir: Path = Path("~/.elara/whatsapp/media").expanduser()
+    log_level: str = "INFO"
+
+
+class WorkerProcess:
+    """Manages a single neonize worker subprocess."""
+    
+    def __init__(self, config: WorkerConfig):
+        self.config = config
+        self._process: Optional[subprocess.Popen] = None
+        self._process_lock = threading.Lock()
+        self._start_time: float = 0
+        self._restart_count: int = 0
+        self._max_restarts: int = 5
+        self._restart_window: int = 60  # seconds
+        self._last_restart: float = 0
+    
+    @property
+    def is_running(self) -> bool:
+        with self._process_lock:
+            if self._process is None:
+                return False
+            return self._process.poll() is None
+    
+    @property
+    def pid(self) -> Optional[int]:
+        with self._process_lock:
+            return self._process.pid if self._process else None
+    
+    @property
+    def uptime(self) -> float:
+        if self._start_time == 0:
+            return 0
+        return time.time() - self._start_time
+    
+    @property
+    def base_url(self) -> str:
+        return f"http://{self.config.host}:{self.config.port}"
+    
+    @property
+    def health_url(self) -> str:
+        return f"{self.base_url}/health"
+    
+    @property
+    def send_url(self) -> str:
+        return f"{self.base_url}/send"
+    
+    @property
+    def media_url(self) -> str:
+        return f"{self.base_url}/send-media"
+    
+    @property
+    def events_url(self) -> str:
+        return f"{self.base_url}/events"
+    
+    def start(self) -> bool:
+        """Start the worker process."""
+        with self._process_lock:
+            if self.is_running:
+                logger.warning("Worker already running (pid=%d)", self.pid)
+                return True
+            
+            # Prepare environment
+            env = os.environ.copy()
+            env.update({
+                "NEONIZE_SESSION_DB": str(self.config.session_db),
+                "NEONIZE_MEDIA_DIR": str(self.config.media_dir),
+                "NEONIZE_HOST": self.config.host,
+                "NEONIZE_PORT": str(self.config.port),
+                "NEONIZE_ACCESS_TOKEN": self.config.access_token,
+                "NEONIZE_LOG_LEVEL": self.config.log_level,
+                "PYTHONUNBUFFERED": "1",
+            })
+            
+            # Worker script path
+            worker_script = Path(__file__).parent / "worker_main.py"
+            if not worker_script.exists():
+                logger.error("Worker script not found: %s", worker_script)
+                return False
+            
+            # Ensure directories exist
+            self.config.session_db.parent.mkdir(parents=True, exist_ok=True)
+            self.config.media_dir.mkdir(parents=True, exist_ok=True)
+            
+            logger.info("Starting neonize worker on %s:%d", self.config.host, self.config.port)
+            
+            try:
+                self._process = subprocess.Popen(
+                    [sys.executable, str(worker_script)],
+                    env=env,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    bufsize=1,
+                    start_new_session=True,  # Process group leader for clean kill
+                )
+                self._start_time = time.time()
+                self._restart_count += 1
+                self._last_restart = time.time()
+                
+                # Start log reader thread
+                threading.Thread(
+                    target=self._read_logs,
+                    daemon=True,
+                    name=f"whatsapp-worker-logs-{self.pid}",
+                ).start()
+                
+                logger.info("Worker started (pid=%d)", self.pid)
+                return True
+                
+            except Exception as e:
+                logger.error("Failed to start worker: %s", e)
+                self._process = None
+                return False
+    
+    def _read_logs(self) -> None:
+        """Read and log worker stdout/stderr."""
+        with self._process_lock:
+            process = self._process
+        
+        if not process or not process.stdout:
+            return
+        
+        for line in process.stdout:
+            line = line.rstrip()
+            if line:
+                logger.debug("[worker:%d] %s", self.pid or 0, line)
+    
+    def stop(self, timeout: float = 10.0) -> bool:
+        """Stop the worker process gracefully."""
+        with self._process_lock:
+            process = self._process
+            self._process = None
+        
+        if not process:
+            return True
+        
+        logger.info("Stopping worker (pid=%d)...", process.pid)
+        
+        try:
+            # Send SIGTERM to process group
+            os.killpg(os.getpgid(process.pid), signal.SIGTERM)
+        except Exception:
+            try:
+                process.terminate()
+            except Exception:
+                pass
+        
+        # Wait for graceful shutdown
+        try:
+            process.wait(timeout=timeout)
+            logger.info("Worker stopped gracefully")
+            return True
+        except subprocess.TimeoutExpired:
+            logger.warning("Worker did not stop gracefully, forcing kill")
+            try:
+                os.killpg(os.getpgid(process.pid), signal.SIGKILL)
+            except Exception:
+                try:
+                    process.kill()
+                except Exception:
+                    pass
+            process.wait(timeout=5)
+            return False
+    
+    async def health_check(self) -> dict:
+        """Check worker health via HTTP."""
+        if not self.is_running:
+            return {"healthy": False, "reason": "process_dead", "pid": self.pid}
+        
+        try:
+            timeout = aiohttp.ClientTimeout(total=5)
+            async with aiohttp.ClientSession(timeout=timeout) as session:
+                headers = {"Authorization": f"Bearer {self.config.access_token}"}
+                async with session.get(self.health_url, headers=headers) as resp:
+                    if resp.status == 200:
+                        data = await resp.json()
+                        return {
+                            "healthy": True,
+                            "pid": self.pid,
+                            "uptime": self.uptime,
+                            "worker_info": data,
+                        }
+                    else:
+                        return {
+                            "healthy": False,
+                            "reason": f"http_{resp.status}",
+                            "pid": self.pid,
+                        }
+        except asyncio.TimeoutError:
+            return {"healthy": False, "reason": "timeout", "pid": self.pid}
+        except aiohttp.ClientConnectorError:
+            return {"healthy": False, "reason": "connection_refused", "pid": self.pid}
+        except Exception as e:
+            return {"healthy": False, "reason": f"error: {e}", "pid": self.pid}
+    
+    def should_restart(self) -> bool:
+        """Check if worker should be restarted (not too many recent restarts)."""
+        now = time.time()
+        if now - self._last_restart > self._restart_window:
+            self._restart_count = 0
+        return self._restart_count < self._max_restarts
+
+
+class WorkerSupervisor:
+    """
+    Supervises the neonize worker process with:
+    - Automatic startup
+    - Periodic health checks
+    - Auto-restart on failure
+    - Graceful shutdown
+    """
+    
+    def __init__(self, settings: WhatsAppSettings):
+        config = WorkerConfig(
+            host=settings.worker_host,
+            port=settings.worker_port,
+            access_token=settings.access_token,
+            session_db=settings.session_db,
+            media_dir=settings.media_dir,
+            log_level="INFO",
+        )
+        self.worker = WorkerProcess(config)
+        self._running = False
+        self._monitor_task: Optional[asyncio.Task] = None
+        self._health_check_interval = settings.health_check_interval_seconds
+        self._callbacks: dict[str, list] = {
+            "on_start": [],
+            "on_stop": [],
+            "on_restart": [],
+            "on_health_change": [],
+        }
+        self._last_health: Optional[dict] = None
+    
+    def add_callback(self, event: str, callback) -> None:
+        """Register a callback for supervisor events."""
+        if event in self._callbacks:
+            self._callbacks[event].append(callback)
+    
+    def _fire_callbacks(self, event: str, *args, **kwargs) -> None:
+        """Fire all callbacks for an event."""
+        for callback in self._callbacks.get(event, []):
+            try:
+                callback(*args, **kwargs)
+            except Exception as e:
+                logger.error("Callback %s for %s failed: %s", callback, event, e)
+    
+    async def start(self) -> bool:
+        """Start the supervisor and worker."""
+        if self._running:
+            return True
+        
+        self._running = True
+        success = self.worker.start()
+        
+        if success:
+            self._fire_callbacks("on_start")
+            self._monitor_task = asyncio.create_task(self._monitor_loop())
+        else:
+            self._running = False
+        
+        return success
+    
+    async def stop(self) -> None:
+        """Stop the supervisor and worker."""
+        self._running = False
+        
+        if self._monitor_task:
+            self._monitor_task.cancel()
+            try:
+                await self._monitor_task
+            except asyncio.CancelledError:
+                pass
+            self._monitor_task = None
+        
+        self.worker.stop()
+        self._fire_callbacks("on_stop")
+    
+    async def _monitor_loop(self) -> None:
+        """Main monitoring loop."""
+        while self._running:
+            try:
+                health = await self.worker.health_check()
+                self._last_health = health
+                
+                if not health.get("healthy", False):
+                    logger.warning("Worker unhealthy: %s", health.get("reason"))
+                    self._fire_callbacks("on_health_change", health)
+                    
+                    if self.worker.should_restart():
+                        logger.info("Restarting worker...")
+                        self._fire_callbacks("on_restart")
+                        self.worker.stop()
+                        await asyncio.sleep(2)
+                        self.worker.start()
+                    else:
+                        logger.error("Max restarts exceeded, stopping supervisor")
+                        self._running = False
+                        break
+                else:
+                    # Fire health change callback on recovery
+                    if self._last_health and not self._last_health.get("healthy", True):
+                        self._fire_callbacks("on_health_change", health)
+                
+            except asyncio.CancelledError:
+                break
+            except Exception as e:
+                logger.error("Monitor loop error: %s", e)
+            
+            await asyncio.sleep(self._health_check_interval)
+    
+    @property
+    def is_healthy(self) -> bool:
+        """Check if worker is currently healthy."""
+        return self._last_health.get("healthy", False) if self._last_health else False
+    
+    @property
+    def status(self) -> dict:
+        """Get supervisor status."""
+        return {
+            "running": self._running,
+            "worker": {
+                "running": self.worker.is_running,
+                "pid": self.worker.pid,
+                "uptime": self.worker.uptime,
+                "restart_count": self.worker._restart_count,
+            },
+            "health": self._last_health,
+        }
+
+
+# Global supervisor instance
+_global_supervisor: Optional[WorkerSupervisor] = None
+_supervisor_lock = threading.Lock()
+
+
+def get_supervisor(settings: WhatsAppSettings) -> WorkerSupervisor:
+    """Get or create the global WorkerSupervisor instance."""
+    global _global_supervisor
+    with _supervisor_lock:
+        if _global_supervisor is None:
+            _global_supervisor = WorkerSupervisor(settings)
+        return _global_supervisor
+
+
+def reset_supervisor() -> None:
+    """Reset the global WorkerSupervisor (for testing)."""
+    global _global_supervisor
+    with _supervisor_lock:
+        _global_supervisor = None

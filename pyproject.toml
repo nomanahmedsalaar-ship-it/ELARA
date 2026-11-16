@@ -19,6 +19,9 @@ dependencies = [
     "keyring>=24,<26",
 ]
 
+[project.optional-dependencies]
+whatsapp = ["neonize>=0.10.0,<0.11"]
+
 [project.scripts]
 elara = "elara.cli.main:main"
 

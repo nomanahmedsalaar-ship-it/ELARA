@@ -87,12 +87,34 @@ async def lifespan(app: FastAPI):
             agent_orchestrator=core.agent_orchestrator,
         )
         task_worker.start()
+
+    # WhatsApp channel (optional, independent)
+    whatsapp_worker = None
+    if core.settings.whatsapp.enabled:
+        from elara.channels.whatsapp.worker import WorkerSupervisor
+        from elara.channels.whatsapp.webhook import initialize as init_webhook
+        from elara.channels.whatsapp import create_routes as create_whatsapp_routes
+
+        whatsapp_worker = WorkerSupervisor(core.settings.whatsapp)
+        await whatsapp_worker.start()
+
+        # Initialize webhook handler with ELARA core
+        init_webhook(core, core.settings.whatsapp)
+
+        # Register WhatsApp routes
+        for path, handler in create_whatsapp_routes():
+            app.router.add_route("POST", path, handler)
+            if path.endswith("/status"):
+                app.router.add_route("GET", path, handler)
+
     try:
         yield
     finally:
         if task_worker is not None:
             task_worker.stop()
             task_worker = None
+        if whatsapp_worker is not None:
+            await whatsapp_worker.stop()
         # Close audit writer on shutdown
         audit_writer.close()
 
