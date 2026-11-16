@@ -46,7 +46,7 @@ class WorkerProcess:
     def __init__(self, config: WorkerConfig):
         self.config = config
         self._process: Optional[subprocess.Popen] = None
-        self._process_lock = threading.Lock()
+        self._process_lock = threading.RLock()
         self._start_time: float = 0
         self._restart_count: int = 0
         self._max_restarts: int = 5
