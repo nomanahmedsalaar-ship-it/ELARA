@@ -152,26 +152,38 @@ class TaskScheduler:
                 pass
 
     def _dispatch_schedule(
-        self, schedule: dict[str, Any], now: datetime
-    ) -> None:
-        """Dispatch a single schedule if it's due."""
-        if schedule["next_run_at"] is not None:
-            next_run = datetime.fromisoformat(
-                schedule["next_run_at"]
+            self, schedule: dict[str, Any], now: datetime
+        ) -> None:
+            """Dispatch a single schedule if it's due."""
+            if schedule["next_run_at"] is not None:
+                next_run = datetime.fromisoformat(
+                    schedule["next_run_at"]
+                )
+                if next_run > now:
+                    return
+
+            # Create the task from the template
+            proactive = schedule.get("proactive", False)
+            chat_id = schedule.get("chat_id")
+            metadata = {}
+            if proactive and chat_id:
+                metadata["action_type"] = "push_message"
+                metadata["chat_id"] = chat_id
+                # The task_template contains the message to send
+                goal = f"push_message:{chat_id}:{schedule['task_template']}"
+            else:
+                goal = schedule["task_template"]
+
+            task = create_task(
+                self.store,
+                goal=goal,
+                priority=0,
+                metadata=metadata,
             )
-            if next_run > now:
-                return
 
-        # Create the task from the template
-        task = create_task(
-            self.store,
-            goal=schedule["task_template"],
-            priority=0,
-        )
-
-        # Update schedule state
-        self.store.update_schedule(
-            schedule_id=schedule["id"],
-            last_run_at=now,
-            next_run_at=now,  # Will be recalculated on next check
-        )
+            # Update schedule state
+            self.store.update_schedule(
+                schedule_id=schedule["id"],
+                last_run_at=now,
+                next_run_at=now,  # Will be recalculated on next check
+            )

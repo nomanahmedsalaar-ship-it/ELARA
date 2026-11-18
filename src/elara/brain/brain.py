@@ -16,6 +16,7 @@ class BrainRequest:
     personality_context: str = ""
     state_context: str = ""
     execution_feedback: "ExecutionFeedback | None" = None
+    conversation_history: list[tuple[str, str]] | None = None
 
 
 @dataclass(frozen=True)

@@ -47,18 +47,20 @@ class TaskStore:
                 )
             """)
             conn.execute("""
-                CREATE TABLE IF NOT EXISTS schedules (
-                    id TEXT PRIMARY KEY,
-                    name TEXT,
-                    task_template TEXT NOT NULL,
-                    cron_expression TEXT NOT NULL,
-                    enabled INTEGER NOT NULL DEFAULT 1,
-                    created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL,
-                    last_run_at TEXT,
-                    next_run_at TEXT
-                )
-            """)
+                            CREATE TABLE IF NOT EXISTS schedules (
+                                id TEXT PRIMARY KEY,
+                                name TEXT,
+                                task_template TEXT NOT NULL,
+                                cron_expression TEXT NOT NULL,
+                                enabled INTEGER NOT NULL DEFAULT 1,
+                                proactive INTEGER NOT NULL DEFAULT 0,
+                                chat_id TEXT,
+                                created_at TEXT NOT NULL,
+                                updated_at TEXT NOT NULL,
+                                last_run_at TEXT,
+                                next_run_at TEXT
+                            )
+                        """)
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS triggers (
                     id TEXT PRIMARY KEY,
@@ -232,26 +234,29 @@ class TaskStore:
     # ── Schedule CRUD ──────────────────────────────────────────
 
     def create_schedule(
-        self, schedule_id: str, task_template: str,
-        cron_expression: str, name: str | None = None,
-    ) -> None:
-        with self._connect() as conn:
-            now = datetime.now(timezone.utc)
-            conn.execute(
-                """INSERT INTO schedules
-                   (id, name, task_template, cron_expression, enabled,
-                    created_at, updated_at, last_run_at, next_run_at)
-                   VALUES (?, ?, ?, ?, 1, ?, ?, NULL, NULL)""",
-                (
-                    schedule_id,
-                    name,
-                    task_template,
-                    cron_expression,
-                    _fmt(now),
-                    _fmt(now),
-                ),
-            )
-            conn.commit()
+            self, schedule_id: str, task_template: str,
+            cron_expression: str, name: str | None = None,
+            proactive: bool = False, chat_id: str | None = None,
+        ) -> None:
+            with self._connect() as conn:
+                now = datetime.now(timezone.utc)
+                conn.execute(
+                    """INSERT INTO schedules
+                       (id, name, task_template, cron_expression, enabled, proactive, chat_id,
+                        created_at, updated_at, last_run_at, next_run_at)
+                       VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, NULL, NULL)""",
+                    (
+                        schedule_id,
+                        name,
+                        task_template,
+                        cron_expression,
+                        1 if proactive else 0,
+                        chat_id,
+                        _fmt(now),
+                        _fmt(now),
+                    ),
+                )
+                conn.commit()
 
     def get_schedule(self, schedule_id: str) -> dict[str, Any] | None:
         with self._connect() as conn:
@@ -270,45 +275,61 @@ class TaskStore:
         return [_row_to_schedule(row) for row in rows]
 
     def update_schedule(
-        self, schedule_id: str,
-        name: str | None = None,
-        task_template: str | None = None,
-        cron_expression: str | None = None,
-        enabled: bool | None = None,
-    ) -> dict[str, Any] | None:
-        with self._connect() as conn:
-            now = datetime.now(timezone.utc)
-            sets: list[str] = []
-            params: list[Any] = []
+            self, schedule_id: str,
+            name: str | None = None,
+            task_template: str | None = None,
+            cron_expression: str | None = None,
+            enabled: bool | None = None,
+            proactive: bool | None = None,
+            chat_id: str | None = None,
+            last_run_at: datetime | None = None,
+            next_run_at: datetime | None = None,
+        ) -> dict[str, Any] | None:
+            with self._connect() as conn:
+                now = datetime.now(timezone.utc)
+                sets: list[str] = []
+                params: list[Any] = []
 
-            if name is not None:
-                sets.append("name = ?")
-                params.append(name)
-            if task_template is not None:
-                sets.append("task_template = ?")
-                params.append(task_template)
-            if cron_expression is not None:
-                sets.append("cron_expression = ?")
-                params.append(cron_expression)
-            if enabled is not None:
-                sets.append("enabled = ?")
-                params.append(1 if enabled else 0)
+                if name is not None:
+                    sets.append("name = ?")
+                    params.append(name)
+                if task_template is not None:
+                    sets.append("task_template = ?")
+                    params.append(task_template)
+                if cron_expression is not None:
+                    sets.append("cron_expression = ?")
+                    params.append(cron_expression)
+                if enabled is not None:
+                    sets.append("enabled = ?")
+                    params.append(1 if enabled else 0)
+                if proactive is not None:
+                    sets.append("proactive = ?")
+                    params.append(1 if proactive else 0)
+                if chat_id is not None:
+                    sets.append("chat_id = ?")
+                    params.append(chat_id)
+                if last_run_at is not None:
+                    sets.append("last_run_at = ?")
+                    params.append(_fmt(last_run_at))
+                if next_run_at is not None:
+                    sets.append("next_run_at = ?")
+                    params.append(_fmt(next_run_at))
 
-            if sets:
-                sets.append("updated_at = ?")
-                params.append(_fmt(now))
-                params.append(schedule_id)
+                if sets:
+                    sets.append("updated_at = ?")
+                    params.append(_fmt(now))
+                    params.append(schedule_id)
 
-                conn.execute(
-                    f"UPDATE schedules SET {', '.join(sets)} WHERE id = ?",
-                    params,
-                )
-                conn.commit()
+                    conn.execute(
+                        f"UPDATE schedules SET {', '.join(sets)} WHERE id = ?",
+                        params,
+                    )
+                    conn.commit()
 
-            row = conn.execute(
-                "SELECT * FROM schedules WHERE id = ?", (schedule_id,)
-            ).fetchone()
-        return _row_to_schedule(row) if row else None
+                row = conn.execute(
+                    "SELECT * FROM schedules WHERE id = ?", (schedule_id,)
+                ).fetchone()
+            return _row_to_schedule(row) if row else None
 
     def delete_schedule(self, schedule_id: str) -> bool:
         with self._connect() as conn:
@@ -572,6 +593,8 @@ def _row_to_schedule(row: sqlite3.Row) -> dict[str, Any]:
         "task_template": row["task_template"],
         "cron_expression": row["cron_expression"],
         "enabled": bool(row["enabled"]),
+        "proactive": bool(row["proactive"]) if "proactive" in row.keys() else False,
+        "chat_id": row["chat_id"] if "chat_id" in row.keys() else None,
         "created_at": datetime.fromisoformat(row["created_at"]),
         "updated_at": datetime.fromisoformat(row["updated_at"]),
         "last_run_at": (

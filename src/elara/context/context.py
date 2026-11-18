@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from elara.brain import BrainRequest
@@ -21,6 +21,7 @@ class ContextSnapshot:
     personality_context: str = ""
     state_context: str = ""
     execution_feedback: "ExecutionFeedback | None" = None
+    conversation_history: list[tuple[str, str]] = field(default_factory=list)
 
 
 class ContextEngine:
@@ -35,6 +36,7 @@ class ContextEngine:
         personality: ElaraPersonality | None = None,
         state: ElaraState | None = None,
         execution_feedback: "ExecutionFeedback | None" = None,
+        conversation_history: list[tuple[str, str]] | None = None,
     ) -> ContextSnapshot:
         identity_context = ""
         personality_context = ""
@@ -70,6 +72,7 @@ class ContextEngine:
             personality_context=personality_context.strip(),
             state_context=state_context.strip(),
             execution_feedback=execution_feedback,
+            conversation_history=conversation_history or [],
         )
 
     def build_request(
@@ -83,6 +86,7 @@ class ContextEngine:
         personality: ElaraPersonality | None = None,
         state: ElaraState | None = None,
         execution_feedback: "ExecutionFeedback | None" = None,
+        conversation_history: list[tuple[str, str]] | None = None,
     ) -> BrainRequest:
         context = self.build(
             message=message,
@@ -94,6 +98,7 @@ class ContextEngine:
             personality=personality,
             state=state,
             execution_feedback=execution_feedback,
+            conversation_history=conversation_history,
         )
 
         return BrainRequest(
@@ -106,4 +111,5 @@ class ContextEngine:
             personality_context=context.personality_context,
             state_context=context.state_context,
             execution_feedback=context.execution_feedback,
+            conversation_history=context.conversation_history,
         )

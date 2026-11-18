@@ -21,12 +21,34 @@ from elara.channels.whatsapp.config import WhatsAppSettings
 from elara.channels.whatsapp.session_map import get_session_map
 from elara.core import ElaraCore
 
+import json
+import threading
+
 logger = logging.getLogger("elara.whatsapp.webhook")
 
 # Global state
 _elara_core: Optional[ElaraCore] = None
 _settings: Optional[WhatsAppSettings] = None
 _approval_bridge: Optional[ApprovalBridge] = None
+
+# Per-chat conversation history: {chat_id: [(role, content), ...]}
+_conversation_histories: dict[str, list[tuple[str, str]]] = {}
+_history_lock = threading.Lock()
+_MAX_HISTORY_TURNS = 10  # 10 turns = 20 messages
+
+
+def _get_history(chat_id: str) -> list[tuple[str, str]]:
+    with _history_lock:
+        return list(_conversation_histories.get(chat_id, []))
+
+
+def _add_history(chat_id: str, role: str, content: str) -> None:
+    with _history_lock:
+        hist = _conversation_histories.setdefault(chat_id, [])
+        hist.append((role, content))
+        # Trim to last _MAX_HISTORY_TURNS
+        if len(hist) > _MAX_HISTORY_TURNS * 2:
+            del hist[: len(hist) - _MAX_HISTORY_TURNS * 2]
 
 
 def initialize(elara_core: ElaraCore, settings: WhatsAppSettings) -> None:
@@ -100,7 +122,7 @@ async def process_message(payload: dict) -> dict:
                 # Ambiguous response
                 return {"status": "clarify", "message": result.reason}
 
-    # Build the prompt
+    # Build the prompt with conversation context
     if msg_type == "text":
         prompt = text
     elif msg_type == "image":
@@ -116,15 +138,29 @@ async def process_message(payload: dict) -> dict:
 
     # Route through ELARA core (uses process() method)
     try:
+        # Load conversation history for this chat
+        conversation_history = _get_history(chat_id)
+
         response = _elara_core.process(
             message=prompt,
             task_type="normal_chat",
             capabilities=(),
+            conversation_history=conversation_history,
         )
 
         # Format response with prefix
         response_text = response.content if hasattr(response, 'content') else str(response)
         formatted = _settings.reply_prefix + response_text
+
+        # Auto-extract facts from conversation and save to memory
+        try:
+            _elara_core.auto_remember(text, response_text)
+        except Exception as mem_err:
+            logger.debug("Auto-remember skipped: %s", mem_err)
+
+        # Save this turn to history
+        _add_history(chat_id, "user", prompt)
+        _add_history(chat_id, "assistant", response_text)
 
         # Chunk and return
         chunks = chunk_message(formatted, _settings.max_message_length)

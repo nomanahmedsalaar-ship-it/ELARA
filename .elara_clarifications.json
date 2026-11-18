@@ -24,5 +24,18 @@
       "type": "open",
       "timeout": 300
     }
+  },
+  {
+    "id": "d142b47b",
+    "question": "Aap 'test loop fix' se kya maante hain?",
+    "options": [],
+    "context": "Baraye meharbani batayen ke aap tests chalana chahte hain, code fix karna chahte hain, ya kisi loop ke bug ko theek karna chahte hain.",
+    "created_at": "2026-11-16T20:16:03.727610+00:00",
+    "answered_at": null,
+    "answer": null,
+    "metadata": {
+      "type": "open",
+      "timeout": 300
+    }
   }
 ]

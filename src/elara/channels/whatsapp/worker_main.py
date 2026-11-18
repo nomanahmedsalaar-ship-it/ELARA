@@ -44,6 +44,8 @@ _client: Optional[NewClient] = None
 _app: Optional[web.Application] = None
 _runner: Optional[web.AppRunner] = None
 _shutdown_event = asyncio.Event()
+_latest_qr: Optional[str] = None  # Base64 PNG data (no data: URI prefix)
+_sent_message_ids: set[str] = set()  # Track ELARA's own replies to avoid loops
 
 # Auth token
 ACCESS_TOKEN = os.getenv("NEONIZE_ACCESS_TOKEN", "")
@@ -81,6 +83,18 @@ async def health_handler(request: web.Request) -> web.Response:
         "status": "ok" if _client else "starting",
         "connected": _client is not None,
         "service": "neonize-worker",
+    })
+
+
+async def qr_handler(request: web.Request) -> web.Response:
+    """Get current QR code (base64 PNG)."""
+    global _latest_qr
+    if not _latest_qr:
+        return web.json_response({"error": "No QR code available"}, status=404)
+    return web.json_response({
+        "qr": _latest_qr,
+        "format": "png",
+        "encoding": "base64",
     })
 
 
@@ -184,19 +198,47 @@ async def send_media_handler(request: web.Request) -> web.Response:
 
 
 async def pair_handler(request: web.Request) -> web.Response:
-    """Trigger QR re-pairing."""
+    """Trigger QR re-pairing by reconnecting with new_device=True."""
     global _client
-    
     if not _client:
         return web.json_response({"error": "Client not initialized"}, status=503)
-    
+
     try:
-        # Request new pairing
-        _client.pair_phone()
-        return web.json_response({"status": "pairing_initiated"})
+        # Disconnect existing connection to force fresh QR
+        _client.disconnect()
+        # Wait a moment for disconnect to complete
+        await asyncio.sleep(1)
+        # Reconnect with new_device=True by creating fresh client
+        asyncio.create_task(_force_new_device())
+        return web.json_response({"status": "pairing_queued"})
     except Exception as e:
         logger.error("Pair failed: %s", e)
         return web.json_response({"error": str(e)}, status=500)
+
+
+async def _force_new_device():
+    """Create a fresh neonize client and reconnect with new_device=True."""
+    global _client
+    try:
+        session_db = Path(os.getenv("NEONIZE_SESSION_DB", "~/.elara/whatsapp/session.db")).expanduser()
+        logger.info("Reinitializing neonize client with new_device=True: %s", session_db)
+
+        # Create new client with fresh session
+        _client = NewClient(str(session_db), new_device=True)
+
+        # Re-register all event handlers
+        _client.event(ConnectedEv)(_wrap_async_handler(on_connected))
+        _client.event(DisconnectedEv)(_wrap_async_handler(on_disconnected))
+        _client.event(PairStatusEv)(_wrap_async_handler(on_pair_status))
+        _client.event(MessageEv)(_wrap_async_handler(on_message))
+        _client.event.qr(on_qr_code)
+
+        # Connect (blocking)
+        logger.info("Reconnecting to WhatsApp with new_device=True...")
+        await asyncio.to_thread(_client.connect)
+        await _client.idle()
+    except Exception as e:
+        logger.error("Force new device failed: %s", e)
 
 
 # Event handlers
@@ -212,27 +254,74 @@ async def on_pair_status(_client: NewClient, event: PairStatusEv):
     logger.info("Pair status: %s", event)
 
 
+def on_qr_code(_client: NewClient, qr_data):
+    """Called from neonize Go/ctypes callback (synchronous context).
+
+    qr_data is the raw bytes that go into the QR code (the WhatsApp
+    pairing string). We render it to a PNG via segno so it can be
+    displayed as an image.
+
+    MUST be synchronous — neonize fires this from a C/Go callback,
+    not from the asyncio event loop.
+    """
+    global _latest_qr
+    try:
+        import segno, io
+        # qr_data may be bytes or str — decode if bytes
+        if isinstance(qr_data, bytes):
+            qr_str = qr_data.decode('utf-8', errors='replace')
+        else:
+            qr_str = str(qr_data)
+        # Render QR to PNG
+        qr = segno.make_qr(qr_str)
+        buf = io.BytesIO()
+        qr.save(buf, kind='png', scale=6)
+        png_data = buf.getvalue()
+        _latest_qr = base64.b64encode(png_data).decode('ascii')
+        logger.info("QR code rendered (%d PNG bytes -> %d b64 chars), ready for pairing", len(png_data), len(_latest_qr))
+    except Exception as e:
+        logger.error("Failed to render QR code: %s", e)
+        # Fallback: store raw data as string
+        _latest_qr = base64.b64encode(qr_data if isinstance(qr_data, bytes) else qr_data.encode()).decode('ascii')
+
+
 async def on_message(client: NewClient, event: MessageEv):
     """Handle incoming messages and forward to FastAPI webhook."""
     try:
         msg = event.Message
         info = event.Info
         
-        # Extract basic info
-        chat_jid = str(info.MessageSource.Chat)
-        sender_jid = str(info.MessageSource.Sender)
+        # Extract JID properly from protobuf types.JID
+        def extract_jid(jid_obj):
+            if not jid_obj:
+                return ""
+            # JID has User (str) and Server (str) fields
+            user = getattr(jid_obj, 'User', '') or getattr(jid_obj, 'user', '')
+            server = getattr(jid_obj, 'Server', '') or getattr(jid_obj, 'server', '')
+            if user and server:
+                return f"{user}@{server}"
+            return str(jid_obj)  # fallback
+        
+        chat_jid = extract_jid(info.MessageSource.Chat)
+        sender_jid = extract_jid(info.MessageSource.Sender)
         is_from_me = info.MessageSource.IsFromMe
         is_group = "@g.us" in chat_jid
         
-        # Skip if from me (we only care about inbound)
-        # But in self-chat, our messages appear as fromMe=True
-        # We need to distinguish: true self-chat = sender == chat and not group
-        is_self_chat = (not is_group and sender_jid.split("@")[0] == chat_jid.split("@")[0])
-        
-        if is_from_me and not is_self_chat:
-            # This is an outbound message to someone else, skip
-            return
-        
+        logger.info("INBOUND: chat=%s from_me=%s group=%s", chat_jid, is_from_me, is_group)
+
+        # Skip ELARA's own replies (fromMe=True) — track by ID and text to prevent loops
+        if is_from_me:
+            text = extract_text(msg)
+            msg_id = ""
+            try:
+                raw_id = info.ID
+                msg_id = raw_id.decode("utf-8", "ignore") if isinstance(raw_id, (bytes, bytearray)) else (raw_id or "")
+            except Exception:
+                msg_id = ""
+            if msg_id in _sent_message_ids or (text and text in _sent_message_ids):
+                logger.debug("Skipping own reply (id=%s, text=%s)", msg_id, (text or "")[:40])
+                return
+
         # Extract text content
         text = extract_text(msg)
         
@@ -245,7 +334,7 @@ async def on_message(client: NewClient, event: MessageEv):
             "senderId": sender_jid,
             "fromMe": is_from_me,
             "isGroup": is_group,
-            "isSelfChat": is_self_chat,
+            "isSelfChat": False,  # No longer tracking self-chat; all users supported
             "type": msg_type,
             "text": text,
             "timestamp": int(time.time()),
@@ -281,16 +370,24 @@ async def on_message(client: NewClient, event: MessageEv):
             except Exception as e:
                 logger.error("Media download failed: %s", e)
         
+        # Send typing indicator BEFORE the AI call so user sees it immediately
+        try:
+            client.send_chat_presence(chat_jid, state='typing')
+            logger.debug("Typing indicator sent for %s", chat_jid)
+        except Exception as te:
+            logger.debug("Typing indicator failed: %s", te)
+
         # Forward to FastAPI webhook
-        await forward_to_webhook(payload)
+        await forward_to_webhook(payload, client)
         
     except Exception as e:
         logger.error("Message handler error: %s", e)
 
 
-async def forward_to_webhook(payload: dict):
-    """Forward message to FastAPI webhook endpoint."""
+async def forward_to_webhook(payload: dict, client=None):
+    """Forward message to FastAPI webhook endpoint and send response back."""
     import aiohttp
+    import json
     
     webhook_url = os.getenv("NEONIZE_WEBHOOK_URL", "http://127.0.0.1:8000/whatsapp/webhook")
     verify_token = os.getenv("NEONIZE_VERIFY_TOKEN", "")
@@ -300,11 +397,43 @@ async def forward_to_webhook(payload: dict):
         if verify_token:
             headers["X-Verify-Token"] = verify_token
         
-        timeout = aiohttp.ClientTimeout(total=10)
+        timeout = aiohttp.ClientTimeout(total=90)
         async with aiohttp.ClientSession(timeout=timeout) as session:
             async with session.post(webhook_url, json=payload, headers=headers) as resp:
                 if resp.status != 200:
                     logger.warning("Webhook returned %d: %s", resp.status, await resp.text())
+                    return
+                
+                result = await resp.json()
+                logger.debug("Webhook response: status=%s, has_response=%s", result.get("status"), bool(result.get("response")))
+
+                # If webhook returned a response, send it back via neonize client
+                if client and result.get("status") == "processed" and result.get("response"):
+                    chat_id = payload.get("chatId")
+                    response_text = result.get("response")
+                    # Prepend ELARA header so every reply has a branded identifier
+                    reply = response_text
+                    try:
+                        sent_res = client.send_message(chat_id, reply)
+
+                        logger.info("Sent reply to %s: %s...", chat_id, response_text[:50])
+                        # Track message ID AND text to avoid reply loop
+                        try:
+                            msg_id = getattr(sent_res, "id", None) or getattr(sent_res, "MessageID", None)
+                            if msg_id:
+                                _sent_message_ids.add(msg_id)
+                            # Track the full reply text (fallback when ID isn't readable)
+                            _sent_message_ids.add(reply)
+                        except Exception:
+                            pass
+                        # Handle multiple chunks with delay
+                        chunks = result.get("chunks", 1)
+                        chunk_delay = result.get("chunk_delay_ms", 300)
+                        if chunks > 1:
+                            logger.info("Response has %d chunks, delay %dms", chunks, chunk_delay)
+                    except Exception as e:
+                        logger.error("Failed to send reply: %s", e)
+
     except Exception as e:
         logger.error("Webhook forward failed: %s", e)
 
@@ -315,6 +444,7 @@ def create_app() -> web.Application:
     
     # Routes
     app.router.add_get("/health", health_handler)
+    app.router.add_get("/qr", qr_handler)
     app.router.add_post("/send", send_handler)
     app.router.add_post("/send-media", send_media_handler)
     app.router.add_post("/pair", pair_handler)
@@ -337,9 +467,23 @@ async def start_server(host: str, port: int) -> web.AppRunner:
     return _runner
 
 
+# Global event loop reference for sync-to-async callbacks
+_event_loop: Optional[asyncio.AbstractEventLoop] = None
+
+def _wrap_async_handler(handler):
+    """Wrap async handler to run on the main event loop from sync callbacks."""
+    def wrapper(*args, **kwargs):
+        if _event_loop and _event_loop.is_running():
+            asyncio.run_coroutine_threadsafe(handler(*args, **kwargs), _event_loop)
+        else:
+            logger.warning("Event loop not ready, dropping event for %s", handler.__name__)
+    return wrapper
+
 async def init_client():
     """Initialize the neonize client."""
-    global _client
+    global _client, _event_loop
+    
+    _event_loop = asyncio.get_running_loop()
 
     session_db = Path(os.getenv("NEONIZE_SESSION_DB", "~/.elara/whatsapp/session.db")).expanduser()
 
@@ -348,17 +492,23 @@ async def init_client():
 
     logger.info("Initializing neonize client with session: %s", session_db)
 
-    _client = NewClient(str(session_db))
-    
-    # Register event handlers
-    _client.event(ConnectedEv)(on_connected)
-    _client.event(DisconnectedEv)(on_disconnected)
-    _client.event(PairStatusEv)(on_pair_status)
-    _client.event(MessageEv)(on_message)
-    
-    # Connect (this will block until connected or paired)
-    logger.info("Connecting to WhatsApp...")
-    await _client.connect()
+    new_device = os.getenv("NEONIZE_NEW_DEVICE", "false").lower() in ("true", "1", "yes")
+    logger.info("Initializing neonize client with new_device=%s, session: %s", new_device, session_db)
+
+    _client = NewClient(str(session_db), new_device=new_device)
+
+    # Register event handlers (wrapped for async execution from sync callbacks)
+    _client.event(ConnectedEv)(_wrap_async_handler(on_connected))
+    _client.event(DisconnectedEv)(_wrap_async_handler(on_disconnected))
+    _client.event(PairStatusEv)(_wrap_async_handler(on_pair_status))
+    _client.event(MessageEv)(_wrap_async_handler(on_message))
+    # Capture QR code when available
+    _client.event.qr(on_qr_code)
+
+    # Connect (blocking Go/ctypes call — run in a thread so the
+    # event loop keeps serving /health during QR pairing)
+    logger.info("Connecting to WhatsApp (blocking call offloaded to thread)...")
+    await asyncio.to_thread(_client.connect)
     
     # Keep alive
     await _client.idle()

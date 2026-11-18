@@ -31,7 +31,7 @@ class WhatsAppSettings:
     allowed_jids: list[str] = field(default_factory=list)  # Empty = allow all self-chat
     
     # Message formatting
-    reply_prefix: str = "🤖 *ELARA*\n────────────\n"
+    reply_prefix: str = "☤ *ELARA*\n────────────\n"
     max_message_length: int = 4096
     chunk_delay_ms: int = 300
     
@@ -72,7 +72,7 @@ class WhatsAppSettings:
             session_db=session_db,
             media_dir=media_dir,
             allowed_jids=parse_list(os.getenv("ELARA_WHATSAPP_ALLOWED_JIDS", "")),
-            reply_prefix=os.getenv("ELARA_WHATSAPP_REPLY_PREFIX", "🤖 *ELARA*\n────────────\n"),
+            reply_prefix=os.getenv("ELARA_WHATSAPP_REPLY_PREFIX", "☤ *ELARA*\n────────────\n"),
             max_message_length=int(os.getenv("ELARA_WHATSAPP_MAX_MESSAGE_LENGTH", "4096")),
             chunk_delay_ms=int(os.getenv("ELARA_WHATSAPP_CHUNK_DELAY_MS", "300")),
             voice_enabled=parse_bool(os.getenv("ELARA_WHATSAPP_VOICE_ENABLED", "true")),

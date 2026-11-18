@@ -64,6 +64,8 @@ class ScheduleCreateRequest(BaseModel):
     cron: str = Field(min_length=1, max_length=500)
     task_goal: str = Field(min_length=1, max_length=10000)
     enabled: bool = Field(default=True)
+    proactive: bool = Field(default=False)
+    chat_id: str | None = Field(default=None, max_length=100)
 
 
 class ScheduleUpdateRequest(BaseModel):
@@ -71,6 +73,8 @@ class ScheduleUpdateRequest(BaseModel):
     cron: str | None = Field(default=None, max_length=500)
     task_goal: str | None = Field(default=None, max_length=10000)
     enabled: bool | None = None
+    proactive: bool | None = None
+    chat_id: str | None = Field(default=None, max_length=100)
 
 
 class TaskTemplateResponse(BaseModel):
@@ -111,6 +115,8 @@ class ScheduleResponse(BaseModel):
     cron: str
     task_goal: str
     enabled: bool
+    proactive: bool = False
+    chat_id: str | None = None
     last_run_at: str | None
     next_run_at: str | None
     created_at: str
@@ -329,6 +335,8 @@ def register_routes(app: FastAPI, get_store: callable, get_worker: callable | No
                 name=request.name,
                 task_template=request.task_goal.strip(),
                 cron_expression=request.cron.strip(),
+                proactive=request.proactive,
+                chat_id=request.chat_id,
             )
             sched = store.get_schedule(schedule_id)
             if sched is None:
@@ -375,6 +383,8 @@ def register_routes(app: FastAPI, get_store: callable, get_worker: callable | No
             task_template=request.task_goal.strip() if request.task_goal else None,
             cron_expression=request.cron.strip() if request.cron else None,
             enabled=request.enabled,
+            proactive=request.proactive,
+            chat_id=request.chat_id,
         )
         if sched is None:
             raise HTTPException(status_code=404, detail="Schedule not found")
@@ -458,6 +468,8 @@ def _schedule_to_response(sched: dict[str, Any]) -> ScheduleResponse:
         cron=sched["cron_expression"],
         task_goal=sched["task_template"],
         enabled=sched["enabled"],
+        proactive=sched.get("proactive", False),
+        chat_id=sched.get("chat_id"),
         last_run_at=_fmt_iso(sched.get("last_run_at")),
         next_run_at=_fmt_iso(sched.get("next_run_at")),
         created_at=_fmt_iso(sched["created_at"]),

@@ -9,8 +9,10 @@ if _env_path.exists():
     from dotenv import load_dotenv
     load_dotenv(_env_path)
 
-if TYPE_CHECKING:
+
+def _make_whatsapp_settings() -> "WhatsAppSettings":
     from elara.channels.whatsapp.config import WhatsAppSettings
+    return WhatsAppSettings()
 
 
 @dataclass(frozen=True)
@@ -37,8 +39,8 @@ class ElaraSettings:
 
     memory_path: str = "data/memories.json"
 
-    # WhatsApp channel settings (optional, independent)
-    whatsapp: "WhatsAppSettings" = field(default_factory=lambda: WhatsAppSettings())
+    # WhatsApp channel settings (optional, independent) - lazy import to avoid circular deps
+    whatsapp: "WhatsAppSettings" = field(default_factory=lambda: _make_whatsapp_settings())
 
     @classmethod
     def from_environment(cls) -> "ElaraSettings":

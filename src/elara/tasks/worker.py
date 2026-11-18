@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 from datetime import datetime, timezone
 from typing import Any
+import aiohttp
 
 from elara.tasks.models import Task, TaskStatus
 from elara.tasks.repository import TaskStore
@@ -141,6 +142,12 @@ class TaskWorker:
 
         agent_runtime = None
 
+        # Proactive WhatsApp push: skip the planning/execution pipeline
+        # and call the WhatsApp worker /send endpoint directly.
+        if task.metadata.get("action_type") == "push_message":
+            self._execute_push_message(task)
+            return
+
         # Check for existing checkpoint (restart recovery)
         checkpoint = self.checkpoint_store.get_latest(task.id)
         start_step_index = 0
@@ -192,6 +199,105 @@ class TaskWorker:
 
             if agent_runtime is not None:
                 agent_runtime.fail(error)
+
+    # ------------------------------------------------------------------
+    # Proactive WhatsApp push
+    # ------------------------------------------------------------------
+
+    def _execute_push_message(self, task: Task) -> None:
+        """Execute a push_message action – send WhatsApp message via /send.
+
+        The message payload is embedded in the task goal as
+        ``push_message:{chat_id}:{message}`` and the target chat is
+        duplicated in ``task.metadata["chat_id"]``.
+        """
+        chat_id = task.metadata.get("chat_id")
+        if not chat_id:
+            self._task_failed(task, "push_message requires chat_id in metadata")
+            return
+
+        # Extract message from goal (format: push_message:{chat_id}:{message})
+        goal = task.goal
+        if goal.startswith("push_message:"):
+            parts = goal.split(":", 2)
+            if len(parts) >= 3 and parts[2].strip():
+                message = parts[2]
+            else:
+                message = task.metadata.get(
+                    "message", "Scheduled message from ELARA"
+                )
+        else:
+            message = task.metadata.get("message", goal)
+
+        whatsapp_url = "http://127.0.0.1:8081/send"
+        access_token = self._get_whatsapp_access_token()
+
+        try:
+            import asyncio
+
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            try:
+                result = loop.run_until_complete(
+                    self._send_whatsapp_message(
+                        whatsapp_url, access_token, chat_id, message
+                    )
+                )
+            finally:
+                loop.close()
+
+            if result.get("status") == "sent" or "error" not in result:
+                self._task_completed(
+                    task, f"WhatsApp message sent to {chat_id}"
+                )
+            else:
+                self._task_failed(
+                    task,
+                    f"WhatsApp send failed: {result.get('error', 'Unknown error')}",
+                )
+        except Exception as exc:
+            self._task_failed(task, f"WhatsApp push failed: {exc}")
+
+    async def _send_whatsapp_message(
+        self, url: str, access_token: str, chat_id: str, message: str
+    ) -> dict[str, Any]:
+        """POST {chatId, message} to the WhatsApp worker /send endpoint."""
+        headers = {"Content-Type": "application/json"}
+        if access_token:
+            headers["Authorization"] = f"Bearer {access_token}"
+        payload = {"chatId": chat_id, "message": message}
+
+        import asyncio
+
+        try:
+            timeout = aiohttp.ClientTimeout(total=10)
+            async with aiohttp.ClientSession(timeout=timeout) as session:
+                async with session.post(
+                    url, json=payload, headers=headers
+                ) as resp:
+                    if resp.status == 200:
+                        data = await resp.json()
+                        return data if isinstance(data, dict) else {"status": "sent"}
+                    text = await resp.text()
+                    return {"error": f"HTTP {resp.status}: {text}"}
+        except aiohttp.ClientConnectorError:
+            return {"error": "Connection refused - WhatsApp worker not running"}
+        except asyncio.TimeoutError:
+            return {"error": "Timeout connecting to WhatsApp worker"}
+        except Exception as exc:
+            return {"error": str(exc)}
+
+    def _get_whatsapp_access_token(self) -> str:
+        """Best-effort lookup of the WhatsApp access token from settings."""
+        try:
+            from elara.config import ElaraSettings
+
+            settings = ElaraSettings.from_environment()
+            return getattr(
+                getattr(settings, "whatsapp", None), "access_token", None
+            ) or ""
+        except Exception:
+            return ""
 
     def _execute_plan_with_approval(
         self, plan: Any, task: Task, start_step_index: int = 0

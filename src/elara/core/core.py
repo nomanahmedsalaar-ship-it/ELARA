@@ -42,6 +42,7 @@ from elara.tools.file_info import FileInfoTool
 from elara.tools.file_delete import FileDeleteTool
 from elara.tools.file_move import FileMoveTool
 from elara.tools.file_write import FileWriteTool
+from elara.tools.execute_code import ExecuteCodeTool
 from elara.tools.patch import PatchTool
 from elara.tools.browser import (
     BrowserNavigateTool,
@@ -62,8 +63,11 @@ from elara.tools.browser import (
     BrowserVaultTool,
     BrowserSessionTool,
 )
-from elara.tools.web_search import WebSearchTool
 from elara.tools.web_extract import WebExtractTool
+from elara.tools.web_search import WebSearchTool
+from elara.tools.weather import WeatherTool
+from elara.tools.vision import VisionTool
+from elara.tools.text_to_speech import TTSTool
 from elara.tools import (
     CalculatorTool,
     TerminalTool,
@@ -286,6 +290,7 @@ class ElaraCore:
             self.tool_loop = tool_loop or ToolCallingLoop(
                 brain=self._brain_generator(),
                 decision_service=self.tool_decision_service,
+                max_tool_calls=5,
             )
         else:
             self.tool_loop = None
@@ -358,9 +363,13 @@ class ElaraCore:
         registry.register(FileDeleteTool(workspace=Path.cwd()))
         registry.register(FileMoveTool(workspace=Path.cwd()))
         registry.register(FileWriteTool(workspace=Path.cwd()))
+        registry.register(ExecuteCodeTool(workspace=Path.cwd()))
         registry.register(PatchTool(workspace=Path.cwd()))
         registry.register(WebSearchTool())
         registry.register(WebExtractTool())
+        registry.register(WeatherTool())
+        registry.register(VisionTool())
+        registry.register(TTSTool())
         registry.register(BrowserNavigateTool())
         registry.register(BrowserClickTool())
         registry.register(BrowserTypeTool())
@@ -476,6 +485,36 @@ class ElaraCore:
             category,
         )
 
+    def auto_remember(self, user_msg: str, assistant_reply: str = "") -> None:
+        """Best-effort extraction of simple facts from a conversation turn.
+
+        Captures name introductions and explicit preferences so future
+        messages can recall them without the user saying "remember".
+        """
+        import re
+
+        name_match = re.search(
+            r"(?:my name is|i am|i'm|mera naam|main hoon)\s+([A-Za-z][A-Za-z.\-]+)",
+            user_msg,
+            re.I,
+        )
+        if name_match:
+            name = name_match.group(1)
+            # Skip generic words that are not real names
+            if name.lower() not in {"a", "the", "fine", "good", "sorry", "elara"}:
+                self.remember(f"User's name is {name}", category="profile")
+                return
+
+        pref_match = re.search(
+            r"i (?:like|prefer|enjoy|want|love)\s+([^.,!\n]{2,40})",
+            user_msg,
+            re.I,
+        )
+        if pref_match:
+            pref = pref_match.group(1).strip()
+            self.remember(f"User preference: {pref}", category="preferences")
+            return
+
     def list_tools(self) -> list[dict[str, Any]]:
         return self.tool_catalog.describe()
 
@@ -580,6 +619,7 @@ class ElaraCore:
         message: str,
         task_type: str = "normal_chat",
         capabilities: tuple[str, ...] = (),
+        conversation_history: list[tuple[str, str]] | None = None,
     ) -> BrainResponse:
         if not message.strip():
             raise ValueError("Message cannot be empty")
@@ -640,6 +680,33 @@ class ElaraCore:
         recall_intent = self.memory_recall_detector.detect(message)
 
         if recall_intent is not None:
+            if recall_intent.kind.startswith("fact:"):
+                keyword = recall_intent.kind.split(":", 1)[1]
+                results = self.memory_retriever.search(keyword)
+                if results:
+                    # Deduplicate
+                    seen = set()
+                    facts = []
+                    for r in results:
+                        content = r.content.strip()
+                        if content not in seen:
+                            seen.add(content)
+                            facts.append(content)
+                    if "name" in keyword.lower():
+                        import re
+                        # Find the name from the first matching fact
+                        name = None
+                        for fact in facts:
+                            m = re.search(r"(?:name is|naam|User's name is|User preference: name is)\s+([A-Za-z.\-]+)", fact, re.I)
+                            if m:
+                                name = m.group(1).strip(". ,")
+                                break
+                        if name:
+                            return BrainResponse(content=f"Aapka naam {name} hai.", provider="memory")
+                        return BrainResponse(content=f"Mujhe yaad hai: {facts[0]}", provider="memory")
+                    fact_text = "\n".join(facts)
+                    return BrainResponse(content=fact_text, provider="memory")
+                return BrainResponse(content="I don't remember that yet. Tell me and I'll save it.", provider="memory")
             profile_context = self.memory_profile_service.recall()
 
             return BrainResponse(
@@ -659,6 +726,9 @@ class ElaraCore:
             for memory in memories
         )
 
+        # Build conversation history from caller (webhook maintains per-chat history)
+        conversation_history = conversation_history or []
+
         tool_context = self._build_tool_context(
             self.tool_catalog.describe()
         )
@@ -674,6 +744,7 @@ class ElaraCore:
             identity=self.identity,
             personality=self.personality,
             state=self.state_manager.state,
+            conversation_history=conversation_history,
         )
 
         self.logger.info(
@@ -683,8 +754,12 @@ class ElaraCore:
         )
 
         if self.tool_loop is not None:
+            self.logger.info("Tool loop running...")
             loop_result = self.tool_loop.run(request)
+            self.logger.info("Tool loop completed with %d tool calls", loop_result.tool_calls)
             return normalize_response(loop_result.response)
+
+        self.logger.info("No tool loop, using direct generation")
 
         if self.brain is not None:
             response = self.brain.generate(request)

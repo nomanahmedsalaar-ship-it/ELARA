@@ -98,8 +98,18 @@ class WorkerProcess:
                 logger.warning("Worker already running (pid=%d)", self.pid)
                 return True
             
+            # Use ELARA venv python explicitly to ensure correct protobuf version
+            # worker.py is at src/elara/channels/whatsapp/worker.py, project root is 5 levels up
+            project_root = Path(__file__).resolve().parent.parent.parent.parent.parent
+            elara_python = project_root / ".venv" / "bin" / "python"
+            if not elara_python.exists():
+                elara_python = Path(sys.executable)  # fallback
+            
             # Prepare environment
             env = os.environ.copy()
+            # Ensure ELARA venv protobuf takes precedence over HERMES venv
+            elara_site_packages = project_root / ".venv" / "lib" / "python3.14" / "site-packages"
+            env["PYTHONPATH"] = str(elara_site_packages) + os.pathsep + env.get("PYTHONPATH", "")
             env.update({
                 "NEONIZE_SESSION_DB": str(self.config.session_db),
                 "NEONIZE_MEDIA_DIR": str(self.config.media_dir),
@@ -124,7 +134,7 @@ class WorkerProcess:
             
             try:
                 self._process = subprocess.Popen(
-                    [sys.executable, str(worker_script)],
+                    [str(elara_python), str(worker_script)],
                     env=env,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
@@ -315,37 +325,50 @@ class WorkerSupervisor:
         self._fire_callbacks("on_stop")
     
     async def _monitor_loop(self) -> None:
-        """Main monitoring loop."""
-        while self._running:
-            try:
-                health = await self.worker.health_check()
-                self._last_health = health
+            """Main monitoring loop."""
+            grace_period = 60  # seconds to allow worker to start up and connect
+            start_time = time.time()
+            while self._running:
+                try:
+                    health = await self.worker.health_check()
+                    self._last_health = health
+
+                    # During grace period, accept "starting" as healthy
+                    in_grace = (time.time() - start_time) < grace_period
+                    worker_info = health.get("worker_info", {})
+                    is_starting = worker_info.get("status") == "starting"
                 
-                if not health.get("healthy", False):
-                    logger.warning("Worker unhealthy: %s", health.get("reason"))
-                    self._fire_callbacks("on_health_change", health)
-                    
-                    if self.worker.should_restart():
-                        logger.info("Restarting worker...")
-                        self._fire_callbacks("on_restart")
-                        self.worker.stop()
-                        await asyncio.sleep(2)
-                        self.worker.start()
-                    else:
-                        logger.error("Max restarts exceeded, stopping supervisor")
-                        self._running = False
-                        break
-                else:
-                    # Fire health change callback on recovery
-                    if self._last_health and not self._last_health.get("healthy", True):
+                    is_healthy = health.get("healthy", False)
+                    if in_grace and is_starting:
+                        is_healthy = True
+                        health["healthy"] = True
+                        health["reason"] = "starting_grace"
+
+                    if not is_healthy:
+                        logger.warning("Worker unhealthy: %s", health.get("reason"))
                         self._fire_callbacks("on_health_change", health)
-                
-            except asyncio.CancelledError:
-                break
-            except Exception as e:
-                logger.error("Monitor loop error: %s", e)
-            
-            await asyncio.sleep(self._health_check_interval)
+
+                        if self.worker.should_restart():
+                            logger.info("Restarting worker...")
+                            self._fire_callbacks("on_restart")
+                            self.worker.stop()
+                            await asyncio.sleep(2)
+                            self.worker.start()
+                        else:
+                            logger.error("Max restarts exceeded, stopping supervisor")
+                            self._running = False
+                            break
+                    else:
+                        # Fire health change callback on recovery
+                        if self._last_health and not self._last_health.get("healthy", True):
+                            self._fire_callbacks("on_health_change", health)
+
+                except asyncio.CancelledError:
+                    break
+                except Exception as e:
+                    logger.error("Monitor loop error: %s", e)
+
+                await asyncio.sleep(self._health_check_interval)
     
     @property
     def is_healthy(self) -> bool:

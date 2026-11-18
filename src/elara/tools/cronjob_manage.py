@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import requests
+
 from elara.tools.base import Tool, ToolResult
 from elara.tools.schema import ToolParameter, ToolSchema
 
@@ -31,13 +33,17 @@ class CronJob:
     run_count: int = 0
     workdir: str = ""
     env: dict = field(default_factory=dict)
+    # Push notification fields
+    push_channel: str = "log"  # 'log' or 'whatsapp'
+    push_chat_id: str = ""
+    push_message: str = ""  # Message template with {name}, {schedule}, {command}, {output}, {returncode}, {timestamp}
 
 
 class CronjobManageTool(Tool):
     name = "cronjob_manage"
     description = (
-        "Manage scheduled cron jobs: create, list, enable, disable, remove, and view logs. "
-        "Uses system crontab or a local scheduler."
+        "Manage scheduled cron jobs: create, list, enable, disable, remove, view logs, and run now. "
+        "Supports push notifications via WhatsApp when jobs complete."
     )
 
     def __init__(self, workspace: str | Path = ".") -> None:
@@ -54,6 +60,10 @@ class CronjobManageTool(Tool):
             try:
                 data = json.loads(self.storage_path.read_text(encoding="utf-8"))
                 for job_data in data:
+                    # Backward compatibility: set defaults for new fields
+                    job_data.setdefault("push_channel", "log")
+                    job_data.setdefault("push_chat_id", "")
+                    job_data.setdefault("push_message", "")
                     job = CronJob(**job_data)
                     self._jobs[job.id] = job
             except Exception:
@@ -74,6 +84,9 @@ class CronjobManageTool(Tool):
                     "run_count": job.run_count,
                     "workdir": job.workdir,
                     "env": job.env,
+                    "push_channel": job.push_channel,
+                    "push_chat_id": job.push_chat_id,
+                    "push_message": job.push_message,
                 }
                 for job in self._jobs.values()
             ]
@@ -91,6 +104,76 @@ class CronjobManageTool(Tool):
                 f.write(f"[{datetime.now(timezone.utc).isoformat()}] {content}\n")
         except Exception:
             pass
+
+    def _send_push_notification(
+        self, job: CronJob, output: str, returncode: int
+    ) -> bool:
+        """Send push notification based on job configuration."""
+        if job.push_channel == "whatsapp" and job.push_chat_id:
+            return self._send_whatsapp_push(job, output, returncode)
+        return False
+
+    def _send_whatsapp_push(
+        self, job: CronJob, output: str, returncode: int
+    ) -> bool:
+        """Send push notification via WhatsApp worker /send endpoint."""
+        try:
+            # Build message from template or use default
+            timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+            if job.push_message:
+                message = job.push_message.format(
+                    name=job.name,
+                    schedule=job.schedule,
+                    command=job.command,
+                    output=output[:1000] if output else "(no output)",
+                    returncode=returncode,
+                    timestamp=timestamp,
+                )
+            else:
+                status = "✅ SUCCESS" if returncode == 0 else f"❌ FAILED (exit {returncode})"
+                message = (
+                    f"{status}\n"
+                    f"Job: {job.name}\n"
+                    f"Schedule: {job.schedule}\n"
+                    f"Command: {job.command}\n"
+                    f"Time: {timestamp}\n"
+                    f"Output: {output[:500] if output else '(no output)'}"
+                )
+
+            # WhatsApp worker endpoint (requires ELARA_API_KEY or access token)
+            # The worker runs on 127.0.0.1:8081 with /send endpoint
+            # We need the access token - check env or settings
+            access_token = os.environ.get("ELARA_WHATSAPP_ACCESS_TOKEN", "")
+            if not access_token:
+                # Try to get from ELARA settings
+                try:
+                    from elara.config import ElaraSettings
+                    settings = ElaraSettings.from_environment()
+                    access_token = settings.whatsapp.access_token
+                except Exception:
+                    pass
+
+            if not access_token:
+                self._append_log(job.id, "WhatsApp push skipped: no access token configured")
+                return False
+
+            url = "http://127.0.0.1:8081/send"
+            headers = {
+                "Authorization": f"Bearer {access_token}",
+                "Content-Type": "application/json",
+            }
+            payload = {"chatId": job.push_chat_id, "message": message}
+
+            response = requests.post(url, json=payload, headers=headers, timeout=10)
+            if response.status_code == 200:
+                self._append_log(job.id, f"WhatsApp push sent to {job.push_chat_id}")
+                return True
+            else:
+                self._append_log(job.id, f"WhatsApp push failed: {response.status_code} - {response.text}")
+                return False
+        except Exception as exc:
+            self._append_log(job.id, f"WhatsApp push error: {exc}")
+            return False
 
     @property
     def schema(self) -> ToolSchema:
@@ -141,6 +224,24 @@ class CronjobManageTool(Tool):
                     required=False,
                 ),
                 ToolParameter(
+                    name="push_channel",
+                    type="string",
+                    description="Push notification channel: 'log' (default) or 'whatsapp'",
+                    required=False,
+                ),
+                ToolParameter(
+                    name="push_chat_id",
+                    type="string",
+                    description="WhatsApp chat ID (JID) to send push notifications to (required if push_channel=whatsapp)",
+                    required=False,
+                ),
+                ToolParameter(
+                    name="push_message",
+                    type="string",
+                    description="Custom message template with placeholders: {name}, {schedule}, {command}, {output}, {returncode}, {timestamp}",
+                    required=False,
+                ),
+                ToolParameter(
                     name="lines",
                     type="integer",
                     description="Number of log lines to return (for logs action, default: 50)",
@@ -158,13 +259,16 @@ class CronjobManageTool(Tool):
         command: str = "",
         workdir: str = "",
         env: dict | None = None,
+        push_channel: str = "log",
+        push_chat_id: str = "",
+        push_message: str = "",
         lines: int = 50,
         **arguments: Any,
     ) -> ToolResult:
         action = action.lower().strip()
 
         if action == "create":
-            return self._create(name, schedule, command, workdir, env)
+            return self._create(name, schedule, command, workdir, env, push_channel, push_chat_id, push_message)
         elif action == "list":
             return self._list()
         elif action == "enable":
@@ -185,7 +289,15 @@ class CronjobManageTool(Tool):
             )
 
     def _create(
-        self, name: str, schedule: str, command: str, workdir: str, env: dict | None
+        self,
+        name: str,
+        schedule: str,
+        command: str,
+        workdir: str,
+        env: dict | None,
+        push_channel: str,
+        push_chat_id: str,
+        push_message: str,
     ) -> ToolResult:
         if not name.strip():
             return ToolResult(success=False, output="", error="Name cannot be empty")
@@ -193,6 +305,22 @@ class CronjobManageTool(Tool):
             return ToolResult(success=False, output="", error="Schedule cannot be empty")
         if not command.strip():
             return ToolResult(success=False, output="", error="Command cannot be empty")
+
+        # Validate push_channel
+        if push_channel not in ("log", "whatsapp"):
+            return ToolResult(
+                success=False,
+                output="",
+                error="push_channel must be 'log' or 'whatsapp'",
+            )
+
+        # Validate push_chat_id if whatsapp
+        if push_channel == "whatsapp" and not push_chat_id.strip():
+            return ToolResult(
+                success=False,
+                output="",
+                error="push_chat_id is required when push_channel=whatsapp",
+            )
 
         # Validate cron expression (basic check)
         parts = schedule.strip().split()
@@ -220,6 +348,9 @@ class CronjobManageTool(Tool):
             command=command.strip(),
             workdir=str(wd),
             env=env or {},
+            push_channel=push_channel,
+            push_chat_id=push_chat_id.strip(),
+            push_message=push_message.strip(),
         )
 
         with self._lock:
@@ -236,6 +367,8 @@ class CronjobManageTool(Tool):
                     "schedule": job.schedule,
                     "command": job.command,
                     "enabled": job.enabled,
+                    "push_channel": job.push_channel,
+                    "push_chat_id": job.push_chat_id,
                 },
                 indent=2,
             ),
@@ -255,6 +388,8 @@ class CronjobManageTool(Tool):
                     "next_run": job.next_run,
                     "run_count": job.run_count,
                     "workdir": job.workdir,
+                    "push_channel": job.push_channel,
+                    "push_chat_id": job.push_chat_id,
                 }
                 for job in self._jobs.values()
             ]
@@ -396,6 +531,16 @@ class CronjobManageTool(Tool):
             if result.stderr:
                 self._append_log(job.id, f"STDERR:\n{result.stderr}")
 
+            # Send push notification if configured
+            combined_output = ""
+            if result.stdout:
+                combined_output += result.stdout
+            if result.stderr:
+                if combined_output:
+                    combined_output += "\n"
+                combined_output += result.stderr
+            self._send_push_notification(job, combined_output, result.returncode)
+
             return ToolResult(
                 success=True,
                 output=json.dumps(
@@ -405,6 +550,7 @@ class CronjobManageTool(Tool):
                         "returncode": result.returncode,
                         "stdout": result.stdout,
                         "stderr": result.stderr,
+                        "push_sent": job.push_channel == "whatsapp" and bool(job.push_chat_id),
                     },
                     indent=2,
                 ),
@@ -420,6 +566,87 @@ class CronjobManageTool(Tool):
             )
         except Exception as exc:
             self._append_log(job.id, f"ERROR: {exc}")
+            return ToolResult(success=False, output="", error=f"Execution failed: {exc}")
+
+    def run_scheduled(self, job_id: str) -> ToolResult:
+        """Run a job as part of scheduled execution (called by cron daemon).
+        Returns ToolResult with execution details and sends push notification if configured.
+        """
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if not job:
+                return ToolResult(success=False, output="", error=f"Job not found: {job_id}")
+
+            if not job.enabled:
+                return ToolResult(success=False, output="", error=f"Job {job_id} is disabled")
+
+        # Run command
+        env = dict(os.environ)
+        env.update(job.env)
+
+        try:
+            self._append_log(job.id, f"Scheduled run started: {job.command}")
+            result = subprocess.run(
+                job.command,
+                shell=True,
+                cwd=job.workdir,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=300,
+            )
+
+            with self._lock:
+                job = self._jobs.get(job_id)
+                if job:
+                    job.last_run = datetime.now(timezone.utc).isoformat()
+                    job.run_count += 1
+                    self._save()
+
+            self._append_log(job_id, f"Exit code: {result.returncode}")
+            if result.stdout:
+                self._append_log(job_id, f"STDOUT:\n{result.stdout}")
+            if result.stderr:
+                self._append_log(job_id, f"STDERR:\n{result.stderr}")
+
+            # Send push notification if configured
+            combined_output = ""
+            if result.stdout:
+                combined_output += result.stdout
+            if result.stderr:
+                if combined_output:
+                    combined_output += "\n"
+                combined_output += result.stderr
+            with self._lock:
+                job = self._jobs.get(job_id)
+                if job:
+                    self._send_push_notification(job, combined_output, result.returncode)
+
+            return ToolResult(
+                success=True,
+                output=json.dumps(
+                    {
+                        "action": "scheduled_run",
+                        "id": job_id,
+                        "returncode": result.returncode,
+                        "stdout": result.stdout,
+                        "stderr": result.stderr,
+                        "push_sent": job is not None and job.push_channel == "whatsapp" and bool(job.push_chat_id),
+                    },
+                    indent=2,
+                ),
+            )
+        except subprocess.TimeoutExpired:
+            self._append_log(job_id, "TIMEOUT after 300 seconds")
+            return ToolResult(
+                success=False,
+                output=json.dumps(
+                    {"action": "scheduled_run", "id": job_id, "error": "Timeout after 300 seconds"},
+                    indent=2,
+                ),
+            )
+        except Exception as exc:
+            self._append_log(job_id, f"ERROR: {exc}")
             return ToolResult(success=False, output="", error=f"Execution failed: {exc}")
 
 

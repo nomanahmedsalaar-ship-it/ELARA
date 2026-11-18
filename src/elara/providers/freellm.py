@@ -118,6 +118,11 @@ class FreeLLMAPIProvider(BrainProvider):
         system_content = "\n\n".join(system_sections)
         messages.append({"role": "system", "content": system_content})
 
+        # Inject conversation history
+        if request.conversation_history:
+            for role, content in request.conversation_history:
+                messages.append({"role": role, "content": content})
+
         # User message
         messages.append({"role": "user", "content": request.message})
 
