@@ -1419,7 +1419,7 @@
     if (auditSearch) auditSearch.addEventListener("input", () => PanelSecurity.loadAudit());
 
     // Security scan
-    const runScan = $("#runScanBtn");
+    const runScan = $("#btnRunSecurityScan");
     if (runScan) runScan.addEventListener("click", () => PanelSecurity.runScan());
   }
 

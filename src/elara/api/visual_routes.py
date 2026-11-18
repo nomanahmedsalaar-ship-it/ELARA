@@ -302,10 +302,14 @@ def register_routes(app: FastAPI, agents: list[dict[str, Any]] | None = None) ->
 
     @app.websocket("/v1/visuals/live")
     async def visuals_live(websocket: WebSocket) -> None:
+        # Browsers cannot set custom WebSocket headers, so accept the token
+        # via the ?token= query parameter as well as the Authorization header.
         auth_header = websocket.headers.get("authorization", "")
         token = ""
         if auth_header.startswith("Bearer "):
             token = auth_header[len("Bearer "):].strip()
+        if not token:
+            token = websocket.query_params.get("token", "").strip()
         if not token:
             await websocket.close(code=4401)
             return

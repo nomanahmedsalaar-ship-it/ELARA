@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from elara.voice.engine import VoiceEngine
 from elara.voice.session import VoiceSession
-from elara.voice.stt import STTProvider, VoskSTT, NullSTT
+from elara.voice.stt import STTProvider, VoskSTT, NullSTT, FasterWhisperSTT
 from elara.voice.tts import TTSProvider, EdgeTTS, PiperTTS, NullTTS
 from elara.voice.wakeword import WakeWordDetector, VoskWakeWord, NullWakeWord
 

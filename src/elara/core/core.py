@@ -68,6 +68,7 @@ from elara.tools.web_search import WebSearchTool
 from elara.tools.weather import WeatherTool
 from elara.tools.vision import VisionTool
 from elara.tools.text_to_speech import TTSTool
+from elara.tools.stt import STTTool
 from elara.tools import (
     CalculatorTool,
     TerminalTool,
@@ -95,6 +96,9 @@ from elara.tools import (
     DelegateTaskTool,
     ClarifyTool,
     MemoryTool,
+    ToolSearchTool,
+    ToolDescribeTool,
+    ToolCallTool,
 )
 from elara.core.task_router import TaskRouter
 from elara.tools.approval_manager import ApprovalManager
@@ -370,6 +374,7 @@ class ElaraCore:
         registry.register(WeatherTool())
         registry.register(VisionTool())
         registry.register(TTSTool())
+        registry.register(STTTool())
         registry.register(BrowserNavigateTool())
         registry.register(BrowserClickTool())
         registry.register(BrowserTypeTool())
@@ -400,6 +405,9 @@ class ElaraCore:
         registry.register(SkillManageTool())
         registry.register(SessionSearchTool())
         registry.register(SessionManageTool())
+        registry.register(ToolSearchTool())
+        registry.register(ToolDescribeTool())
+        registry.register(ToolCallTool())
         return registry
 
     @staticmethod

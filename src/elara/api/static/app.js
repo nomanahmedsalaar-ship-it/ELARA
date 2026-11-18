@@ -79,6 +79,7 @@
   }
 
   function switchPage(page) {
+    const prevPage = state.currentPage;
     state.currentPage = page;
     $$('.nav-item').forEach((el) => {
       el.classList.toggle('active', el.dataset.page === page);
@@ -93,12 +94,28 @@
       memory: 'Memory Inspector',
       agents: 'Agent Town',
       visuals: 'Visuals',
+      galaxy: 'Galaxy',
       improvements: 'Improvements',
       skills: 'Skills',
       logs: 'Live Logs',
       settings: 'Settings',
     };
     $('#pageTitle').textContent = titles[page] || page;
+
+    // Lazy-load Galaxy module (only on demand)
+    if (page === 'galaxy') {
+      const existing = document.getElementById('galaxy-section');
+      if (existing) {
+        unloadGalaxy();
+      }
+      loadGalaxy();
+      return;
+    }
+
+    // Clean up Galaxy when switching away
+    if (prevPage === 'galaxy') {
+      unloadGalaxy();
+    }
 
     // Refresh page data
     if (page === 'dashboard') loadDashboard();
@@ -107,6 +124,35 @@
     if (page === 'memory') loadMemory();
     if (page === 'agents') loadAgents();
     if (page === 'visuals') loadVisuals();
+    if (page === 'improvements') loadImprovements();
+    if (page === 'skills') loadSkills();
+  }
+
+  // ─── Galaxy lazy-load (separate bundle, lazy-loaded via iframe) ───────────
+  let galaxyApp = null;
+
+  function loadGalaxy() {
+    const main = $('#main');
+    const galaxySection = document.getElementById('galaxy-section');
+    if (galaxySection) {
+      galaxySection.remove();
+    }
+    const galaxyContent = document.createElement('div');
+    galaxyContent.id = 'galaxy-section';
+    galaxyContent.innerHTML = `
+      <div class="galaxy-page-container">
+        <iframe src="/ui/galaxy/" title="Galaxy Agent Environment" style="width:100%;height:100%;border:0;display:block;"></iframe>
+      </div>
+    `;
+    main.appendChild(galaxyContent);
+  }
+
+  function unloadGalaxy() {
+    const galaxySection = document.getElementById('galaxy-section');
+    if (galaxySection) {
+      galaxySection.remove();
+    }
+    galaxyApp = null;
   }
 
   // ─── Actions ────────────────────────────────────────────────────────────

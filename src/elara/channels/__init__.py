@@ -1,6 +1,6 @@
 """
 ELARA Channels Package.
 
-Optional communication channels (WhatsApp, and future channels).
+Optional communication channels (WhatsApp, MCP, and future channels).
 """
-__all__ = ["whatsapp"]
+__all__ = ["whatsapp", "mcp"]

@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from elara.voice.session import VoiceSession, SessionState
-from elara.voice.stt import STTProvider, VoskSTT, NullSTT
+from elara.voice.stt import STTProvider, VoskSTT, NullSTT, FasterWhisperSTT
 from elara.voice.tts import TTSProvider, EdgeTTS, PiperTTS, NullTTS
 from elara.voice.wakeword import WakeWordDetector, VoskWakeWord, NullWakeWord
 
@@ -30,12 +30,13 @@ class VoiceConfig:
     """Configuration for VoiceEngine."""
 
     # STT settings
-    stt_provider: str = "vosk"  # "vosk" or "null"
+    stt_provider: str = "vosk"  # "vosk", "faster-whisper", or "null"
     stt_language: str = "en"
     stt_model_dir: str | None = None
+    stt_model_size: str = "small"  # "tiny", "base", "small", "medium", "large" for faster-whisper
 
     # TTS settings
-    tts_provider: str = "edge"  # "edge", "piper", or "null"
+    tts_provider: str = "edge"  # "edge", "piper", "coqui", "openai", or "null"
     tts_voice: str | None = None
     tts_language: str = "en"
     tts_model_dir: str | None = None
@@ -74,6 +75,12 @@ class VoiceEngine:
         """Create STT provider based on config."""
         if self.config.stt_provider == "vosk":
             return VoskSTT(
+                model_dir=self.config.stt_model_dir,
+                language=self.config.stt_language,
+            )
+        elif self.config.stt_provider == "faster-whisper":
+            return FasterWhisperSTT(
+                model_size=self.config.stt_model_size,
                 model_dir=self.config.stt_model_dir,
                 language=self.config.stt_language,
             )

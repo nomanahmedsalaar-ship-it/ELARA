@@ -82,6 +82,178 @@ class NullSTT(STTProvider):
 
 
 # ---------------------------------------------------------------------------
+# FasterWhisperSTT - offline local STT using faster-whisper
+# ---------------------------------------------------------------------------
+
+
+class FasterWhisperSTT(STTProvider):
+    """Offline STT using faster-whisper (Hugging Face Whisper).
+
+    Uses the CTranslate2-based faster-whisper library for fast, accurate
+    transcription. Runs entirely locally on CPU/GPU. Supports multiple model
+    sizes (tiny, base, small, medium, large) for speed/accuracy tradeoffs.
+
+    Free and open-source; no paid APIs required.
+    """
+
+    DEFAULT_MODEL_DIR = Path.home() / ".elara" / "models" / "whisper"
+
+    # Model sizes - smaller = faster, less accurate; larger = slower, more accurate
+    # Multilingual models support 99+ languages including Hindi/Urdu.
+    # English-only models (e.g., tiny.en, small.en) are faster for English-only use.
+    SUPPORTED_SIZES = {
+        "tiny": "tiny",  # ~39M params, 100MB, very fast, multilingual
+        "tiny-en": "tiny.en",  # English-only, faster for English
+        "tiny-int8": "tiny.en",  # int8-quantized tiny.en for even faster CPU
+        "base": "base",  # ~74M params, 142MB, multilingual
+        "base-en": "base.en",  # English-only
+        "small": "small",  # ~244M params, 466MB, multilingual, good balance
+        "small-en": "small.en",  # English-only
+        "medium": "medium",  # ~769M params, 1.5GB, multilingual
+        "medium-en": "medium.en",  # English-only
+        "large": "large",  # ~1550M params, 2.9GB, multilingual
+    }
+
+    def __init__(
+        self,
+        model_size: str = "small",
+        model_dir: str | Path | None = None,
+        device: str = "cpu",
+        compute_type: str = "float32",
+        language: str = "en",
+        task: str = "transcribe",
+    ) -> None:
+        """Initialize faster-whisper STT.
+
+        Args:
+            model_size: Model size key (tiny/base/small/medium/large). Defaults
+                to 'small' for a good speed/accuracy balance.
+            model_dir: Directory to store/load models. Defaults to
+                ~/.elara/models/whisper.
+            device: Device to run on ('cpu', 'cuda', 'mps').
+            compute_type: Quantization type (float32, float16, int8).
+            language: Language code for transcription.
+            task: 'transcribe' or 'translate'.
+        """
+        self.model_dir = Path(model_dir) if model_dir else self.DEFAULT_MODEL_DIR
+        self.model_size = model_size
+        self.device = device
+        self.compute_type = compute_type
+        self.language = language
+        self.task = task
+        self._model = None
+        self._model_name = None
+        self._model_path = None
+
+    def _load_model(self) -> bool:
+        """Load the Whisper model if not already loaded."""
+        if self._model is not None:
+            return True
+
+        try:
+            from faster_whisper import WhisperModel
+        except ImportError:
+            logger.error("faster-whisper not installed. Install with: pip install faster-whisper")
+            return False
+
+        # Resolve model name
+        if self.model_size in self.SUPPORTED_SIZES:
+            self._model_name = self.SUPPORTED_SIZES[self.model_size]
+        else:
+            # Assume user passed a full HF model ID
+            self._model_name = self.model_size
+
+        self._model_path = self.model_dir / self._model_name
+
+        # Download model if not present locally (faster-whisper auto-downloads)
+        try:
+            self._model = WhisperModel(
+                self._model_name,
+                device=self.device,
+                compute_type=self.compute_type,
+            )
+            logger.info(f"Loaded faster-whisper model: {self._model_name} ({self.device}, {self.compute_type})")
+            return True
+        except Exception as e:
+            logger.error(f"Failed to load faster-whisper model: {e}")
+            return False
+
+    def listen(self, language: str = "en") -> Generator[str, None, None]:
+        """Stream transcribed text from audio (audio must be fed externally).
+
+        Note: faster-whisper is file-based; listen() is a placeholder for
+        future streaming integration. For now, use transcribe_file().
+        """
+        if language != self.language:
+            self.language = language
+            self._model = None
+
+        if not self._load_model():
+            yield from ()
+            return
+
+        self._listening = True
+        yield ""
+
+    def push_audio(self, audio_data: bytes) -> Optional[str]:
+        """Push raw PCM audio for streaming transcription (not implemented for
+        faster-whisper due to its file-based API). Returns None."""
+        return None
+
+    def transcribe_file(self, audio_path: str | Path, language: str | None = None) -> str:
+        """Transcribe a complete audio file using faster-whisper."""
+        if language != self.language:
+            self.language = language
+            self._model = None
+
+        if not self._load_model() or self._model is None:
+            logger.error(f"Whisper model not loaded for language: {language}")
+            return ""
+
+        try:
+            audio_path = Path(audio_path)
+            if not audio_path.exists():
+                logger.error(f"Audio file not found: {audio_path}")
+                return ""
+
+            # Transcribe with detected language or specified language
+            segments, info = self._model.transcribe(
+                str(audio_path),
+                language=language if language else None,
+                beam_size=5,
+                vad_filter=True,
+            )
+
+            transcribed_text = []
+            for segment in segments:
+                transcribed_text.append(segment.text.strip())
+
+            full_text = " ".join(transcribed_text).strip()
+            logger.info(f"Transcribed {audio_path} ({len(full_text)} chars)")
+            return full_text
+
+        except Exception as e:
+            logger.error(f"Failed to transcribe file {audio_path}: {e}")
+            return ""
+
+    def is_available(self) -> bool:
+        """Check if faster-whisper is installed and model is accessible."""
+        try:
+            from faster_whisper import WhisperModel
+        except ImportError:
+            return False
+
+        if self._model is not None:
+            return True
+
+        try:
+            self._load_model()
+            return self._model is not None
+        except Exception:
+            return False
+
+
+# ---------------------------------------------------------------------------
 # VoskSTT - offline local STT
 # ---------------------------------------------------------------------------
 

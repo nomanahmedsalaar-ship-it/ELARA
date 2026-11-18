@@ -60,9 +60,14 @@ from elara.tools.manage_connections import ManageConnectionsTool
 from elara.tools.delegate_task import DelegateTaskTool
 from elara.tools.clarify import ClarifyTool
 from elara.tools.memory import MemoryTool
+from elara.tools.tool_search import ToolSearchTool
+from elara.tools.tool_describe import ToolDescribeTool
+from elara.tools.tool_call import ToolCallTool
 
 from elara.tools.web_extract import WebExtractTool
 from elara.tools.web_search import WebSearchTool
+from elara.tools.stt import STTTool
+
 
 __all__ = [
     "Tool",
@@ -88,9 +93,9 @@ __all__ = [
     "FileInfoTool",
     "FileDeleteTool",
     "FileMoveTool",
-        "FileWriteTool",
-        "ExecuteCodeTool",
-        "CalculatorTool",
+    "FileWriteTool",
+    "ExecuteCodeTool",
+    "CalculatorTool",
     "TerminalTool",
     "BrowserNavigateTool",
     "BrowserClickTool",
@@ -110,25 +115,29 @@ __all__ = [
     "BrowserVaultTool",
     "BrowserSessionTool",
     "WebSearchTool",
-        "WebExtractTool",
-        "PatchTool",
-        "VisionTool",
-        "TTSTool",
-            "TerminalCommandPolicy",
-            "TerminalPolicy",
-            "TerminalBackend",
-            "PowerShellBackend",
-            "ProcessManageTool",
-            "TodoListTool",
-            "CronjobManageTool",
-            "ComputerUseTool",
-            "ManageConnectionsTool",
-            "DelegateTaskTool",
-            "ClarifyTool",
-            "MemoryTool",
-            "SkillsListTool",
-            "SkillViewTool",
-            "SkillManageTool",
-            "SessionSearchTool",
-            "SessionManageTool",
-        ]
+    "WebExtractTool",
+    "PatchTool",
+    "VisionTool",
+    "TTSTool",
+    "TerminalCommandPolicy",
+    "TerminalPolicy",
+    "TerminalBackend",
+    "PowerShellBackend",
+    "ProcessManageTool",
+    "TodoListTool",
+    "CronjobManageTool",
+    "ComputerUseTool",
+    "ManageConnectionsTool",
+    "DelegateTaskTool",
+    "ClarifyTool",
+    "MemoryTool",
+    "SkillsListTool",
+    "SkillViewTool",
+    "SkillManageTool",
+    "SessionSearchTool",
+    "SessionManageTool",
+    "ToolSearchTool",
+    "ToolDescribeTool",
+    "ToolCallTool",
+    "STTTool",
+]

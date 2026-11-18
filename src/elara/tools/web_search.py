@@ -1,6 +1,7 @@
 import json
 import subprocess
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any
 
@@ -61,7 +62,8 @@ class WebSearchTool(Tool):
         limit = max(1, min(int(limit), 20))
 
         try:
-            raw = _request_json(_DDG_API.format(query=query))
+            encoded_query = urllib.parse.quote(query, safe="")
+            raw = _request_json(_DDG_API.format(query=encoded_query))
         except RuntimeError as exc:
             # Fallback: use ddgr or similar CLI if the API is unreachable.
             fallback = self._curl_fallback(query, limit)

@@ -152,25 +152,44 @@ app.add_middleware(
 # Basic Auth Middleware — X-API-Key header against ELARA_API_KEY env
 # ---------------------------------------------------------------------------
 _API_KEY = os.environ.get("ELARA_API_KEY", "")
+_DEV_MODE = os.environ.get("ELARA_DEV_MODE", "false").lower() == "true"
+
+
+def _is_public_endpoint(path: str) -> bool:
+    """Check if path is a public endpoint that never requires auth."""
+    public_exact = ("/health", "/docs", "/openapi.json", "/redoc")
+    public_prefixes = ("/v1/auth/", "/v1/service/")
+    if path in public_exact:
+        return True
+    for prefix in public_prefixes:
+        if path.startswith(prefix):
+            return True
+    return False
 
 
 @app.middleware("http")
 async def api_key_middleware(request: Request, call_next):
-    # Allow health check and docs without auth
-    if request.url.path in ("/health", "/docs", "/openapi.json", "/redoc", "/v1/auth/register", "/v1/auth/login", "/v1/auth/me", "/v1/service/"):
+    # Allow public endpoints without auth (health, docs, auth, service)
+    if _is_public_endpoint(request.url.path):
         return await call_next(request)
 
     # /v1/* and /static/* require at least one credential when ELARA_API_KEY is set
     # Bearer tokens are accepted as an alternative to X-API-Key.
     # When ELARA_API_KEY is unset, requests must still carry a credential
     # (Bearer or X-API-Key) so route-level JWT gates can decide.
-    # Skip auth for local development requests
-    remote = request.client.host if request.client else ""
-    if remote.startswith("127.0.0.1") or remote.startswith("localhost") or remote.startswith("::1"):
-        return await call_next(request)
-
+    # In dev mode (ELARA_DEV_MODE=true), allow localhost to bypass auth for /v1/*
     protected_prefixes = ("/v1/", "/static/")
     if request.url.path.startswith(protected_prefixes):
+        # Check for dev mode localhost bypass
+        remote = request.client.host if request.client else ""
+        is_localhost = (
+            remote.startswith("127.0.0.1")
+            or remote.startswith("localhost")
+            or remote.startswith("::1")
+        )
+        if _DEV_MODE and is_localhost:
+            return await call_next(request)
+
         auth = request.headers.get("Authorization", "")
         bearer = ""
         if auth.startswith("Bearer "):
