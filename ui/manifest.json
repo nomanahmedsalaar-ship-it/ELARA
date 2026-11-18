@@ -1,0 +1,101 @@
+{
+  "name": "ELARA Command Center",
+  "short_name": "ELARA",
+  "description": "ELARA Command Center — Cross-platform desktop UI for agent orchestration",
+  "start_url": "/ui/?source=index",
+  "display": "standalone",
+  "background_color": "#0b0f14",
+  "theme_color": "#22d3ee",
+  "orientation": "portrait",
+  "lang": "en-US",
+  "dir": "ltr",
+  "scope": "/ui/",
+  "icons": [
+    {
+      "src": "/ui/assets/icon-72x72.png",
+      "sizes": "72x72",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/ui/assets/icon-96x96.png",
+      "sizes": "96x96",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/ui/assets/icon-128x128.png",
+      "sizes": "128x128",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/ui/assets/icon-144x144.png",
+      "sizes": "144x144",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/ui/assets/icon-152x152.png",
+      "sizes": "152x152",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/ui/assets/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/ui/assets/icon-384x384.png",
+      "sizes": "384x384",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/ui/assets/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "categories": ["business", "productivity", "utilities"],
+  "shortcuts": [
+    {
+      "name": "Home",
+      "short_name": "Dashboard",
+      "description": "Show home dashboard",
+      "url": "/ui/?panel=home",
+      "icons": [{ "src": "/ui/assets/shortcut-home.png" }]
+    },
+    {
+      "name": "Chat",
+      "short_name": "Chat",
+      "description": "Open chat panel",
+      "url": "/ui/?panel=chat",
+      "icons": [{ "src": "/ui/assets/shortcut-chat.png" }]
+    },
+    {
+      "name": "Agents",
+      "short_name": "Agents",
+      "description": "Show agents panel",
+      "url": "/ui/?panel=agents",
+      "icons": [{ "src": "/ui/assets/shortcut-agents.png" }]
+    },
+    {
+      "name": "Memory",
+      "short_name": "Memory",
+      "description": "Show memory explorer",
+      "url": "/ui/?panel=memory",
+      "icons": [{ "src": "/ui/assets/shortcut-memory.png" }]
+    },
+    {
+      "name": "Security",
+      "short_name": "Security",
+      "description": "Show security guardian",
+      "url": "/ui/?panel=security",
+      "icons": [{ "src": "/ui/assets/shortcut-security.png" }]
+    }
+  ]
+}
