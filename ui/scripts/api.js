@@ -122,9 +122,10 @@
     // ── Security Guardian ──────────────────────────────────────────────
     securityStatus() { return this.get("/v1/system/alerts"); }
     auditLog(limit = 50) { return this.get("/v1/system/alerts", { query: { limit } }); }
-    securityScan(target = "all") {
-      return this.post("/v1/tools/security_guardian_scan", { body: { input: { target } } });
-    }
+    // securityScan: endpoint not implemented — feature coming soon
+    // securityScan(target = "all") {
+    //   return this.post("/v1/tools/security_guardian_scan", { body: { input: { target } } });
+    // }
 
     // ── Auth / user ────────────────────────────────────────────────────
     authCheck() { return this.get("/v1/auth/me"); }

@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0f14" />
+  <meta name="description" content="ELARA Command Center — Cross-platform desktop UI for ELARA agent orchestration" />
+  <title>ELARA Command Center</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="/ui/styles/main.css" />
+  <link rel="manifest" href="/ui/manifest.json" />
+</head>
+<body>
+  <div class="app" role="application" aria-label="ELARA Command Center">
+    <!-- Skip link for accessibility -->
+    <a href="#main-content" class="skip-link">Skip to main content</a>
+
+    <!-- Sidebar -->
+    <aside class="sidebar" id="sidebar" role="navigation" aria-label="Main navigation">
+      <div class="sidebar-header">
+        <div class="brand">
+          <span class="brand-icon" aria-hidden="true">◈</span>
+          <span class="brand-text">ELARA</span>
+        </div>
+        <button class="sidebar-toggle" id="sidebarToggle" aria-label="Collapse sidebar" aria-expanded="true" aria-controls="sidebarNav">
+          <svg class="toggle-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+        </button>
+      </div>
+
+      <nav class="sidebar-nav" id="sidebarNav" role="list" aria-label="Navigation items">
+        <div class="nav-section">
+          <span class="nav-section-title" aria-hidden="true">COMMAND</span>
+          <button class="nav-item active" data-page="dashboard" role="listitem" aria-selected="true" aria-controls="panel-dashboard">
+            <span class="nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span>
+            <span class="nav-label">Dashboard</span>
+            <kbd class="nav-shortcut" aria-hidden="true">1</kbd>
+          </button>
+          <button class="nav-item" data-page="chat" role="listitem" aria-selected="false" aria-controls="panel-chat">
+            <span class="nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
+            <span class="nav-label">Chat</span>
+            <kbd class="nav-shortcut" aria-hidden="true">2</kbd>
+          </button>
+          <button class="nav-item" data-page="agents" role="listitem" aria-selected="false" aria-controls="panel-agents">
+            <span class="nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg></span>
+            <span class="nav-label">Agents</span>
+            <kbd class="nav-shortcut" aria-hidden="true">3</kbd>
+          </button>
+        </div>
+
+        <div class="nav-section">
+          <span class="nav-section-title" aria-hidden="true">INTELLIGENCE</span>
+          <button class="nav-item" data-page="memory" role="listitem" aria-selected="false" aria-controls="panel-memory">
+            <span class="nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L2 6v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-4-4H6z"/><line x1="2" y1="16" x2="22" y2="16"/><line x1="6" y1="12" x2="6.01" y2="12"/><line x1="10" y1="12" x2="10.01" y2="12"/></svg></span>
+            <span class="nav-label">Memory</span>
+            <kbd class="nav-shortcut" aria-hidden="true">4</kbd>
+          </button>
+          <button class="nav-item" data-page="notifications" role="listitem" aria-selected="false" aria-controls="panel-notifications">
+            <span class="nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></span>
+            <span class="nav-label">Notifications</span>
+            <kbd class="nav-shortcut" aria-hidden="true">5</kbd>
+            <span class="notification-badge" id="notificationBadge" aria-live="polite" aria-atomic="true">0</span>
+          </button>
+        </div>
+
+        <div class="nav-section">
+          <span class="nav-section-title" aria-hidden="true">SYSTEM</span>
+          <button class="nav-item" data-page="security" role="listitem" aria-selected="false" aria-controls="panel-security">
+            <span class="nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>
+            <span class="nav-label">Security Guardian</span>
+            <kbd class="nav-shortcut" aria-hidden="true">6</kbd>
+          </button>
+          <button class="nav-item" data-page="settings" role="listitem" aria-selected="false" aria-controls="panel-settings">
+            <span class="nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 1 4.6 9a1.65 1.65 0 0 1 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 1-.33 1.82V9a1.65 1.65 0 0 1 1.51-1H9a2 2 0 0 1 2-2 2 2 0 0 1 2 2h.09a1.65 1.65 0 0 1 1 1.51 1.65 1.65 0 0 1 1.82.33l.06.06a2 2 0 0 0 2.83 0 2 2 0 0 0 0-2.83l.06-.06a1.65 1.65 0 0 1 .33-1.82V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 1 1 1.51 1.65 1.65 0 0 1 1.82.33l.06.06a2 2 0 0 0 2.83 0 2 2 0 0 0 0-2.83l.06-.06a1.65 1.65 0 0 0-.33-1.82 1.65 1.65 0 0 0-1.51-1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0 2.83l.06.06a1.65 1.65 0 0 0 .33 1.82V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09a1.65 1.65 0 0 0-1.51-1z"/></svg></span>
+            <span class="nav-label">Settings</span>
+            <kbd class="nav-shortcut" aria-hidden="true">7</kbd>
+          </button>
+        </div>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="connection-status" id="connectionStatus" role="status" aria-live="polite">
+          <span class="status-indicator" aria-hidden="true"></span>
+          <span class="status-text">Connecting...</span>
+        </div>
+        <div class="user-menu" id="userMenu">
+          <button class="user-menu-trigger" id="userMenuTrigger" aria-expanded="false" aria-haspopup="menu" aria-controls="userDropdown">
+            <span class="user-avatar" id="userAvatar" aria-hidden="true">U</span>
+            <span class="user-name" id="userName">Guest</span>
+            <svg class="user-menu-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <menu class="user-dropdown" id="userDropdown" role="menu" aria-label="User menu">
+            <li role="none"><span class="dropdown-header">Account</span></li>
+            <li role="menuitem" id="menuProfile"><button class="dropdown-item">Profile</button></li>
+            <li role="menuitem" id="menuSettings"><button class="dropdown-item">Settings</button></li>
+            <li role="none"><hr class="dropdown-divider"/></li>
+            <li role="menuitem" id="menuLogin"><button class="dropdown-item">Login</button></li>
+            <li role="menuitem" id="menuLogout"><button class="dropdown-item">Logout</button></li>
+          </menu>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Mobile bottom nav -->
+    <nav class="mobile-nav" id="mobileNav" role="navigation" aria-label="Mobile navigation" aria-hidden="true">
+      <button class="mobile-nav-item active" data-page="dashboard" aria-selected="true">
+        <span class="mobile-nav-icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span>
+        <span class="mobile-nav-label">Dashboard</span>
+      </button>
+      <button class="mobile-nav-item" data-page="chat" aria-selected="false">
+        <span class="mobile-nav-icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
+        <span class="mobile-nav-label">Chat</span>
+      </button>
+      <button class="mobile-nav-item" data-page="agents" aria-selected="false">
+        <span class="mobile-nav-icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg></span>
+        <span class="mobile-nav-label">Agents</span>
+      </button>
+      <button class="mobile-nav-item" data-page="memory" aria-selected="false">
+        <span class="mobile-nav-icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L2 6v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-4-4H6z"/><line x1="2" y1="16" x2="22" y2="16"/></svg></span>
+        <span class="mobile-nav-label">Memory</span>
+      </button>
+      <button class="mobile-nav-item" data-page="notifications" aria-selected="false">
+        <span class="mobile-nav-icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></span>
+        <span class="mobile-nav-label">Notify</span>
+        <span class="notification-badge" id="mobileNotificationBadge">0</span>
+      </button>
+    </nav>
+
+    <!-- Main content area -->
+    <main class="main" id="main-content" role="main">
+      <!-- Top bar -->
+      <header class="topbar" role="banner">
+        <div class="topbar-left">
+          <button class="mobile-menu-btn" id="mobileMenuBtn" aria-label="Open navigation menu" aria-expanded="false" aria-controls="sidebar">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+          <h1 class="page-title" id="pageTitle">Dashboard</h1>
+          <span class="role-badge" id="roleBadge">viewer</span>
+        </div>
+
+        <div class="topbar-center">
+          <div class="global-search" id="globalSearch" role="search">
+            <svg class="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="search" class="search-input" placeholder="Search ELARA... (⌘K)" aria-label="Global search" autocomplete="off" spellcheck="false">
+            <kbd class="search-hint" aria-hidden="true">⌘K</kbd>
+            <div class="search-results" id="searchResults" role="listbox" aria-label="Search results" hidden></div>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <div class="topbar-actions">
+            <button class="icon-btn" id="btnCommandPalette" aria-label="Command palette (⌘⇧P)" title="Command Palette (⌘⇧P)">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h12M6 12h10M6 16h8"/></svg>
+              <kbd class="tooltip" aria-hidden="true">⌘⇧P</kbd>
+            </button>
+            <button class="icon-btn" id="btnNotifications" aria-label="Notifications (⌘N)" title="Notifications (⌘N)">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+              <span class="notification-badge topbar-badge" id="topbarNotificationBadge">0</span>
+              <kbd class="tooltip" aria-hidden="true">⌘N</kbd>
+            </button>
+            <button class="icon-btn" id="btnThemeToggle" aria-label="Toggle theme" title="Toggle Theme (⌘⇧T)">
+              <svg class="theme-icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+              <svg class="theme-icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+              <kbd class="tooltip" aria-hidden="true">⌘⇧T</kbd>
+            </button>
+            <button class="icon-btn" id="btnFullscreen" aria-label="Toggle fullscreen" title="Fullscreen (F11)">
+              <svg class="fs-enter" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
+              <svg class="fs-exit" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8V5a2 2 0 0 1 2-2h3M21 16v3a2 2 0 0 1-2 2h-3M3 16v3a2 2 0 0 0 2 2h3M16 3h3a2 2 0 0 1 2 2v3"/></svg>
+            </button>
+          </div>
+          <div class="user-menu-desktop" id="userMenuDesktop">
+            <button class="user-menu-trigger" id="userMenuTriggerDesktop" aria-expanded="false" aria-haspopup="menu" aria-controls="userDropdownDesktop">
+              <span class="user-avatar" id="userAvatarDesktop" aria-hidden="true">U</span>
+              <span class="user-name" id="userNameDesktop">Guest</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <menu class="user-dropdown" id="userDropdownDesktop" role="menu" aria-label="User menu">
+              <li role="none"><span class="dropdown-header">Account</span></li>
+              <li role="menuitem" id="menuProfileDesktop"><button class="dropdown-item">Profile</button></li>
+              <li role="menuitem" id="menuSettingsDesktop"><button class="dropdown-item">Settings</button></li>
+              <li role="none"><hr class="dropdown-divider"/></li>
+              <li role="menuitem" id="menuLoginDesktop"><button class="dropdown-item">Login</button></li>
+              <li role="menuitem" id="menuLogoutDesktop"><button class="dropdown-item">Logout</button></li>
+            </menu>
+          </div>
+        </div>
+      </header>
+
+      <!-- Workspace panels container -->
+      <div class="workspace" id="workspace" role="region" aria-label="Workspace">
+
+        <!-- Dashboard Panel -->
+        <section class="panel active" id="panel-dashboard" role="tabpanel" aria-labelledby="nav-dashboard" data-page="dashboard">
+          <div class="panel-header">
+            <h2>Dashboard</h2>
+            <div class="panel-actions">
+              <button class="btn btn-secondary" id="btnRefreshDashboard" aria-label="Refresh dashboard">Refresh</button>
+            </div>
+          </div>
+          <div class="panel-content">
+            <div class="stats-grid" id="statsGrid" role="region" aria-label="System statistics"></div>
+            <div class="dashboard-grid">
+              <div class="dashboard-card">
+                <h3>Colony Health</h3>
+                <div class="chart-container">
+                  <canvas id="chartColonyHealth" aria-label="Colony health distribution chart"></canvas>
+                </div>
+              </div>
+              <div class="dashboard-card">
+                <h3>Memory Layers</h3>
+                <div class="chart-container">
+                  <canvas id="chartMemoryLayers" aria-label="Memory layers usage chart"></canvas>
+                </div>
+              </div>
+              <div class="dashboard-card full-width">
+                <h3>System Resources</h3>
+                <div class="metrics-grid" id="systemMetricsGrid"></div>
+              </div>
+              <div class="dashboard-card full-width">
+                <h3>Recent Alerts</h3>
+                <div class="alert-feed" id="alertFeed" role="log" aria-live="polite" aria-label="Recent system alerts"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Chat Panel -->
+        <section class="panel" id="panel-chat" role="tabpanel" aria-labelledby="nav-chat" data-page="chat" hidden>
+          <div class="panel-header">
+            <h2>Chat</h2>
+            <div class="panel-actions">
+              <button class="btn btn-secondary" id="btnNewChat" aria-label="Start new chat">New Chat</button>
+              <button class="btn btn-primary" id="btnVoiceChat" aria-label="Start voice chat">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="8" y1="22" x2="16" y2="22"/></svg>
+                Voice
+              </button>
+            </div>
+          </div>
+          <div class="panel-content chat-layout">
+            <aside class="chat-sidebar" role="complementary" aria-label="Chat sessions">
+              <div class="chat-sidebar-header">
+                <h3>Conversations</h3>
+                <button class="icon-btn" id="btnClearChats" aria-label="Clear all chats" title="Clear All">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                </button>
+              </div>
+              <div class="chat-sessions" id="chatSessions" role="list" aria-label="Chat sessions"></div>
+            </aside>
+
+            <div class="chat-main" role="main">
+              <div class="chat-messages" id="chatMessages" role="log" aria-live="polite" aria-label="Chat messages"></div>
+
+              <form class="chat-input-form" id="chatInputForm" role="form" aria-label="Chat input">
+                <div class="chat-input-wrapper">
+                  <button class="icon-btn chat-input-btn" id="btnAttachFile" aria-label="Attach file" type="button">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.49"/></svg>
+                  </button>
+                  <textarea class="chat-input" id="chatInput" placeholder="Message ELARA... (Shift+Enter for new line, Enter to send)" aria-label="Message input" rows="1" spellcheck="true"></textarea>
+                  <button class="icon-btn chat-input-btn" id="btnVoiceInput" aria-label="Voice input" type="button">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
+                  </button>
+                </div>
+                <div class="chat-input-actions">
+                  <span class="chat-hint">Enter to send • Shift+Enter for new line • ⌘K for commands</span>
+                  <button class="btn btn-primary" id="btnSendMessage" type="submit" aria-label="Send message">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </section>
+
+        <!-- Agents Panel -->
+        <section class="panel" id="panel-agents" role="tabpanel" aria-labelledby="nav-agents" data-page="agents" hidden>
+          <div class="panel-header">
+            <h2>Agents</h2>
+            <div class="panel-actions">
+              <div class="agent-filters">
+                <select id="agentKindFilter" aria-label="Filter by agent kind">
+                  <option value="">All Kinds</option>
+                  <option value="scout">Scout</option>
+                  <option value="executor">Executor</option>
+                  <option value="sensory">Sensory</option>
+                  <option value="artisan">Artisan</option>
+                  <option value="generic">Generic</option>
+                </select>
+                <select id="agentStatusFilter" aria-label="Filter by agent status">
+                  <option value="">All Statuses</option>
+                  <option value="idle">Idle</option>
+                  <option value="working">Working</option>
+                  <option value="moving">Moving</option>
+                </select>
+              </div>
+              <button class="btn btn-secondary" id="btnRefreshAgents" aria-label="Refresh agents">Refresh</button>
+            </div>
+          </div>
+          <div class="panel-content agents-layout">
+            <div class="agents-map-container">
+              <h3>Colony Map</h3>
+              <div class="map-wrapper">
+                <canvas id="agentsCanvas" aria-label="Agent colony map - click agents for details" tabindex="0"></canvas>
+                <div class="map-legend" id="mapLegend" aria-label="Map legend"></div>
+              </div>
+            </div>
+            <aside class="agents-list" role="complementary" aria-label="Agent details">
+              <h3>Agents</h3>
+              <div class="table-wrap">
+                <table class="table" id="agentsTable">
+                  <thead>
+                    <tr>
+                      <th scope="col">Name</th>
+                      <th scope="col">Kind</th>
+                      <th scope="col">Status</th>
+                      <th scope="col">Position</th>
+                      <th scope="col">Health</th>
+                      <th scope="col">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="agentsTableBody"></tbody>
+                </table>
+              </div>
+              <div class="agent-detail" id="agentDetail" hidden>
+                <h4>Agent Details</h4>
+                <dl class="detail-list" id="agentDetailContent"></dl>
+                <div class="detail-actions">
+                  <button class="btn btn-secondary" id="btnCenterAgent" aria-label="Center on map">Center on Map</button>
+                  <button class="btn btn-primary" id="btnTaskAgent" aria-label="Assign task">Assign Task</button>
+                </div>
+              </div>
+            </aside>
+          </div>
+        </section>
+
+        <!-- Memory Panel -->
+        <section class="panel" id="panel-memory" role="tabpanel" aria-labelledby="nav-memory" data-page="memory" hidden>
+          <div class="panel-header">
+            <h2>Memory Explorer</h2>
+            <div class="panel-actions">
+              <button class="btn btn-secondary" id="btnRefreshMemory" aria-label="Refresh memory">Refresh</button>
+              <button class="btn btn-primary" id="btnConsolidateMemory" aria-label="Run consolidation">Consolidate</button>
+            </div>
+          </div>
+          <div class="panel-content memory-layout">
+            <aside class="memory-sidebar" role="complementary" aria-label="Memory layers">
+              <div class="memory-layers" id="memoryLayers" role="list" aria-label="Memory layers"></div>
+              <div class="memory-stats" id="memoryStats" role="region" aria-label="Memory statistics"></div>
+            </aside>
+
+            <div class="memory-main">
+              <div class="memory-tabs" role="tablist" aria-label="Memory views">
+                <button class="memory-tab active" role="tab" aria-selected="true" aria-controls="tab-working" id="tab-btn-working">Working Memory</button>
+                <button class="memory-tab" role="tab" aria-selected="false" aria-controls="tab-episodic" id="tab-btn-episodic">Episodic Memory</button>
+                <button class="memory-tab" role="tab" aria-selected="false" aria-controls="tab-semantic" id="tab-btn-semantic">Semantic Memory</button>
+                <button class="memory-tab" role="tab" aria-selected="false" aria-controls="tab-user-approved" id="tab-btn-user-approved">User Approved</button>
+              </div>
+
+              <div class="tab-panels">
+                <div class="tab-panel active" role="tabpanel" id="tab-working" aria-labelledby="tab-btn-working">
+                  <div class="working-memory" id="workingMemoryList" role="list" aria-label="Working memory entries"></div>
+                </div>
+
+                <div class="tab-panel" role="tabpanel" id="tab-episodic" aria-labelledby="tab-btn-episodic" hidden>
+                  <div class="episodic-controls">
+                    <input type="text" id="episodicFilter" placeholder="Filter events..." aria-label="Filter episodic events">
+                    <select id="episodicKindFilter" aria-label="Filter by event kind">
+                      <option value="">All Kinds</option>
+                      <option value="task_created">Task Created</option>
+                      <option value="task_completed">Task Completed</option>
+                      <option value="agent_action">Agent Action</option>
+                      <option value="tool_use">Tool Use</option>
+                      <option value="user_interaction">User Interaction</option>
+                    </select>
+                  </div>
+                  <div class="episodic-list" id="episodicList" role="list" aria-label="Episodic events"></div>
+                </div>
+
+                <div class="tab-panel" role="tabpanel" id="tab-semantic" aria-labelledby="tab-btn-semantic" hidden>
+                  <div class="semantic-search">
+                    <div class="search-bar">
+                      <input type="search" id="semanticQuery" placeholder="Search semantic memory..." aria-label="Semantic search query" autocomplete="off">
+                      <button class="btn btn-primary" id="btnSemanticSearch" aria-label="Search">Search</button>
+                    </div>
+                    <div class="semantic-results" id="semanticResults" role="list" aria-label="Semantic search results"></div>
+                  </div>
+                </div>
+
+                <div class="tab-panel" role="tabpanel" id="tab-user-approved" aria-labelledby="tab-btn-user-approved" hidden>
+                  <div class="user-approved-list" id="userApprovedList" role="list" aria-label="User approved memories"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Notifications Panel -->
+        <section class="panel" id="panel-notifications" role="tabpanel" aria-labelledby="nav-notifications" data-page="notifications" hidden>
+          <div class="panel-header">
+            <h2>Notifications</h2>
+            <div class="panel-actions">
+              <select id="notificationFilter" aria-label="Filter notifications" class="filter-select">
+                <option value="all">All</option>
+                <option value="unread">Unread</option>
+                <option value="alerts">Alerts</option>
+                <option value="system">System</option>
+                <option value="tasks">Tasks</option>
+              </select>
+              <button class="btn btn-secondary" id="btnMarkAllRead" aria-label="Mark all as read">Mark All Read</button>
+              <button class="btn btn-secondary" id="btnRefreshNotifications" aria-label="Refresh notifications">Refresh</button>
+            </div>
+          </div>
+          <div class="panel-content">
+            <div class="notifications-list" id="notificationsList" role="list" aria-label="Notifications">
+              <div class="notifications-empty" hidden>
+                <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                <p>No notifications</p>
+                <span class="muted">You're all caught up</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Security Guardian Panel -->
+        <section class="panel" id="panel-security" role="tabpanel" aria-labelledby="nav-security" data-page="security" hidden>
+          <div class="panel-header">
+            <h2>Security Guardian</h2>
+            <div class="panel-actions">
+              <button class="btn btn-secondary" id="btnRefreshSecurity" aria-label="Refresh security">Refresh</button>
+              <button class="btn btn-primary" id="btnRunSecurityScan" aria-label="Run security scan" disabled title="Security scan feature coming soon">Run Scan</button>
+            </div>
+          </div>
+          <div class="panel-content security-layout">
+            <div class="security-grid">
+              <div class="security-card">
+                <h3>Threat Status</h3>
+                <div class="threat-indicator" id="threatIndicator">
+                  <div class="threat-level" id="threatLevel">SECURE</div>
+                  <div class="threat-score" id="threatScore">Score: 0/100</div>
+                </div>
+                <div class="threat-breakdown" id="threatBreakdown"></div>
+              </div>
+              <div class="security-card">
+                <h3>Access Control</h3>
+                <div class="access-stats" id="accessStats"></div>
+                <div class="recent-auth" id="recentAuth" role="list" aria-label="Recent authentication events"></div>
+              </div>
+              <div class="security-card full-width">
+                <h3>Audit Log</h3>
+                <div class="audit-controls">
+                  <input type="text" id="auditSearch" placeholder="Search audit log..." aria-label="Search audit log">
+                  <select id="auditLevelFilter" aria-label="Filter by level">
+                    <option value="">All Levels</option>
+                    <option value="info">Info</option>
+                    <option value="warning">Warning</option>
+                    <option value="error">Error</option>
+                    <option value="critical">Critical</option>
+                  </select>
+                </div>
+                <div class="audit-log" id="auditLog" role="log" aria-live="polite" aria-label="Security audit log"></div>
+              </div>
+              <div class="security-card full-width">
+                <h3>Vulnerability Scan Results</h3>
+                <div class="scan-results" id="scanResults" role="list" aria-label="Vulnerability scan results"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Settings Panel -->
+        <section class="panel" id="panel-settings" role="tabpanel" aria-labelledby="nav-settings" data-page="settings" hidden>
+          <div class="panel-header">
+            <h2>Settings</h2>
+          </div>
+          <div class="panel-content settings-layout">
+            <aside class="settings-nav" role="navigation" aria-label="Settings categories">
+              <nav>
+                <ul class="settings-categories" role="list">
+                  <li><button class="setting-category active" data-category="general" role="listitem"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 1 4.6 9a1.65 1.65 0 0 1 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 1-.33 1.82V9a1.65 1.65 0 0 1 1.51-1H9a2 2 0 0 1 2-2 2 2 0 0 1 2 2h.09a1.65 1.65 0 0 1 1 1.51 1.65 1.65 0 0 1 1.82.33l.06.06a2 2 0 0 0 2.83 0 2 2 0 0 0 0-2.83l.06-.06a1.65 1.65 0 0 1 .33-1.82V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 1 1 1.51 1.65 1.65 0 0 1 1.82.33l.06.06a2 2 0 0 0 2.83 0 2 2 0 0 0 0-2.83l.06-.06a1.65 1.65 0 0 0-.33-1.82 1.65 1.65 0 0 0-1.51-1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0 2.83l.06.06a1.65 1.65 0 0 0 .33 1.82V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09a1.65 1.65 0 0 0-1.51-1z"/></svg> General</button></li>
+                  <li><button class="setting-category" data-category="appearance" role="listitem"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/></svg> Appearance</button></li>
+                  <li><button class="setting-category" data-category="api" role="listitem"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="2"/><path d="M12 22V12M12 2V12M2 12H22"/></svg> API & Auth</button></li>
+                  <li><button class="setting-category" data-category="notifications" role="listitem"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg> Notifications</button></li>
+                  <li><button class="setting-category" data-category="shortcuts" role="listitem"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h12M6 12h10M6 16h8"/></svg> Keyboard Shortcuts</button></li>
+                  <li><button class="setting-category" data-category="advanced" role="listitem"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg> Advanced</button></li>
+                </ul>
+              </nav>
+            </aside>
+
+            <div class="settings-content">
+              <div class="settings-panel active" id="settings-general" role="tabpanel" aria-labelledby="cat-general">
+                <h3>General</h3>
+                <div class="setting-group">
+                  <label for="settingLanguage">Language</label>
+                  <select id="settingLanguage">
+                    <option value="en">English</option>
+                    <option value="ur">Urdu (Latin script)</option>
+                    <option value="auto">Auto-detect</option>
+                  </select>
+                </div>
+                <div class="setting-group">
+                  <label for="settingAutoRefresh">Auto-refresh interval</label>
+                  <select id="settingAutoRefresh">
+                    <option value="0">Disabled</option>
+                    <option value="10000">10 seconds</option>
+                    <option value="30000" selected>30 seconds</option>
+                    <option value="60000">1 minute</option>
+                    <option value="300000">5 minutes</option>
+                  </select>
+                </div>
+                <div class="setting-group">
+                  <label class="toggle-label">
+                    <input type="checkbox" id="settingAnimations" checked>
+                    <span class="toggle-slider"></span>
+                    Enable animations
+                  </label>
+                </div>
+                <div class="setting-group">
+                  <label class="toggle-label">
+                    <input type="checkbox" id="settingCompactMode">
+                    <span class="toggle-slider"></span>
+                    Compact mode (denser UI)
+                  </label>
+                </div>
+                <div class="setting-group">
+                  <label class="toggle-label">
+                    <input type="checkbox" id="settingLowPerfMode">
+                    <span class="toggle-slider"></span>
+                    Low-performance mode (Galaxy auto)
+                  </label>
+                </div>
+              </div>
+
+              <div class="settings-panel" id="settings-appearance" role="tabpanel" aria-labelledby="cat-appearance" hidden>
+                <h3>Appearance</h3>
+                <div class="setting-group">
+                  <label>Theme</label>
+                  <div class="theme-options">
+                    <button class="theme-option active" data-theme="dark" aria-pressed="true">
+                      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                      <span>Dark</span>
+                    </button>
+                    <button class="theme-option" data-theme="light" aria-pressed="false">
+                      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/></svg>
+                      <span>Light</span>
+                    </button>
+                    <button class="theme-option" data-theme="system" aria-pressed="false">
+                      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+                      <span>System</span>
+                    </button>
+                  </div>
+                </div>
+                <div class="setting-group">
+                  <label>Accent Color</label>
+                  <div class="accent-options">
+                    <button class="accent-option active" data-accent="cyan" style="--accent: #00d4ff;" aria-pressed="true" aria-label="Cyan accent"></button>
+                    <button class="accent-option" data-accent="blue" style="--accent: #3b82f6;" aria-pressed="false" aria-label="Blue accent"></button>
+                    <button class="accent-option" data-accent="purple" style="--accent: #a855f7;" aria-pressed="false" aria-label="Purple accent"></button>
+                    <button class="accent-option" data-accent="green" style="--accent: #22c55e;" aria-pressed="false" aria-label="Green accent"></button>
+                    <button class="accent-option" data-accent="orange" style="--accent: #f97316;" aria-pressed="false" aria-label="Orange accent"></button>
+                    <button class="accent-option" data-accent="red" style="--accent: #ef4444;" aria-pressed="false" aria-label="Red accent"></button>
+                  </div>
+                </div>
+                <div class="setting-group">
+                  <label for="settingFontSize">Base Font Size</label>
+                  <input type="range" id="settingFontSize" min="12" max="18" value="14" aria-label="Base font size">
+                  <span id="fontSizeValue">14px</span>
+                </div>
+                <div class="setting-group">
+                  <label class="toggle-label">
+                    <input type="checkbox" id="settingHighContrast">
+                    <span class="toggle-slider"></span>
+                    High contrast mode (WCAG AAA)
+                  </label>
+                </div>
+                <div class="setting-group">
+                  <label class="toggle-label">
+                    <input type="checkbox" id="settingReducedMotion" checked>
+                    <span class="toggle-slider"></span>
+                    Reduce motion (respects prefers-reduced-motion)
+                  </label>
+                </div>
+              </div>
+
+              <div class="settings-panel" id="settings-api" role="tabpanel" aria-labelledby="cat-api" hidden>
+                <h3>API & Authentication</h3>
+                <div class="setting-group">
+                  <label for="settingApiBase">API Base URL</label>
+                  <input type="url" id="settingApiBase" placeholder="http://localhost:8000" aria-describedby="apiBaseHelp">
+                  <span id="apiBaseHelp" class="setting-help">The base URL for ELARA API endpoints</span>
+                </div>
+                <div class="setting-group">
+                  <label for="settingApiKey">API Key (X-API-Key)</label>
+                  <div class="input-with-toggle">
+                    <input type="password" id="settingApiKey" placeholder="Enter API key" autocomplete="off">
+                    <button class="icon-btn" id="btnToggleApiKey" aria-label="Show/hide API key">
+                      <svg class="eye-open" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                      <svg class="eye-closed" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                    </button>
+                  </div>
+                </div>
+                <div class="setting-group">
+                  <label for="settingJwtToken">JWT Token (Bearer)</label>
+                  <div class="input-with-toggle">
+                    <input type="password" id="settingJwtToken" placeholder="Enter JWT token" autocomplete="off">
+                    <button class="icon-btn" id="btnToggleJwt" aria-label="Show/hide JWT token">
+                      <svg class="eye-open" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                      <svg class="eye-closed" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                    </button>
+                  </div>
+                </div>
+                <div class="setting-group">
+                  <button class="btn btn-primary" id="btnTestConnection">Test Connection</button>
+                  <button class="btn btn-secondary" id="btnSaveApiSettings">Save Settings</button>
+                </div>
+                <div class="setting-group">
+                  <h4>Authentication</h4>
+                  <div class="auth-form">
+                    <div class="form-row">
+                      <label for="authEmail">Email</label>
+                      <input type="email" id="authEmail" placeholder="user@elara.local" autocomplete="email">
+                    </div>
+                    <div class="form-row">
+                      <label for="authPassword">Password</label>
+                      <div class="input-with-toggle">
+                        <input type="password" id="authPassword" placeholder="password" autocomplete="current-password">
+                        <button class="icon-btn" id="btnToggleAuthPassword" aria-label="Show/hide password">
+                          <svg class="eye-open" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                          <svg class="eye-closed" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                        </button>
+                      </div>
+                    </div>
+                    <div class="auth-actions">
+                      <button class="btn btn-primary" id="btnLogin">Login</button>
+                      <button class="btn btn-secondary" id="btnRegister">Register</button>
+                      <button class="btn btn-secondary" id="btnLogout" hidden>Logout</button>
+                    </div>
+                    <div id="authStatus" class="auth-status" aria-live="polite"></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="settings-panel" id="settings-notifications" role="tabpanel" aria-labelledby="cat-notifications" hidden>
+                <h3>Notifications</h3>
+                <div class="setting-group">
+                  <label class="toggle-label">
+                    <input type="checkbox" id="settingNotifyEnabled" checked>
+                    <span class="toggle-slider"></span>
+                    Enable notifications
+                  </label>
+                </div>
+                <div class="setting-group">
+                  <label class="toggle-label">
+                    <input type="checkbox" id="settingNotifySound" checked>
+                    <span class="toggle-slider"></span>
+                    Play notification sound
+                  </label>
+                </div>
+                <div class="setting-group">
+                  <label class="toggle-label">
+                    <input type="checkbox" id="settingNotifyDesktop">
+                    <span class="toggle-slider"></span>
+                    Desktop notifications (requires permission)
+                  </label>
+                </div>
+                <div class="setting-group">
+                  <label for="settingNotifyTypes">Notification types</label>
+                  <div class="checkbox-grid">
+                    <label class="checkbox-label"><input type="checkbox" name="notifyType" value="alerts" checked><span>Alerts</span></label>
+                    <label class="checkbox-label"><input type="checkbox" name="notifyType" value="tasks" checked><span>Task Updates</span></label>
+                    <label class="checkbox-label"><input type="checkbox" name="notifyType" value="agents" checked><span>Agent Events</span></label>
+                    <label class="checkbox-label"><input type="checkbox" name="notifyType" value="system" checked><span>System</span></label>
+                    <label class="checkbox-label"><input type="checkbox" name="notifyType" value="security"><span>Security</span></label>
+                  </div>
+                </div>
+              </div>
+
+              <div class="settings-panel" id="settings-shortcuts" role="tabpanel" aria-labelledby="cat-shortcuts" hidden>
+                <h3>Keyboard Shortcuts</h3>
+                <p class="setting-help">All shortcuts are customizable. Click a shortcut to remap it.</p>
+                <div class="shortcuts-list" id="shortcutsList" role="list" aria-label="Keyboard shortcuts"></div>
+              </div>
+
+              <div class="settings-panel" id="settings-advanced" role="tabpanel" aria-labelledby="cat-advanced" hidden>
+                <h3>Advanced</h3>
+                <div class="setting-group">
+                  <label class="toggle-label">
+                    <input type="checkbox" id="settingDebugMode">
+                    <span class="toggle-slider"></span>
+                    Debug mode (verbose logging)
+                  </label>
+                </div>
+                <div class="setting-group">
+                  <label class="toggle-label">
+                    <input type="checkbox" id="settingWebGL">
+                    <span class="toggle-slider"></span>
+                    Enable WebGL (for 3D visualizations)
+                  </label>
+                </div>
+                <div class="setting-group">
+                  <label for="settingLogLevel">Log Level</label>
+                  <select id="settingLogLevel">
+                    <option value="error">Error</option>
+                    <option value="warn">Warn</option>
+                    <option value="info" selected>Info</option>
+                    <option value="debug">Debug</option>
+                  </select>
+                </div>
+                <div class="setting-group">
+                  <button class="btn btn-secondary" id="btnClearCache">Clear Cache & LocalStorage</button>
+                  <button class="btn btn-secondary" id="btnExportSettings">Export Settings</button>
+                  <button class="btn btn-secondary" id="btnImportSettings">Import Settings</button>
+                </div>
+                <div class="setting-group">
+                  <h4>About</h4>
+                  <dl class="about-info">
+                    <dt>Version</dt><dd id="appVersion">1.0.0</dd>
+                    <dt>Build</dt><dd id="appBuild">development</dd>
+                    <dt>API Version</dt><dd id="apiVersion">-</dd>
+                  </dl>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+      </div>
+    </main>
+  </div>
+
+  <!-- Command Palette Modal -->
+  <div class="modal-overlay" id="commandPalette" role="dialog" aria-modal="true" aria-label="Command Palette" hidden>
+    <div class="modal command-palette-modal">
+      <div class="command-palette-header">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input type="search" class="command-palette-input" id="commandPaletteInput" placeholder="Type a command... (⌘⇧P)" aria-label="Command search" autocomplete="off" spellcheck="false">
+        <kbd class="command-palette-hint" aria-hidden="true">⌘⇧P</kbd>
+      </div>
+      <div class="command-palette-results" id="commandPaletteResults" role="listbox" aria-label="Commands"></div>
+      <div class="command-palette-footer">
+        <kbd>↑↓</kbd> Navigate &nbsp; <kbd>Enter</kbd> Execute &nbsp; <kbd>Esc</kbd> Close
+      </div>
+    </div>
+  </div>
+
+  <!-- Generic Modal -->
+  <div class="modal-overlay" id="genericModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle" hidden>
+    <div class="modal" role="document">
+      <div class="modal-header">
+        <h3 id="modalTitle">Modal</h3>
+        <button class="icon-btn modal-close" id="modalClose" aria-label="Close modal">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-footer" id="modalFooter"></div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div class="toast-container" id="toastContainer" role="region" aria-label="Notifications" aria-live="polite"></div>
+
+  <!-- Keyboard Shortcuts Help Modal -->
+  <div class="modal-overlay" id="shortcutsHelpModal" role="dialog" aria-modal="true" aria-labelledby="shortcutsHelpTitle" hidden>
+    <div class="modal shortcuts-help-modal">
+      <div class="modal-header">
+        <h3 id="shortcutsHelpTitle">Keyboard Shortcuts</h3>
+        <button class="icon-btn modal-close" id="shortcutsHelpClose" aria-label="Close">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body" id="shortcutsHelpBody"></div>
+    </div>
+  </div>
+
+  <script type="module" src="/ui/scripts/main.js"></script>
+</body>
+</html>
