@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Galaxy — Agent Environment</title>
+  <link rel="stylesheet" href="/ui/galaxy/styles.css" />
+</head>
+<body>
+  <!-- Galaxy page (lazy-loaded) -->
+  <div id="galaxy-page" class="page active">
+    <header class="galaxy-topbar">
+      <div class="galaxy-topbar-left">
+        <h1 id="galaxyTitle">Galaxy</h1>
+        <span id="galaxyStatus" class="badge">Offline</span>
+        <span id="galaxyEngine" class="muted small">Three.js · WebGL 2</span>
+      </div>
+      <div class="galaxy-topbar-right">
+        <button id="galaxyReset" class="btn btn-small" title="Reset camera (Alt+Ctrl+Shift+R)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 4v6h6"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+          Reset
+        </button>
+        <button id="galaxyFps" class="btn btn-small" title="Toggle FPS overlay">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="2" x2="12" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/></svg>
+          FPS
+        </button>
+        <button id="galaxyPerf" class="btn btn-small" title="Toggle low-performance mode">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/><line x1="9" y1="9" x2="15" y2="15"/><line x1="15" y1="9" x2="9" y2="15"/></svg>
+          Performance
+        </button>
+        <label class="btn btn-small" title="Toggle wireframe">
+          <input type="checkbox" id="galaxyWireframe" />
+          <span class="visually-hidden">Wireframe</span>
+        </label>
+      </div>
+    </header>
+
+    <!-- 3D Stage -->
+    <div class="galaxy-stage" id="galaxy-stage">
+      <canvas id="galaxy-canvas"></canvas>
+      <div id="galaxy-loading" class="galaxy-loading">
+        <div class="spinner"></div>
+        <span>Loading Galaxy…</span>
+      </div>
+      <div id="galaxy-fallback" class="galaxy-fallback">
+        <h2>3D environment unavailable</h2>
+        <p>Your browser does not support WebGL, or the GPU is too slow for the full scene.</p>
+        <div id="galaxy-static-data"></div>
+        <button id="galaxyRetry" class="btn btn-primary">Try 3D View</button>
+      </div>
+    </div>
+
+    <!-- Detail Sidebar (on selection) -->
+    <aside id="galaxy-sidebar" class="galaxy-sidebar">
+      <div class="sidebar-header">
+        <h2 id="sidebarTitle">Agent Details</h2>
+        <button id="sidebarClose" class="btn btn-small">✕</button>
+      </div>
+      <div id="sidebarBody" class="sidebar-body">
+        <p class="muted">Select an agent in the scene</p>
+      </div>
+    </aside>
+
+    <!-- Legend -->
+    <div class="galaxy-legend">
+      <div class="legend-item"><span class="legend-color" style="background:#5cb77a"></span> Idle</div>
+      <div class="legend-item"><span class="legend-color" style="background:#d4a843"></span> Running</div>
+      <div class="legend-item"><span class="legend-color" style="background:#d95757"></span> Failed</div>
+      <div class="legend-item"><span class="legend-color" style="background:#b8860b"></span> Bronze (legacy)</div>
+      <div class="legend-item"><span class="legend-color" style="background:#6e8ef7"></span> Zone border</div>
+    </div>
+  </div>
+
+  <script type="module">
+    // Lazy-load the Galaxy module only when the user clicks its nav item
+    const GalaxyLoader = {
+      async load() {
+        const start = performance.now();
+        const { Galaxy } = await import('./galaxy.js');
+        const app = new Galaxy();
+        document.getElementById('galaxy-loading').style.display = 'none';
+        app.start();
+        app.on('ready', () => {
+          const elapsed = ((performance.now() - start) / 1000).toFixed(2);
+          console.log(`[Galaxy] ready in ${elapsed}s`);
+        });
+        return app;
+      },
+
+      async unload(app) {
+        app.destroy();
+      },
+    };
+
+    // Expose for the SPA router (injected by main app.js)
+    window.GalaxyLoader = GalaxyLoader;
+  </script>
+</body>
+</html>
