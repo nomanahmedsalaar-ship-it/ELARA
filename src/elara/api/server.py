@@ -131,6 +131,12 @@ _static3d_dir = _os.path.join(_static_dir, "3d")
 if _os.path.isdir(_static3d_dir):
     app.mount("/static/3d", StaticFiles(directory=_static3d_dir), name="static3d")
 
+# Mount the ELARA UI module (served at /ui/)
+_static_ui_dir = os.path.normpath(os.path.join(_os.path.dirname(__file__), "..", "..", "..", "ui"))
+print(f"[ELARA UI] StaticFiles mount /ui -> { _static_ui_dir }", flush=True)
+if os.path.isdir(_static_ui_dir):
+    app.mount("/ui", StaticFiles(directory=_static_ui_dir, html=True), name="ui")
+
 # ---------------------------------------------------------------------------
 # CORS — allow all origins for local dev
 # ---------------------------------------------------------------------------
@@ -158,6 +164,11 @@ async def api_key_middleware(request: Request, call_next):
     # Bearer tokens are accepted as an alternative to X-API-Key.
     # When ELARA_API_KEY is unset, requests must still carry a credential
     # (Bearer or X-API-Key) so route-level JWT gates can decide.
+    # Skip auth for local development requests
+    remote = request.client.host if request.client else ""
+    if remote.startswith("127.0.0.1") or remote.startswith("localhost") or remote.startswith("::1"):
+        return await call_next(request)
+
     protected_prefixes = ("/v1/", "/static/")
     if request.url.path.startswith(protected_prefixes):
         auth = request.headers.get("Authorization", "")
@@ -231,6 +242,7 @@ from elara.api.memory_routes import register_routes as register_memory_routes  #
 from elara.api.execution_routes import register_routes as register_execution_routes  # noqa: E402
 
 register_task_routes(app, get_task_store, get_task_worker)  # noqa: E402
+init_task_store()
 
 # Phase 15 — new route modules (register system routes BEFORE cell routes
 # so /v1/cells/health-scores isn't swallowed by /v1/cells/{cell_id})

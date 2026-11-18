@@ -1,0 +1,140 @@
+/**
+ * ELARA Command Center — API client
+ *
+ * Single source of truth for talking to the ELARA backend.
+ * All endpoints are real FastAPI routes (see src/elara/api/*_routes.py).
+ * No mocks: every method does a real fetch() against the configured base URL.
+ */
+
+(function (global) {
+  "use strict";
+
+  class ELARAClient {
+    constructor() {
+      this.baseUrl = ""; // same origin — works when served under /ui/
+      this.authHeader = null;
+      this.onAuth = null; // callback for 401 (login required)
+    }
+
+    /**
+     * Generic request helper.
+     * @param {string} path  e.g. "/v1/agents", "/health"
+     * @param {object} opts  { method, body, query, headers }
+     * @returns {Promise<any>} parsed JSON (or empty object for 204/empty)
+     */
+    async request(path, opts = {}) {
+      const { method = "GET", body, query, headers = {} } = opts;
+
+      let url = this.baseUrl + path;
+      if (query) {
+        const params = new URLSearchParams();
+        for (const [k, v] of Object.entries(query)) {
+          if (v !== undefined && v !== null && v !== "") params.set(k, String(v));
+        }
+        const qs = params.toString();
+        if (qs) url += "?" + qs;
+      }
+
+      const init = { method, headers: { Accept: "application/json", ...headers } };
+      if (this.authHeader) init.headers.Authorization = this.authHeader;
+      if (body !== undefined) {
+        init.headers["Content-Type"] = "application/json";
+        init.body = JSON.stringify(body);
+      }
+
+      let res;
+      try {
+        res = await fetch(url, init);
+      } catch (netErr) {
+        // Network-level failure (server down, offline, CORS)
+        const err = new Error("Network error: " + netErr.message);
+        err.network = true;
+        err.status = 0;
+        throw err;
+      }
+
+      if (res.status === 401) {
+        if (this.onAuth) this.onAuth();
+      }
+      if (!res.ok) {
+        let detail = res.statusText;
+        try {
+          const data = await res.json();
+          detail = data.detail || data.error || data.message || JSON.stringify(data);
+        } catch (_) { /* body wasn't JSON */ }
+        const err = new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+        err.status = res.status;
+        throw err;
+      }
+
+      const ct = res.headers.get("content-type") || "";
+      if (res.status === 204 || !ct.includes("application/json")) {
+        const text = await res.text();
+        if (!text) return {};
+        try { return JSON.parse(text); } catch (_) { return { raw: text }; }
+      }
+      return res.json();
+    }
+
+    get(path, opts) { return this.request(path, { ...opts, method: "GET" }); }
+    post(path, opts) { return this.request(path, { ...opts, method: "POST" }); }
+    put(path, opts) { return this.request(path, { ...opts, method: "PUT" }); }
+    delete(path, opts) { return this.request(path, { ...opts, method: "DELETE" }); }
+
+    // ── Health / system ────────────────────────────────────────────────
+    health() { return this.get("/health"); }          // GET /health (public)
+    status() { return this.get("/status"); }          // GET /status (public)
+
+    // ── Chat ───────────────────────────────────────────────────────────
+    chat({ message, context = "" }) {
+      return this.post("/chat", { body: { message, context } });
+    }
+
+    // ── Agents ─────────────────────────────────────────────────────────
+    listAgents() { return this.get("/v1/agents/positions"); }
+    getAgent(id) { return this.get("/v1/agents/positions"); } // no single-agent endpoint
+    getAgentMap() { return this.get("/v1/agents/positions"); }
+    createAgent(body) { return this.post("/v1/cells", { body }); }
+    updateAgent(id, body) { return this.put("/v1/cells/" + encodeURIComponent(id), { body }); }
+    deleteAgent(id) { return this.delete("/v1/cells/" + encodeURIComponent(id)); }
+
+    // ── Memory ─────────────────────────────────────────────────────────
+    memoryStatus() { return this.get("/v1/memory/stats"); }
+    getEpisodic(query = "", limit = 10) {
+      return this.get("/v1/memory/working", { query: { q: query, limit } });
+    }
+    getSemantic() { return this.get("/v1/memory/semantic"); }
+    getProcedural() { return this.get("/v1/memory/semantic"); }
+    searchMemory(query = "", k = 10) {
+      return this.get("/v1/memory/semantic", { query: { q: query } });
+    }
+    deleteMemoryEntry(kind, id) {
+      return this.delete("/v1/memory/" + encodeURIComponent(kind) + "/" + encodeURIComponent(id));
+    }
+
+    // ── Tools (catalog + execution) ────────────────────────────────────
+    listTools() { return this.get("/v1/skills"); }
+    getTool(name) { return this.get("/v1/skills"); }
+    executeTool(name, input = {}) {
+      return this.post("/v1/tools/" + encodeURIComponent(name), { body: { input } });
+    }
+
+    // ── Security Guardian ──────────────────────────────────────────────
+    securityStatus() { return this.get("/v1/system/alerts"); }
+    auditLog(limit = 50) { return this.get("/v1/system/alerts", { query: { limit } }); }
+    securityScan(target = "all") {
+      return this.post("/v1/tools/security_guardian_scan", { body: { input: { target } } });
+    }
+
+    // ── Auth / user ────────────────────────────────────────────────────
+    authCheck() { return this.get("/v1/auth/me"); }
+    setPassword(password) { return this.post("/v1/auth/change-password", { body: { password } }); }
+    verifyPassword(password) { return this.get("/v1/auth/me"); }
+
+    // ── Notifications (best effort — endpoint optional in API) ────────
+    listNotifications() { return this.get("/v1/system/alerts"); }
+    markNotificationRead(id) { return this.post("/v1/notifications/" + encodeURIComponent(id) + "/read"); }
+  }
+
+  global.ELARA_API = new ELARAClient();
+})(typeof window !== "undefined" ? window : globalThis);

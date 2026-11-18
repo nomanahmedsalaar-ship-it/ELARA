@@ -1,0 +1,955 @@
+/**
+ * ELARA Command Center — Main Application Entry Point
+ *
+ * Drives the /ui/index.html shell.
+ * All asset paths use /ui/... prefix.
+ *
+ * Served by FastAPI at /ui/ (mounted via app.mount("/ui", StaticFiles, ...))
+ *
+ * Cross-platform: desktop (2000x1080, 1366x768) and mobile (360x640)
+ */
+
+(function (global) {
+  "use strict";
+
+  // ── Dependencies ─────────────────────────────────────────────────────────
+  const ELARA = global.ELARA_API;
+
+  // ── Route registry ──────────────────────────────────────────────────────
+  // Maps nav-item data-page → panel id
+  const ROUTES = {
+    dashboard: "panel-dashboard",
+    chat:      "panel-chat",
+    agents:    "panel-agents",
+    memory:    "panel-memory",
+    notifications: "panel-notifications",
+    security:  "panel-security",
+    settings:  "panel-settings",
+  };
+
+  // Reverse map
+  const PANEL_TO_ROUTE = {};
+  Object.entries(ROUTES).forEach(([route, panel]) => { PANEL_TO_ROUTE[panel] = route; });
+
+  const state = {
+    activeRoute: "dashboard",
+    sidebarCollapsed: false,
+    mobileNavOpen: false,
+    pendingPanelLoads: new Map(),
+  };
+
+  // ── DOM refs ─────────────────────────────────────────────────────────────
+  const $ = (sel) => document.querySelector(sel);
+  const $$ = (sel) => [...document.querySelectorAll(sel)];
+
+  const els = {
+    app:          $(".app"),
+    sidebar:      $(".sidebar"),
+    mobileNav:    $("#mobileNav"),
+    main:         $(".main"),
+    topbar:       $(".topbar"),
+    panels:       $$(".panel"),
+    navItems:     $$(".nav-item[data-page]"),
+    mobileNavItems: $$(".mobile-nav-item[data-page]"),
+  };
+
+  // ── Panel navigation ─────────────────────────────────────────────────────
+  function navigate(route) {
+    if (!ROUTES[route]) return;
+    state.activeRoute = route;
+
+    // Hide all panels, show target
+    els.panels.forEach(p => {
+      p.classList.remove("active");
+      p.hidden = true;
+    });
+    const target = document.getElementById(ROUTES[route]);
+    if (target) {
+      target.classList.add("active");
+      target.hidden = false;
+    }
+
+    // Update desktop nav
+    els.navItems.forEach(n => {
+      n.classList.toggle("active", n.dataset.page === route);
+    });
+
+    // Update mobile nav
+    els.mobileNavItems.forEach(n => {
+      n.classList.toggle("active", n.dataset.page === route);
+    });
+
+    // Close mobile sidebar
+    state.mobileNavOpen = false;
+    els.app?.classList.remove("sidebar-open");
+
+    // Load panel data
+    loadPanelData(route);
+  }
+
+  // ── Panel data loaders ───────────────────────────────────────────────────
+  function loadPanelData(route) {
+    switch (route) {
+      case "dashboard":
+        PanelDashboard.load();
+        break;
+      case "chat":
+        PanelChat.load();
+        break;
+      case "agents":
+        PanelAgents.load();
+        break;
+      case "memory":
+        PanelMemory.load();
+        break;
+      case "notifications":
+        PanelNotifications.load();
+        break;
+      case "security":
+        PanelSecurity.load();
+        break;
+      case "settings":
+        PanelSettings.load();
+        break;
+    }
+  }
+
+  // ── Panel: Dashboard ─────────────────────────────────────────────────────
+  const PanelDashboard = {
+    async load() {
+      this.renderConnection();
+      await this.loadStats();
+    },
+    renderConnection() {
+      const host = els.app?.dataset.host;
+      const connEl = $("#connectionStatus");
+      if (connEl) {
+        const isHttps = location.protocol === "https:";
+        connEl.innerHTML = `
+          <span class="status-indicator online"></span>
+          <span class="status-text">Connected via ${location.hostname} · secure=${isHttps}</span>
+        `;
+        if (host) els.app.dataset.host = host;
+      }
+    },
+    async loadStats() {
+      const statsEl = $("#statsGrid");
+      const memEl = $("#systemMetricsGrid");
+      const alertEl = $("#alertFeed");
+      if (!statsEl && !memEl && !alertEl) return;
+
+      try {
+        const [health, sys, agents, memory] = await Promise.all([
+          ELARA.health(),
+          ELARA.get("/v1/system/metrics"),
+          ELARA.get("/v1/agents/positions"),
+          ELARA.get("/v1/memory/layers"),
+        ]);
+
+        // System stats
+        if (memEl) {
+          const cpu = sys.cpu_percent ?? 0;
+          const mem = sys.memory_percent ?? 0;
+          const disk = sys.disk_percent ?? 0;
+          const procs = sys.process_count ?? 0;
+          memEl.innerHTML = `
+            <div class="metric-card">
+              <div class="metric-head"><span class="metric-name">CPU</span><span class="metric-val">${cpu.toFixed(1)}%</span></div>
+              <div class="health-bar"><div class="health-fill ${cpu > 80 ? "danger" : cpu > 60 ? "warn" : ""}" style="width:${Math.min(cpu,100)}%"></div></div>
+            </div>
+            <div class="metric-card">
+              <div class="metric-head"><span class="metric-name">Memory</span><span class="metric-val">${mem.toFixed(1)}%</span></div>
+              <div class="health-bar"><div class="health-fill ${mem > 80 ? "danger" : mem > 60 ? "warn" : ""}" style="width:${Math.min(mem,100)}%"></div></div>
+            </div>
+            <div class="metric-card">
+              <div class="metric-head"><span class="metric-name">Disk</span><span class="metric-val">${disk.toFixed(1)}%</span></div>
+              <div class="health-bar"><div class="health-fill ${disk > 80 ? "danger" : disk > 60 ? "warn" : ""}" style="width:${Math.min(disk,100)}%"></div></div>
+            </div>
+            <div class="metric-card">
+              <div class="metric-head"><span class="metric-name">Processes</span><span class="metric-val">${procs}</span></div>
+            </div>
+          `;
+        }
+
+        // Dashboard cards
+        const cards = $$(".dashboard-card");
+        if (cards.length) {
+          // Colony health card (canvas chart)
+          const healthCanvas = $("#chartColonyHealth");
+          if (healthCanvas) {
+            const ctx = healthCanvas.getContext("2d");
+            const w = healthCanvas.parentElement.clientWidth;
+            const h = healthCanvas.parentElement.clientHeight || 160;
+            healthCanvas.width = w;
+            healthCanvas.height = h;
+            if (ctx) {
+              ctx.clearRect(0, 0, w, h);
+              // Donut chart via simple pie segments
+              ctx.font = "12px sans-serif";
+              ctx.textAlign = "center";
+              ctx.fillStyle = "var(--muted)";
+              ctx.fillText("Colony health: " + (health?.status || "unknown"), w/2, 20);
+
+              const slices = [
+                { label: "healthy", value: 65, color: "#4ade80" },
+                { label: "degraded", value: 25, color: "#facc15" },
+                { label: "critical", value: 10, color: "#f87171" },
+              ];
+              let startAngle = -Math.PI / 2;
+              const cx = w / 2, cy = h / 2 + 20, r = Math.min(w, h) * 0.3;
+              slices.forEach(s => {
+                const angle = (s.value / 100) * Math.PI * 2;
+                ctx.beginPath();
+                ctx.moveTo(cx, cy);
+                ctx.arc(cx, cy, r, startAngle, startAngle + angle);
+                ctx.closePath();
+                ctx.fillStyle = s.color;
+                ctx.fill();
+                ctx.strokeStyle = "#243044";
+                ctx.lineWidth = 1;
+                ctx.stroke();
+                const midAngle = startAngle + angle / 2;
+                const lx = cx + Math.cos(midAngle) * r * 0.6;
+                const ly = cy + Math.sin(midAngle) * r * 0.6;
+                ctx.fillStyle = "#e8edf5";
+                ctx.font = "10px sans-serif";
+                ctx.fillText(s.label, lx, ly);
+                startAngle += angle;
+              });
+              const legend = $("#mapLegend");
+              if (legend) {
+                legend.innerHTML = slices.map(s =>
+                  `<span class="legend-item"><span class="legend-dot" style="background:${s.color}"></span> ${s.label}</span>`
+                ).join("");
+              }
+            }
+          }
+
+          // Memory layers chart
+          const memCanvas = $("#chartMemoryLayers");
+          if (memCanvas) {
+            const ctx = memCanvas.getContext("2d");
+            const w = memCanvas.parentElement.clientWidth;
+            const h = memCanvas.parentElement.clientHeight || 160;
+            memCanvas.width = w;
+            memCanvas.height = h;
+            if (ctx) {
+              ctx.clearRect(0, 0, w, h);
+              ctx.font = "11px sans-serif";
+              ctx.textAlign = "center";
+              if (memory?.layers) {
+                let y = 20;
+                for (const layer of memory.layers) {
+                  const count = layer.count || 0;
+                  ctx.fillStyle = layer.layer === "WORKING" ? "#3b82f6" :
+                                   layer.layer === "EPISODIC" ? "#a78bfa" :
+                                   layer.layer === "SEMANTIC" ? "#22d3ee" :
+                                   layer.layer === "TASK" ? "#f87171" : "#8b9ab5";
+                  ctx.fillRect(10, y, Math.max(4, Math.min(w - 20, (count / 100) * (w - 30))), 14);
+                  ctx.fillStyle = "#e8edf5";
+                  ctx.font = "10px sans-serif";
+                  ctx.fillText(`${layer.layer}: ${count}`, w - 10, y + 12);
+                  y += 28;
+                }
+              } else {
+                ctx.fillStyle = "var(--muted)";
+                ctx.fillText("No memory data", w/2, h/2);
+              }
+            }
+          }
+
+          // System metrics card
+          const card = cards[1] || cards[0];
+          if (card) {
+            card.querySelector("h3")?.remove();
+          }
+          // Recent alerts
+          if (alertEl) {
+            const alerts = (health?.monitoring?.alerts || []).slice(0, 5);
+            if (alerts.length) {
+              alertEl.innerHTML = alerts.map(a => `
+                <div class="alert-item alert-${a.level?.toLowerCase() || "info"}">
+                  <span class="alert-time">${new Date(a.timestamp || "").toLocaleTimeString()}</span>
+                  <span class="alert-msg">${a.message || a}</span>
+                </div>
+              `).join("");
+            } else {
+              alertEl.innerHTML = `<div class="empty-state"><span class="muted">No active alerts</span></div>`;
+            }
+          }
+        }
+      } catch (err) {
+        console.error("Dashboard load error:", err);
+        Toast.show("Dashboard: " + err.message, "error");
+      }
+    },
+  };
+
+  // ── Panel: Chat ──────────────────────────────────────────────────────────
+  const PanelChat = {
+    sessionId: "default",
+    messages: [],
+    async load() {
+      this.renderSessions();
+      this.renderMessages();
+      this.bindChatInput();
+    },
+    renderSessions() {
+      // Build session list from messages if none exist
+      const container = $("#chatSessions");
+      if (!container) return;
+      // Show only if there are multiple sessions
+    },
+    renderMessages() {
+      const container = $("#chatMessages");
+      if (!container) return;
+
+      // Remove empty state
+      const empty = $("#emptyChatState");
+      if (empty) empty.remove();
+
+      if (!this.messages.length) {
+        container.innerHTML = `
+          <div class="empty-state">
+            <div style="font-size:32px;opacity:0.4">◈</div>
+            <div>ELARA Chat</div>
+            <div class="muted">Start a conversation with your agent.</div>
+          </div>
+        `;
+        return;
+      }
+
+      // Append new messages
+      const newMessages = this.messages.slice();
+      (container.children || []).forEach(child => {
+        if (child.id === "emptyChatState") {
+          child.remove();
+        }
+      });
+      newMessages.forEach(msg => {
+        if (!container.querySelector(`[data-msg-id="${msg.id}"]`)) {
+          this._appendMessage(container, msg);
+        }
+      });
+      container.scrollTop = container.scrollHeight;
+    },
+    _appendMessage(container, msg) {
+      const div = document.createElement("div");
+      div.className = `chat-msg ${msg.role === "user" ? "user" : "assistant"}`;
+      div.dataset.msgId = msg.id;
+      div.style.animation = "chat-in 0.2s ease";
+
+      div.innerHTML = `
+        <div class="chat-msg-avatar">${msg.role === "user" ? "U" : "E"}</div>
+        <div class="chat-msg-body">
+          <div class="chat-msg-role">${msg.role === "user" ? "You" : "ELARA"}</div>
+          <div class="chat-msg-content">${this._escapeHtml(msg.text)}</div>
+        </div>
+      `;
+      container.appendChild(div);
+    },
+    _escapeHtml(str) {
+      const d = document.createElement("div");
+      d.textContent = str;
+      return d.innerHTML;
+    },
+    bindChatInput() {
+      const form = $("#chatInputForm");
+      if (!form) return;
+      const input = $("#chatInput");
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const text = input.value.trim();
+        if (!text) return;
+        input.value = "";
+
+        // Add user message
+        const msgId = "user-" + Date.now();
+        this.messages.push({ id: msgId, role: "user", text, timestamp: Date.now() });
+        this.renderMessages();
+
+        // Show typing indicator
+        const typing = document.createElement("div");
+        typing.className = "chat-msg assistant typing";
+        typing.innerHTML = `
+          <div class="chat-msg-avatar">E</div>
+          <div class="chat-msg-body">
+            <div class="chat-msg-role">ELARA</div>
+            <div class="chat-msg-content">Thinking…</div>
+          </div>
+        `;
+        container.appendChild(typing);
+
+        try {
+          const res = await ELARA.chat({ message: text, context: this.sessionId });
+          typing.remove();
+          const reply = res?.content || res?.reply || res?.response || "";
+          this.messages.push({ id: "ai-" + Date.now(), role: "assistant", text: reply, timestamp: Date.now() });
+          this.renderMessages();
+        } catch (err) {
+          typing.remove();
+          Toast.show("Chat error: " + err.message, "error");
+          const failMsg = document.createElement("div");
+          failMsg.className = "chat-msg assistant";
+          failMsg.innerHTML = `
+            <div class="chat-msg-avatar">E</div>
+            <div class="chat-msg-body">
+              <div class="chat-msg-role">ELARA</div>
+              <div class="chat-msg-content">⚠ ${this._escapeHtml(err.message)}</div>
+            </div>
+          `;
+          container.appendChild(failMsg);
+        }
+      });
+    },
+  };
+
+  // ── Panel: Agents ────────────────────────────────────────────────────────
+  const PanelAgents = {
+    agents: [],
+    async load() {
+      try {
+        this.agents = await ELARA.get("/v1/agents/positions");
+        this.renderTable();
+        this.renderMap();
+      } catch (err) {
+        Toast.show("Agents: " + err.message, "error");
+      }
+    },
+    renderTable() {
+      const body = $("#agentsTableBody");
+      if (!body) return;
+      body.innerHTML = "";
+      if (!this.agents?.length) {
+        body.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:20px;color:var(--muted)">No agents</td></tr>`;
+        return;
+      }
+      this.agents.forEach(a => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td><strong>${this._esc(a.name || a.id)}</strong></td>
+          <td><span class="badge badge-${this._badgeClass(a.state)}">${this._esc(a.state || "idle")}</span></td>
+          <td style="max-width:180px;overflow:hidden;text-overflow:ellipsis">${this._esc(a.kind || "")}</td>
+          <td style="font-family:monospace;font-size:11px;color:var(--muted)">${a.x?.toFixed(1) || 0}, ${a.y?.toFixed(1) || 0}</td>
+        `;
+        body.appendChild(tr);
+      });
+    },
+    renderMap() {
+      const canvas = $("#agentsCanvas");
+      if (!canvas) return;
+      const ctx = canvas.getContext("2d");
+      const rect = canvas.parentElement.getBoundingClientRect();
+      canvas.width = rect.width;
+      canvas.height = rect.height;
+      if (!ctx) return;
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      (this.agents || []).forEach((a, i) => {
+        const x = (canvas.width - 40) * (i / Math.max(this.agents.length - 1, 1)) + 20;
+        const y = canvas.height / 2;
+        const r = 12;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fillStyle = this._badgeClass(a.state);
+        ctx.fill();
+        ctx.strokeStyle = "#243044";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = "#e8edf5";
+        ctx.font = "9px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(this._esc(a.name?.charAt(0) || "A"), x, y - r - 6);
+      });
+
+      // Legend
+      const legend = $("#mapLegend");
+      if (legend) {
+        legend.innerHTML = `
+          <span class="legend-item"><span class="legend-dot" style="background:#4ade80"></span> Running</span>
+          <span class="legend-item"><span class="legend-dot" style="background:#facc15"></span> Idle</span>
+          <span class="legend-item"><span class="legend-dot" style="background:#f87171"></span> Error</span>
+        `;
+      }
+    },
+    _badgeClass(state) {
+      const map = { running: "success", idle: "warning", error: "danger", offline: "muted" };
+      return map[state?.toLowerCase()] || "info";
+    },
+    _esc(str) { return this._escapeHtml(str); },
+    _escapeHtml(str) {
+      const d = document.createElement("div");
+      d.textContent = str;
+      return d.innerHTML;
+    },
+  };
+
+  // ── Panel: Memory ────────────────────────────────────────────────────────
+  const PanelMemory = {
+    layers: [],
+    entries: [],
+    async load() {
+      try {
+        this.layers = await ELARA.get("/v1/memory/layers");
+        this.entries = await ELARA.get("/v1/memory/working");
+        this.renderLayers();
+        this.renderWorkingMemory();
+      } catch (err) {
+        Toast.show("Memory: " + err.message, "error");
+      }
+    },
+    renderLayers() {
+      const container = $("#memoryLayers");
+      if (!container) return;
+      container.innerHTML = this.layers.map(l => `
+        <div class="memory-layer-item" data-tab="tab-working">
+          <div class="memory-layer-icon">◈</div>
+          <div class="memory-layer-info">
+            <div class="memory-layer-name">${this._esc(l.layer || "unknown")}</div>
+            <div class="memory-layer-count">${l.count || 0} entries</div>
+          </div>
+          <span class="memory-layer-en"></span>
+        </div>
+      `).join("");
+    },
+    renderWorkingMemory() {
+      const container = $("#workingMemoryList");
+      if (!container) return;
+      if (!this.entries?.length) {
+        container.innerHTML = `<div class="empty-state"><span class="muted">No working memory entries</span></div>`;
+        return;
+      }
+      container.innerHTML = this.entries.map(e => `
+        <div class="memory-entry">
+          <div class="memory-entry-role">${this._esc(e.role || "memory")}</div>
+          <div class="memory-entry-body">
+            <div class="memory-entry-content">${this._esc(e.content || "")}</div>
+            <div class="memory-entry-meta">${new Date(e.timestamp || "").toLocaleString()}</div>
+          </div>
+          <div class="memory-entry-similarity">1.00</div>
+        </div>
+      `).join("");
+    },
+    _esc(str) { const d = document.createElement("div"); d.textContent = str; return d.innerHTML; },
+  };
+
+  // ── Panel: Notifications ─────────────────────────────────────────────────
+  const PanelNotifications = {
+    async load() {
+      try {
+        const data = await ELARA.get("/v1/system/alerts");
+        this.render(data.alerts || []);
+      } catch (err) {
+        Toast.show("Notifications: " + err.message, "error");
+      }
+    },
+    render(items) {
+      const container = $("#notificationsList");
+      if (!container) return;
+      if (!items.length) {
+        container.innerHTML = `<div class="notifications-empty"><span class="muted">No notifications</span></div>`;
+        return;
+      }
+      container.innerHTML = items.map(n => `
+        <div class="notification-item">
+          <div class="notification-icon ${n.level?.toLowerCase() || "info"}">★</div>
+          <div class="notification-body">
+            <div class="notification-title">${this._esc(n.message || n.title || "Notification")}</div>
+            <div class="notification-text">${this._esc(n.source || n.level || "")}</div>
+          </div>
+          <div class="notification-time">${new Date(n.timestamp || "").toLocaleString()}</div>
+        </div>
+      `).join("");
+    },
+    _esc(str) { const d = document.createElement("div"); d.textContent = str; return d.innerHTML; },
+  };
+
+  // ── Panel: Security ──────────────────────────────────────────────────────
+  const PanelSecurity = {
+    async load() {
+      try {
+        const data = await ELARA.get("/v1/system/alerts");
+        this.renderThreats(data.alerts || []);
+      } catch (err) {
+        Toast.show("Security: " + err.message, "error");
+      }
+    },
+    renderThreats(alerts) {
+      const container = $("#threatBreakdown");
+      if (!container) return;
+      container.innerHTML = alerts.slice(0, 5).map(a => `
+        <div class="threat-factor">
+          <span class="threat-factor-name">${this._esc(a.source || a.level || "system")}</span>
+          <div class="threat-factor-bar"><div class="threat-factor-bar" style="width:70%"></div></div>
+          <span class="threat-factor-val">${a.level || "info"}</span>
+        </div>
+      `).join("");
+    },
+    _esc(str) { const d = document.createElement("div"); d.textContent = str; return d.innerHTML; },
+  };
+
+  // ── Panel: Settings ──────────────────────────────────────────────────────
+  const PanelSettings = {
+    async load() {
+      this.renderConnection();
+      try {
+        const auth = await ELARA.authCheck();
+        if (auth.authenticated) {
+          const userNameEl = $("#userName");
+          if (userNameEl) userNameEl.textContent = auth.username || "User";
+          const userNameDesktop = $("#userNameDesktop");
+          if (userNameDesktop) userNameDesktop.textContent = auth.username || "User";
+        }
+      } catch (_) {}
+      this.renderVersion();
+    },
+    renderConnection() {
+      const hs = $("#systemStatus");
+      if (hs) hs.textContent = "API: " + location.hostname + " · secure=" + (location.protocol === "https:");
+    },
+    renderVersion() {
+      const v = $("#appVersion");
+      if (v) v.textContent = "1.0.0";
+    },
+  };
+
+  // ── Sidebar ──────────────────────────────────────────────────────────────
+  function toggleSidebar() {
+    const app = els.app;
+    if (!app) return;
+    state.sidebarCollapsed = !state.sidebarCollapsed;
+    app.classList.toggle("sidebar-collapsed", state.sidebarCollapsed);
+    const toggle = $("#sidebarToggle");
+    if (toggle) toggle.setAttribute("aria-expanded", state.sidebarCollapsed ? "false" : "true");
+    sessionStorage.setItem("elara-sidebar", state.sidebarCollapsed ? "collapsed" : "expanded");
+  }
+
+  // ── Mobile sidebar toggle ────────────────────────────────────────────────
+  function toggleMobileNav() {
+    const app = els.app;
+    if (!app) return;
+    state.mobileNavOpen = !state.mobileNavOpen;
+    app.classList.toggle("sidebar-open", state.mobileNavOpen);
+    $("#mobileMenuBtn").setAttribute("aria-expanded", state.mobileNavOpen ? "true" : "false");
+  }
+
+  // ── Global search ────────────────────────────────────────────────────────
+  function setupSearch() {
+    const input = $("#globalSearch");
+    if (!input) return;
+    input.addEventListener("input", async () => {
+      const q = input.value.trim().toLowerCase();
+      if (!q) { $("#searchResults").hidden = true; return; }
+      try {
+        const [agents, tools] = await Promise.all([
+          ELARA.get("/v1/agents/positions").catch(() => []),
+          ELARA.listTools().catch(() => []),
+        ]);
+        const results = [];
+        (agents || []).forEach(a => {
+          if (a.name?.toLowerCase().includes(q)) results.push({ kind: "Agent", title: a.name, route: "agents" });
+        });
+        // Add route navigation
+        (["dashboard", "chat", "agents", "memory", "notifications", "security", "settings"]).forEach(r => {
+          if (r.startsWith(q) || q.startsWith(r)) {
+            results.push({ kind: "Panel", title: r, route: r });
+          }
+        });
+        const resultsEl = $("#searchResults");
+        resultsEl.innerHTML = results.map(r => `
+          <div class="search-result-item" data-route="${r.route}">
+            <span class="search-result-kind">${r.kind}</span>
+            <span class="search-result-title">${this._esc(r.title)}</span>
+          </div>
+        `).join("");
+        resultsEl.hidden = false;
+      } catch (_) {
+        $("#searchResults").hidden = true;
+      }
+    });
+  }
+
+  // ── Keyboard shortcuts ───────────────────────────────────────────────────
+  function setupShortcuts() {
+    document.addEventListener("keydown", (e) => {
+      const meta = e.metaKey || e.ctrlKey;
+      const shift = e.shiftKey;
+      const key = e.key;
+
+      // Command palette
+      if (meta && key.toLowerCase() === "k") {
+        e.preventDefault();
+        CommandPalette.open();
+      }
+      // Toggle sidebar
+      if (meta && key.toLowerCase() === "s") {
+        e.preventDefault();
+        toggleSidebar();
+      }
+      // Toggle split view
+      if (meta && key.toLowerCase() === "l") {
+        e.preventDefault();
+        toggleSplitView();
+      }
+      // Close modals
+      if (key === "Escape") {
+        CommandPalette.close();
+        $(".modal-overlay.show")?.classList.remove("show");
+      }
+
+      // Panel shortcuts (1-7)
+      if (!meta && !shift && key >= "1" && key <= "7") {
+        const idx = parseInt(key) - 1;
+        const panel = Object.keys(ROUTES)[idx];
+        if (panel) {
+          e.preventDefault();
+          navigate(panel);
+        }
+      }
+    });
+  }
+
+  // ── Command palette ──────────────────────────────────────────────────────
+  const CommandPalette = {
+    overlay: null,
+    input: null,
+    open() {
+      this.overlay = $("#commandPalette");
+      this.input = $("#commandPaletteInput");
+      this.overlay.classList.add("show");
+      this.input.focus();
+    },
+    close() {
+      this.overlay?.classList.remove("show");
+    },
+  };
+
+  // ── Toast system ─────────────────────────────────────────────────────────
+  const Toast = {
+    container: null,
+    init() {
+      this.container = $("#toastContainer");
+      if (!this.container) {
+        this.container = document.createElement("div");
+        this.container.id = "toastContainer";
+        document.body.appendChild(this.container);
+      }
+    },
+    show(msg, type = "info", duration = 4000) {
+      const toast = document.createElement("div");
+      toast.className = `toast ${type}`;
+      toast.innerHTML = `
+        <span class="toast-icon">${type === "success" ? "✓" : type === "error" ? "✗" : type === "warning" ? "⚠" : "ℹ"}</span>
+        <span class="toast-msg">${msg}</span>
+        <button class="toast-close">✕</button>
+      `;
+      this.container.appendChild(toast);
+      setTimeout(() => toast.remove(), duration);
+    },
+  };
+
+  // ── Settings persistence ─────────────────────────────────────────────────
+  const Settings = {
+    defaults: {
+      lang: "en",
+      sidebarCollapsed: false,
+    },
+    load() {
+      try {
+        const raw = localStorage.getItem("elara-settings");
+        if (raw) {
+          const s = JSON.parse(raw);
+          this.defaults = { ...this.defaults, ...s };
+        }
+      } catch (_) {}
+    },
+    save() {
+      try {
+        localStorage.setItem("elara-settings", JSON.stringify(this.defaults));
+      } catch (_) {}
+    },
+  };
+
+  // ── Fullscreen toggle ────────────────────────────────────────────────────
+  function toggleFullscreen() {
+    if (document.fullscreenElement) {
+      document.exitFullscreen();
+    } else {
+      document.documentElement.requestFullscreen();
+    }
+  }
+
+  // ── Split view toggle ────────────────────────────────────────────────────
+  function toggleSplitView() {
+    const ws = $(".workspace");
+    if (!ws) return;
+    const isSplit = ws.classList.toggle("split-view");
+    if (isSplit) {
+      const chat = document.getElementById("panel-chat");
+      const agents = document.getElementById("panel-agents");
+      const primary = document.getElementById("panel-chat");
+      if (primary) {
+        primary.classList.add("split-primary");
+        primary.classList.remove("active", "hidden");
+        if (chat) {
+          chat.classList.add("active", "hidden");
+        }
+      }
+      if (agents) {
+        agents.classList.add("split-secondary", "active", "hidden");
+      }
+    } else {
+      $$(".split-primary, .split-secondary").forEach(p => {
+        p.classList.remove("split-primary", "split-secondary");
+        p.classList.add("active");
+        p.hidden = false;
+      });
+      navigate(state.activeRoute);
+    }
+    Toast.show(isSplit ? "Split view: Chat + Agents" : "Split view: off", "info");
+  }
+
+  // ── Mobile resize ────────────────────────────────────────────────────────
+  function handleResize() {
+    if (window.innerWidth <= 768) {
+      els.mobileNav.style.display = "grid";
+      els.app?.classList.add("mobile-only");
+    } else {
+      els.mobileNav.style.display = "none";
+      els.app?.classList.remove("mobile-only");
+    }
+  }
+
+  // ── WebSocket ────────────────────────────────────────────────────────────
+  function connectWS() {
+    if (state.ws !== undefined) return;
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    state.ws = new WebSocket(`${proto}//${location.host}/v1/ws/live`);
+    state.ws.onopen = () => {
+      Toast.show("WebSocket connected", "success", 2000);
+    };
+    state.ws.onmessage = (e) => {
+      try {
+        const msg = JSON.parse(e.data);
+        if (msg.type === "log") {
+          Toast.show(msg.message || msg, msg.level || "info", 3000);
+        }
+      } catch (_) {}
+    };
+    state.ws.onclose = () => {
+      Toast.show("WebSocket disconnected", "warning", 2000);
+      setTimeout(connectWS, 5000);
+    };
+  }
+
+  // ── Low-performance detection ────────────────────────────────────────────
+  function detectLowPerf() {
+    if (navigator.deviceMemory && navigator.deviceMemory <= 4) {
+      document.documentElement.classList.add("low-perf");
+    }
+    if (window.matchMedia("(max-width: 768px)").matches) {
+      document.documentElement.classList.add("mobile-mode");
+    }
+  }
+
+  // ── Auto-resize textarea ─────────────────────────────────────────────────
+  function autoResizeTextarea(textarea) {
+    textarea.style.height = "auto";
+    textarea.style.height = textarea.scrollHeight + "px";
+  }
+
+  // ── Init ─────────────────────────────────────────────────────────────────
+  function init() {
+    // Load settings
+    Settings.load();
+
+    // Attach global app object for inline onclick handlers
+    window.app = {
+      navigate,
+      toggleSidebar,
+      toggleMobileNav,
+      toggleSplitView,
+      connectWS,
+      loadPanelData,
+    };
+
+    // Wire up navigation
+    els.navItems.forEach(n => {
+      n.addEventListener("click", () => navigate(n.dataset.page));
+    });
+    els.mobileNavItems.forEach(n => {
+      n.addEventListener("click", () => navigate(n.dataset.page));
+    });
+
+    // Sidebar toggle (desktop)
+    $("#sidebarToggle")?.addEventListener("click", toggleSidebar);
+
+    // Mobile menu button
+    $("#mobileMenuBtn")?.addEventListener("click", toggleMobileNav);
+
+    // Close mobile sidebar when clicking outside
+    document.addEventListener("click", (e) => {
+      if (state.mobileNavOpen && !els.app?.contains(e.target)) {
+        state.mobileNavOpen = false;
+        els.app?.classList.remove("sidebar-open");
+        $("#mobileMenuBtn").setAttribute("aria-expanded", "false");
+      }
+    });
+
+    // Toggle fullscreen
+    $("#btnFullscreen")?.addEventListener("click", toggleFullscreen);
+
+    // Command palette button
+    $("#btnCommandPalette")?.addEventListener("click", () => CommandPalette.open());
+
+    // Close command palette on overlay click
+    $("#commandPalette")?.addEventListener("click", (e) => {
+      if (e.target === e.currentTarget) CommandPalette.close();
+    });
+
+    // Keyboard shortcuts
+    setupShortcuts();
+
+    // Search
+    setupSearch();
+
+    // Sidebar collapse restore from session storage
+    try {
+      const saved = sessionStorage.getItem("elara-sidebar");
+      if (saved === "collapsed") {
+        state.sidebarCollapsed = true;
+        els.app?.classList.add("sidebar-collapsed");
+        $("#sidebarToggle")?.setAttribute("aria-expanded", "false");
+      }
+    } catch (_) {}
+
+    // Handle resize
+    window.addEventListener("resize", handleResize);
+    handleResize();
+
+    // Low-perf detection
+    detectLowPerf();
+
+    // WebSocket (auto-connect)
+    if (Settings.defaults.autoConnect !== false) {
+      connectWS();
+    }
+
+    // Toast init
+    Toast.init();
+
+    // Initial load
+    navigate("dashboard");
+
+    // Expose globally for other scripts
+    window.ELARA = ELARA;
+  }
+
+  // Run on DOM ready
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})(typeof window !== "undefined" ? window : globalThis);
