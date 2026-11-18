@@ -94,9 +94,25 @@
     listAgents() { return this.get("/v1/agents/positions"); }
     getAgent(id) { return this.get("/v1/agents/positions"); } // no single-agent endpoint
     getAgentMap() { return this.get("/v1/agents/positions"); }
-    createAgent(body) { return this.post("/v1/cells", { body }); }
-    updateAgent(id, body) { return this.put("/v1/cells/" + encodeURIComponent(id), { body }); }
-    deleteAgent(id) { return this.delete("/v1/cells/" + encodeURIComponent(id)); }
+    
+    // Cell mutation endpoints (POST /v1/cells, PUT /v1/cells/{id}, DELETE /v1/cells/{id})
+    // don't exist in the backend. The real cell routes are:
+    //   GET  /v1/cells              — list cells
+    //   GET  /v1/cells/{id}         — get cell detail
+    //   POST /v1/cells/{id}/start   — activate a cell
+    //   POST /v1/cells/{id}/stop    — quarantine a cell
+    //   POST /v1/cells/{id}/restart — restart a cell
+    // These methods return a rejected promise so callers can handle the error gracefully.
+    createAgent() { return Promise.reject(new Error("createAgent not supported: no POST /v1/cells endpoint")); }
+    updateAgent() { return Promise.reject(new Error("updateAgent not supported: no PUT /v1/cells/{id} endpoint")); }
+    deleteAgent() { return Promise.reject(new Error("deleteAgent not supported: no DELETE /v1/cells/{id} endpoint")); }
+    
+    // ── Cell lifecycle (real backend endpoints) ────────────────────────
+    listCells(kind, state) { return this.get("/v1/cells", { query: { kind, state } }); }
+    getCell(id) { return this.get("/v1/cells/" + encodeURIComponent(id)); }
+    startCell(id) { return this.post("/v1/cells/" + encodeURIComponent(id) + "/start"); }
+    stopCell(id) { return this.post("/v1/cells/" + encodeURIComponent(id) + "/stop"); }
+    restartCell(id) { return this.post("/v1/cells/" + encodeURIComponent(id) + "/restart"); }
 
     // ── Memory ─────────────────────────────────────────────────────────
     memoryStatus() { return this.get("/v1/memory/stats"); }

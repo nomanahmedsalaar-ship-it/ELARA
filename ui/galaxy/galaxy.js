@@ -610,8 +610,8 @@ class Galaxy {
   _connectVisuals() {
     const token = localStorage.getItem('elara_jwt');
     if (!token) {
-      console.warn('[Galaxy] no JWT token; WS will fail auth');
-      this._startPolling();
+      console.warn('[Galaxy] no JWT token; falling back to polling mode');
+      this._enterReadOnly();
       return;
     }
     const proto = (window.location.protocol === 'https:') ? 'wss://' : 'ws://';
@@ -638,16 +638,63 @@ class Galaxy {
       }
     };
 
-    this.state.ws.onclose = () => {
+    this.state.ws.onclose = (evt) => {
       this.state.connected = false;
+      // Handle 403 (forbidden) / 4403 (WS close code for forbidden) gracefully
+      // by falling back to read-only polling mode instead of retry storm.
+      if (evt.code === 4403 || evt.code === 403 || evt.code === 4401) {
+        console.warn('[Galaxy] WS auth rejected (code ' + evt.code + '); switching to read-only polling mode');
+        this._enterReadOnly();
+        return;
+      }
       this.events.dispatchEvent({ type: 'disconnected' });
-      // Reconnect with backoff
+      // Reconnect with backoff for non-auth failures
       const delay = this.state.reconnectDelay || 1000;
       this.state.reconnectDelay = Math.min(delay * 2, 10000);
       setTimeout(() => this._connectVisuals(), this.state.reconnectDelay);
     };
 
-    this.state.ws.onerror = () => {};
+    // Catch WS-level errors that indicate auth failure before the connection opens
+    this.state.ws.onerror = (evt) => {
+      // If the WebSocket fails to open, the onclose handler above will fire;
+      // check if we should enter read-only mode
+      if (this.state.ws && (this.state.ws.readyState === 0 || this.state.ws.readyState === 1)) {
+        // Connection refused or handshake error - let onclose handle it
+        return;
+      }
+    };
+  }
+
+  // -- Read-only fallback mode -------------------------------------------
+
+  _enterReadOnly() {
+    // Clear any pending reconnect timers to prevent retry storm
+    if (this._reconnectTimer) {
+      clearTimeout(this._reconnectTimer);
+      this._reconnectTimer = null;
+    }
+    // Close the WebSocket if it exists to stop further connection attempts
+    if (this.state.ws) {
+      this.state.ws.onclose = null;
+      this.state.ws.close();
+      this.state.ws = null;
+    }
+    this.state.connected = false;
+    this.state.readOnly = true;
+
+    // Show a banner notification in the topbar
+    const statusEl = document.getElementById('galaxyStatus');
+    if (statusEl) {
+      statusEl.textContent = 'Read-only';
+      statusEl.className = 'badge badge-warning';
+      statusEl.title = 'Live stream unavailable — polling mode';
+    }
+
+    // Ensure polling is active (5s interval)
+    this._startPolling();
+
+    // Dispatch event so other modules can react
+    this.events.dispatchEvent({ type: 'readonly_mode' });
   }
 
   _handleSnapshot(data) {

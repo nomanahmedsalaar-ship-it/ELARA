@@ -231,3 +231,37 @@ def test_status_degraded_when_engine_not_registered(monkeypatch) -> None:
     assert result["visuals"]["engine"]["name"] == "unknown"
     assert result["visuals"]["engine"]["version"] == "unknown"
 
+
+def test_visual_ready_returns_degraded_when_no_engine(monkeypatch) -> None:
+    """Regression test: GET /v1/visuals/ready should return 200 with ready=False
+    when no 3D engine is registered, not raise a 500 error."""
+    from elara.api.visual_routes import visual_ready
+
+    monkeypatch.setattr(
+        "elara.api.visual_routes.get_engine",
+        lambda: (_ for _ in ()).throw(RuntimeError("no 3D engine registered")),
+    )
+
+    result = visual_ready()
+
+    assert result["ready"] is False
+    assert result["engine"] is None
+    assert result["reason"] == "no 3D engine registered"
+
+
+def test_visual_ready_returns_engine_when_registered(monkeypatch) -> None:
+    """Verify /v1/visuals/ready returns engine info when one is registered."""
+    from elara.api.visual_routes import visual_ready
+
+    class FakeEngine:
+        name = "three"
+        version = "15.0.3"
+
+    monkeypatch.setattr("elara.api.visual_routes.get_engine", lambda: FakeEngine())
+
+    result = visual_ready()
+
+    assert result["ready"] is True
+    assert result["engine"]["name"] == "three"
+    assert result["engine"]["version"] == "15.0.3"
+

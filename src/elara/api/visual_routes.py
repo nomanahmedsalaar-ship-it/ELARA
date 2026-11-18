@@ -122,11 +122,19 @@ def _voice_auth_required(request: Request) -> None:
 @router.get("/ready")
 def visual_ready() -> dict[str, Any]:
     """Report which 3D engine the visual layer is configured for."""
-    engine = get_engine()
-    return {
-        "ready": True,
-        "engine": {"name": engine.name, "version": engine.version},
-    }
+    try:
+        engine = get_engine()
+        return {
+            "ready": True,
+            "engine": {"name": engine.name, "version": engine.version},
+        }
+    except RuntimeError:
+        # No 3D engine registered - return degraded state instead of 500
+        return {
+            "ready": False,
+            "engine": None,
+            "reason": "no 3D engine registered",
+        }
 
 
 @router.get("/town")
