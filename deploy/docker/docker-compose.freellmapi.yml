@@ -1,0 +1,82 @@
+# =============================================================================
+# FreeLLMAPI Docker Compose
+# Deploys a local LLM API gateway with Ollama backend
+# =============================================================================
+# Install:  curl -fsSL https://raw.githubusercontent.com/elara-ai/elara/main/deploy/docker/docker-compose.freellmapi.yml -o docker-compose.freellmapi.yml
+# Usage:    docker compose -f docker-compose.freellmapi.yml up -d
+# Teardown: docker compose -f docker-compose.freellmapi.yml down
+# =============================================================================
+
+version: '3.8'
+
+services:
+  # FreeLLMAPI Gateway
+  # Reverse proxy + API gateway that routes to Ollama and other backends
+  freellmapi:
+    image: ghcr.io/freellmapi/freellmapi:latest
+    container_name: elara-freellmapi
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      - FREELLMAPI_API_KEY=${FREELLMAPI_API_KEY:-}
+      - FREELLMAPI_HOST=0.0.0.0
+      - FREELLMAPI_PORT=8080
+      - OLLAMA_URL=http://host.docker.internal:11434
+      - OLLAMA_MODEL=${OLLAMA_MODEL:-llama3.3:latest}
+      - DEFAULT_PROVIDER=ollama
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    volumes:
+      - elara_freellmapi_data:/app/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    networks:
+      - elara-network
+
+  # Ollama — Local LLM runtime
+  # Pull models via: docker exec -it elara-ollama ollama pull llama3.3:latest
+  ollama:
+    image: ollama/ollama:latest
+    container_name: elara-ollama
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - elara_ollama_data:/root/.ollama
+    environment:
+      - OLLAMA_HOST=0.0.0.0
+      - OLLAMA_FLASH_ATTENTION=true
+    networks:
+      - elara-network
+
+  # Optional: FreeLLMAPI Web UI
+  # Uncomment to enable the web dashboard
+  # freellmapi-ui:
+  #   image: ghcr.io/freellmapi/freellmapi-ui:latest
+  #   container_name: elara-freellmapi-ui
+  #   restart: unless-stopped
+  #   ports:
+  #     - "3000:3000"
+  #   environment:
+  #     - FREELLMAPI_URL=http://freellmapi:8080
+  #   depends_on:
+  #     - freellmapi
+  #   networks:
+  #     - elara-network
+
+volumes:
+  elara_freellmapi_data:
+    driver: local
+  elara_ollama_data:
+    driver: local
+
+networks:
+  elara-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16

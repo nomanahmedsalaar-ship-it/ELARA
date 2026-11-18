@@ -1,0 +1,42 @@
+# ELARA Server
+# Systemd user service — runs the FastAPI server via uvicorn
+#
+# Installed by: scripts/install.sh
+# Installed to: ~/.config/systemd/user/elara-server.service
+#
+# Start:    systemctl --user start  elara-server
+# Stop:     systemctl --user stop   elara-server
+# Status:   systemctl --user status elara-server
+# Enable:   systemctl --user enable elara-server
+
+[Unit]
+Description=ELARA AI Server (FastAPI + Uvicorn)
+Documentation=https://github.com/elara-ai/elara/blob/main/DEPLOYMENT.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/elara
+EnvironmentFile=%h/.config/elara/.env
+ExecStart=%h/.local/share/elara/.venv/bin/python -m elara.pc_server
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=30
+TimeoutStopSec=15
+StandardOutput=journal
+StandardError=journal
+
+# Resource limits
+MemoryMax=2G
+CPUQuota=200%
+
+# Security hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=%h/.local/share/elara
+ProtectHome=read-only
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target
