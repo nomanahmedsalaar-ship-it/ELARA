@@ -1,0 +1,183 @@
+{
+  "test_date": "2026-11-18",
+  "branch": "feature/capability-parity",
+  "environment": "localhost:8000 (ELARA server)",
+  "api_key": "test-key",
+  "summary": {
+    "total_endpoints_tested": 17,
+    "working": 10,
+    "failed": 7,
+    "working_percentage": "59%"
+  },
+  "endpoints": [
+    {
+      "name": "Health check",
+      "method": "GET",
+      "path": "/health",
+      "status": 200,
+      "passed": true,
+      "response": "{\"status\":\"ok\",\"service\":\"elara\"}"
+    },
+    {
+      "name": "Server status",
+      "method": "GET",
+      "path": "/status",
+      "status": 200,
+      "passed": true,
+      "response": "{\"status\":\"online\",\"service\":\"elara\",\"provider\":\"freellm\",\"visuals\":{\"ready\":true,\"engine\":{\"name\":\"unknown\",\"version\":\"unknown\"}}}"
+    },
+    {
+      "name": "Chat endpoint",
+      "method": "POST",
+      "path": "/chat",
+      "status": 200,
+      "passed": true,
+      "response": "{\"content\":\"ELARA online hai, sab theek.\",\"provider\":\"freellm\"}"
+    },
+    {
+      "name": "Agents positions",
+      "method": "GET",
+      "path": "/v1/agents/positions",
+      "status": 200,
+      "passed": true,
+      "response": "{\"agents\":[{\"id\":\"agent_0_1795022601\",\"name\":\"Scout-1\",\"kind\":\"scout\",\"status\":\"idle\",\"x\":7.27,\"y\":84.53}],\"updated_at\":\"2026-11-18T22:30:00Z\"}"
+    },
+    {
+      "name": "Memory stats",
+      "method": "GET",
+      "path": "/v1/memory/stats",
+      "status": 200,
+      "passed": true,
+      "response": "{\"total_entries\":436,\"layers\":{\"working\":{\"count\":0},\"episodic\":{\"count\":0}}}"
+    },
+    {
+      "name": "Memory semantic",
+      "method": "GET",
+      "path": "/v1/memory/semantic?q=test",
+      "status": 200,
+      "passed": true,
+      "response": "{\"query\":\"test\",\"results\":[]}"
+    },
+    {
+      "name": "Skills list",
+      "method": "GET",
+      "path": "/v1/skills",
+      "status": 200,
+      "passed": true,
+      "response": "{\"skills\":[{\"id\":\"TestSkill\",\"name\":\"TestSkill\",\"installed\":true}],\"total\":1}"
+    },
+    {
+      "name": "System alerts",
+      "method": "GET",
+      "path": "/v1/system/alerts",
+      "status": 200,
+      "passed": true,
+      "response": "{\"alerts\":[]}"
+    },
+    {
+      "name": "Visuals town",
+      "method": "GET",
+      "path": "/v1/visuals/town",
+      "status": 200,
+      "passed": true,
+      "response": "{\"agents\":[{\"id\":\"agent_4_1795022601\",\"name\":\"Artisan-1\",\"kind\":\"artisan\",\"status\":\"idle\"}],\"active_tasks\":[],\"event_count\":0,\"updated_at\":\"2026-11-18T22:30:00Z\"}"
+    },
+    {
+      "name": "Visuals log",
+      "method": "GET",
+      "path": "/v1/visuals/log",
+      "status": 200,
+      "passed": true,
+      "response": "{\"events\":[]}"
+    },
+    {
+      "name": "WebSocket /v1/visuals/live (editor)",
+      "method": "WS",
+      "path": "/v1/visuals/live",
+      "status": "connected",
+      "passed": true,
+      "response": {
+        "first_message": "town_snapshot with 5 agents",
+        "ping_response": "ready"
+      }
+    },
+    {
+      "name": "Memory semantic (missing q)",
+      "method": "GET",
+      "path": "/v1/memory/semantic",
+      "status": 422,
+      "passed": false,
+      "response": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"query\",\"q\"],\"msg\":\"Field required\"}]}"
+    },
+    {
+      "name": "Cell create",
+      "method": "POST",
+      "path": "/v1/cells",
+      "status": 405,
+      "passed": false,
+      "response": "{\"detail\":\"Method Not Allowed\"}"
+    },
+    {
+      "name": "Cell update",
+      "method": "PUT",
+      "path": "/v1/cells/cell_test",
+      "status": 405,
+      "passed": false,
+      "response": "{\"detail\":\"Method Not Allowed\"}"
+    },
+    {
+      "name": "Auth check (no token)",
+      "method": "GET",
+      "path": "/v1/auth/me",
+      "status": 401,
+      "passed": false,
+      "response": "{\"detail\":\"Missing authorization token\"}"
+    },
+    {
+      "name": "Visuals ready",
+      "method": "GET",
+      "path": "/v1/visuals/ready",
+      "status": 500,
+      "passed": false,
+      "response": "Internal Server Error"
+    },
+    {
+      "name": "Cell delete",
+      "method": "DELETE",
+      "path": "/v1/cells/cell_test",
+      "status": 405,
+      "passed": false,
+      "response": "{\"detail\":\"Method Not Allowed\"}"
+    }
+  ],
+  "browser_tests": {
+    "1920x1080": {
+      "title": "ELARA Command Center",
+      "errors": [],
+      "console_errors": 0,
+      "screenshot": "ui_tests_shots/main_ui_1920x1080.png"
+    },
+    "1366x768": {
+      "title": "ELARA Command Center",
+      "errors": [],
+      "console_errors": 0,
+      "screenshot": "ui_tests_shots/main_ui_1366x768.png"
+    },
+    "360x640": {
+      "title": "ELARA Command Center",
+      "errors": [],
+      "console_errors": 0,
+      "screenshot": "ui_tests_shots/main_ui_360x640.png"
+    }
+  },
+  "issues_found": [
+    "NODE.js engine not registered \u2014 /v1/visuals/ready returns 500 (but /status now returns 200 with engine: unknown)",
+    "api.js endpoints mismatch with backend \u2014 createAgent()/updateAgent()/deleteAgent() call POST/PUT/DELETE /v1/cells which the backend doesn't support (405 Method Not Allowed)",
+    "WS /v1/visuals/live requires editor role \u2014 viewer role gets 403; editor role works (connected, ping/pong)"
+  ],
+  "screenshots": [
+    "ui_tests_shots/main_ui_1920x1080.png",
+    "ui_tests_shots/main_ui_1366x768.png",
+    "ui_tests_shots/main_ui_360x640.png"
+  ]
+}
