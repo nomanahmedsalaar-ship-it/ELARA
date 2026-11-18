@@ -184,3 +184,50 @@ def test_api_core_uses_configured_gemini_provider(monkeypatch) -> None:
 
     server.get_core.cache_clear()
 
+
+def test_status_degraded_when_core_init_fails(monkeypatch) -> None:
+    monkeypatch.setattr(
+        server.ElaraSettings,
+        "from_environment",
+        classmethod(
+            lambda cls: ElaraSettings(
+                default_provider="ollama",
+                ollama_url="http://127.0.0.1:11434",
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        server,
+        "urlopen",
+        lambda request, timeout: (_ for _ in ()).throw(
+            URLError("offline")
+        ),
+    )
+    monkeypatch.setattr(
+        server,
+        "get_core",
+        lambda: (_ for _ in ()).throw(RuntimeError("core unavailable")),
+    )
+
+    result = server.status()
+
+    assert result["status"] == "degraded"
+    assert result["service"] == "elara"
+    assert result["ollama"] == "unreachable"
+    assert "monitoring" in result
+
+
+def test_status_degraded_when_engine_not_registered(monkeypatch) -> None:
+    monkeypatch.setattr(
+        server,
+        "get_engine",
+        lambda: (_ for _ in ()).throw(RuntimeError("no engine configured")),
+    )
+
+    result = server.status()
+
+    assert result["status"] == "online"
+    assert result["visuals"]["ready"] is True
+    assert result["visuals"]["engine"]["name"] == "unknown"
+    assert result["visuals"]["engine"]["version"] == "unknown"
+

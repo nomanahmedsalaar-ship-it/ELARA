@@ -340,26 +340,40 @@ def status() -> dict[str, object]:
     except (OSError, URLError):
         pass
 
-    core = get_core()
+    core = None
+    try:
+        core = get_core()
+    except Exception:
+        # Core initialization failed (e.g. missing deps, invalid config).
+        # Continue with a degraded partial status below.
+        pass
 
-    if ollama_status == "online":
-        core.server_health_monitor.heartbeat()
-    elif settings.default_provider == "ollama":
-        core.server_health_monitor.report_failure(
-            "Ollama is unreachable"
-        )
+    if core is not None:
+        if ollama_status == "online":
+            core.server_health_monitor.heartbeat()
+        elif settings.default_provider == "ollama":
+            core.server_health_monitor.report_failure("Ollama is unreachable")
 
-    if magnitude_status == "online":
-        core.server_health_monitor.heartbeat()
-    elif settings.default_provider == "magnitude":
-        core.server_health_monitor.report_failure(
-            "Magnitude is unreachable"
-        )
+        if magnitude_status == "online":
+            core.server_health_monitor.heartbeat()
+        elif settings.default_provider == "magnitude":
+            core.server_health_monitor.report_failure("Magnitude is unreachable")
 
-    monitoring = core.monitoring
+        monitoring = core.monitoring
+    else:
+        monitoring = None
+
+    engine_name = "unknown"
+    engine_version = "unknown"
+    try:
+        engine = get_engine()
+        engine_name = engine.name
+        engine_version = engine.version
+    except Exception:
+        pass
 
     return {
-        "status": "online",
+        "status": "online" if core is not None else "degraded",
         "service": "elara",
         "provider": settings.default_provider,
         "model": (
@@ -370,15 +384,15 @@ def status() -> dict[str, object]:
         "ollama": ollama_status,
         "magnitude": magnitude_status,
         "visuals": {
-            "ready": True,
-            "engine": {"name": get_engine().name, "version": get_engine().version},
+            "ready": core is not None,
+            "engine": {"name": engine_name, "version": engine_version},
         },
         "monitoring": {
-            "healthy": monitoring.healthy,
-            "agent_healthy": monitoring.agent.healthy,
-            "server_healthy": monitoring.server.healthy,
-            "latest_alert": monitoring.latest_alert,
-            "alerts": monitoring.alerts,
+            "healthy": monitoring.healthy if monitoring is not None else False,
+            "agent_healthy": monitoring.agent.healthy if monitoring is not None else False,
+            "server_healthy": monitoring.server.healthy if monitoring is not None else False,
+            "latest_alert": monitoring.latest_alert if monitoring is not None else None,
+            "alerts": monitoring.alerts if monitoring is not None else [],
         },
     }
 
