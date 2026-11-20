@@ -19,6 +19,8 @@ Wants=network-online.target
 Type=simple
 WorkingDirectory=%h/.local/share/elara
 EnvironmentFile=%h/.config/elara/.env
+Environment=ELARA_HOST=127.0.0.1
+Environment=ELARA_PORT=8000
 ExecStart=%h/.local/share/elara/.venv/bin/python -m elara.pc_server
 Restart=on-failure
 RestartSec=5
