@@ -21,6 +21,7 @@ NO_SERVICE="${ELARA_NO_SERVICE:-false}"
 CHANNEL="${ELARA_CHANNEL:-stable}"
 HEADLESS="${ELARA_HEADLESS:-false}"
 FORCE="${ELARA_FORCE:-false}"
+FRESH="${ELARA_FRESH:-false}"
 DRY_RUN="${ELARA_DRY_RUN:-false}"
 
 # Colors
@@ -30,6 +31,130 @@ YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 CYAN='\033[0;36m'
 NC='\033[0m' # No Color
+
+
+# =============================================================================
+# Checkpoint State (interrupted-install recovery)
+# =============================================================================
+CHECKPOINT_DIR="${ELARA_CHECKPOINT_DIR:-$HOME/.elara}"
+CHECKPOINT_FILE="${CHECKPOINT_DIR}/install-checkpoint.json"
+
+checkpoint_load() {
+    if [[ ! -f "$CHECKPOINT_FILE" ]]; then
+        return 1
+    fi
+    if ! command -v python3 >/dev/null 2>&1; then
+        return 1
+    fi
+    local parsed
+    if ! parsed=$(python3 -c "
+import json, sys
+try:
+    with open('$CHECKPOINT_FILE') as f:
+        data = json.load(f)
+    if not isinstance(data, dict):
+        sys.exit(1)
+    stages = data.get('stages', {})
+    if not isinstance(stages, dict):
+        sys.exit(1)
+    for k, v in stages.items():
+        if not isinstance(v, bool):
+            sys.exit(1)
+    print(json.dumps(stages))
+except Exception:
+    sys.exit(1)
+" 2>/dev/null); then
+        log_warn "Checkpoint file is corrupt or truncated; ignoring it."
+        return 1
+    fi
+    CHECKPOINT_STAGES="$parsed"
+    return 0
+}
+
+checkpoint_save() {
+    local stage_name="$1"
+    if [[ -z "$stage_name" ]]; then
+        return 1
+    fi
+    if ! command -v python3 >/dev/null 2>&1; then
+        return 1
+    fi
+    mkdir -p "$CHECKPOINT_DIR"
+    chmod 0700 "$CHECKPOINT_DIR" 2>/dev/null || true
+    python3 - "$CHECKPOINT_FILE" "$stage_name" <<'PY'
+import json, os, sys
+path, stage = sys.argv[1], sys.argv[2]
+data = {}
+if os.path.exists(path):
+    try:
+        with open(path) as f:
+            data = json.load(f)
+    except Exception:
+        data = {}
+stages = data.get('stages', {})
+if not isinstance(stages, dict):
+    stages = {}
+stages[stage] = True
+data['stages'] = stages
+data['updated_at'] = __import__('datetime').datetime.utcnow().isoformat() + 'Z'
+with open(path, 'w') as f:
+    json.dump(data, f, indent=2)
+    f.write('\n')
+os.chmod(path, 0o600)
+PY
+    local rc=$?
+    if [[ $rc -ne 0 ]]; then
+        log_warn "Failed to write checkpoint file"
+        return 1
+    fi
+    return 0
+}
+
+checkpoint_wipe() {
+    if [[ -f "$CHECKPOINT_FILE" ]]; then
+        rm -f "$CHECKPOINT_FILE"
+        log_info "Checkpoint wiped"
+    fi
+}
+
+checkpoint_stage_done() {
+    local stage_name="$1"
+    if [[ ! -f "$CHECKPOINT_FILE" ]]; then
+        return 1
+    fi
+    local done
+    if ! done=$(python3 -c "
+import json, sys
+try:
+    with open('$CHECKPOINT_FILE') as f:
+        data = json.load(f)
+    stages = data.get('stages', {})
+    print(str(bool(stages.get('$stage_name', False))))
+except Exception:
+    print('false')
+" 2>/dev/null); then
+        return 1
+    fi
+    [[ "$done" == "True" ]]
+}
+
+run_stage() {
+    local stage_name="$1"
+    shift
+    if checkpoint_stage_done "$stage_name" 2>/dev/null; then
+        log_info "Stage '$stage_name' already completed, skipping"
+        return 0
+    fi
+    log_info "Running stage: $stage_name"
+    "$@"
+    local rc=$?
+    if [[ $rc -eq 0 ]]; then
+        checkpoint_save "$stage_name" || log_warn "Checkpoint save failed for stage '$stage_name'"
+    else
+        log_error "Stage '$stage_name' failed (exit $rc); checkpoint not updated"
+    fi
+    return $rc
+}
 
 # =============================================================================
 # Helper Functions
@@ -549,6 +674,10 @@ parse_args() {
                 FORCE="true"
                 shift
                 ;;
+            --fresh)
+                FRESH="true"
+                shift
+                ;;
             --dry-run)
                 DRY_RUN="true"
                 shift
@@ -565,6 +694,7 @@ Options:
   --channel <stable|beta>           Update channel (default: stable)
   --headless                        Non-interactive mode
   --force                           Force installation without prompts
+  --fresh                           Wipe checkpoint and start fresh (for interrupted installs)
   --dry-run                         Show what would be done without executing
   --help                            Show this help
 EOF
@@ -604,6 +734,24 @@ main() {
         log_warn "DRY RUN MODE - No changes will be made"
     fi
 
+    # Initialize checkpoint state
+    if [[ "$FRESH" == "true" ]]; then
+        log_info "Wiping checkpoint (--fresh)"
+        checkpoint_wipe
+    elif [[ -f "$CHECKPOINT_FILE" ]] && checkpoint_load; then
+        log_info "Checkpoint detected: resuming from first incomplete stage"
+        local completed=0 total=${#ALL_STAGES[@]}
+        for stage in "${ALL_STAGES[@]}"; do
+            if checkpoint_stage_done "$stage" >/dev/null 2>&1; then
+                completed=$((completed + 1))
+            fi
+        done
+        log_info "Completed: ${completed}/${total} stages"
+        log_info "Resuming from: $(first_incomplete_stage)"
+    else
+        log_info "No checkpoint found; starting fresh"
+    fi
+
     # Check if already installed
     if [[ -L "${INSTALL_DIR}/current" && "$FORCE" != "true" ]]; then
         if ! confirm "ELARA appears to be already installed. Reinstall?"; then
@@ -612,24 +760,27 @@ main() {
         fi
     fi
 
-    # Run installation steps
-    check_os
-    check_python
-    check_disk_space
-    check_root
-    fetch_release_info
-    download_artifact
-    extract_artifact
-    install_core
-    create_venv
-    init_database
-    register_tools
-    configure_providers
-    setup_credentials
-    install_service
-    install_cli
-    health_checks
-    cleanup
+    # Run installation steps with checkpoint tracking
+    run_stage "check_os"         check_os
+    run_stage "check_python"     check_python
+    run_stage "check_disk_space" check_disk_space
+    run_stage "check_root"       check_root
+    run_stage "fetch_release"    fetch_release_info
+    run_stage "download"         download_artifact
+    run_stage "extract"          extract_artifact
+    run_stage "install_core"     install_core
+    run_stage "create_venv"      create_venv
+    run_stage "init_database"    init_database
+    run_stage "register_tools"   register_tools
+    run_stage "providers"        configure_providers
+    run_stage "credentials"      setup_credentials
+    run_stage "service"          install_service
+    run_stage "cli"              install_cli
+    run_stage "health_checks"    health_checks
+    run_stage "cleanup"          cleanup
+
+    # Wipe checkpoint on successful completion
+    checkpoint_wipe
 
     echo
     log_success "ELARA installation complete!"
@@ -640,6 +791,39 @@ main() {
     log_info "  3. Run 'elara status' to check status"
     log_info "  4. Run 'elara doctor' to verify installation"
     echo
+}
+
+# Stages tracked by checkpoint, in execution order
+ALL_STAGES=(
+    "check_os"
+    "check_python"
+    "check_disk_space"
+    "check_root"
+    "fetch_release"
+    "download"
+    "extract"
+    "install_core"
+    "create_venv"
+    "init_database"
+    "register_tools"
+    "providers"
+    "credentials"
+    "service"
+    "cli"
+    "health_checks"
+    "cleanup"
+)
+
+first_incomplete_stage() {
+    local stage
+    for stage in "${ALL_STAGES[@]}"; do
+        if ! checkpoint_stage_done "$stage" >/dev/null 2>&1; then
+            echo "$stage"
+            return 0
+        fi
+    done
+    echo "(all stages complete)"
+    return 0
 }
 
 main "$@"

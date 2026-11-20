@@ -43,7 +43,9 @@ param(
 
     [switch]$Force,
 
-    [switch]$DryRun
+    [switch]$DryRun,
+
+    [switch]$Fresh
 )
 
 # =============================================================================
@@ -111,7 +113,113 @@ function Check-Admin {
 }
 
 # =============================================================================
+# =============================================================================
+# Checkpoint State (interrupted-install recovery)
+# =============================================================================
+
+$CheckpointDir = "$env:USERPROFILE\.elara"
+$CheckpointFile = "$CheckpointDir\install-checkpoint.json"
+
+function Get-Checkpoint {
+    if (-not (Test-Path $CheckpointFile)) {
+        return $null
+    }
+    try {
+        $data = Get-Content $CheckpointFile -Raw | ConvertFrom-Json
+        if (-not $data.stages -or -not ($data.stages -is [PSCustomObject])) {
+            Write-Warn "Checkpoint file is corrupt; ignoring it."
+            return $null
+        }
+        return $data.stages
+    } catch {
+        Write-Warn "Checkpoint file is corrupt or truncated; ignoring it."
+        return $null
+    }
+}
+
+function Save-Checkpoint {
+    param([string]$StageName)
+    if (-not $StageName) { return }
+    
+    try {
+        New-Item -ItemType Directory -Path $CheckpointDir -Force | Out-Null
+        
+        # Load existing stages or start empty
+        $stages = @{}
+        if (Test-Path $CheckpointFile) {
+            $existing = Get-Content $CheckpointFile -Raw | ConvertFrom-Json
+            if ($existing.stages -and $existing.stages -is [System.Management.Automation.PSCustomObject]) {
+                foreach ($prop in $existing.stages.PSObject.Properties) {
+                    $stages[$prop.Name] = $prop.Value
+                }
+            }
+        }
+        
+        # Add current stage
+        $stages[$StageName] = $true
+        
+        # Build output object
+        $output = New-Object PSObject -Property @{
+            stages     = $stages
+            updated_at = (Get-Date -Format 'yyyy-MM-ddTHH:mm:ssZ')
+        }
+        
+        # Serialize to JSON
+        $output | ConvertTo-Json -Depth 10 | Set-Content $CheckpointFile -Encoding UTF8
+        
+        # Set restrictive ACL (owner-only)
+        $acl = New-Object System.Security.AccessControl.FileSecurity
+        $acl.SetOwner([System.Security.Principal.WindowsIdentity]::GetCurrent())
+        $rule = New-Object System.Security.AccessControl.FileSystemAccessRule(
+            [System.Security.Principal.WindowsIdentity]::GetCurrent().Name,
+            "FullControl",
+            "Allow"
+        )
+        $acl.AddAccessRule($rule)
+        Set-Acl $CheckpointFile $acl -ErrorAction SilentlyContinue
+    } catch {
+        Write-Warn "Failed to write checkpoint file: $_"
+    }
+}
+
+function Remove-Checkpoint {
+    if (Test-Path $CheckpointFile) {
+        Remove-Item $CheckpointFile -Force
+        Write-Info "Checkpoint wiped"
+    }
+}
+
+function Test-CheckpointStage {
+    param([string]$StageName)
+    $stages = Get-Checkpoint
+    if (-not $stages) { return $false }
+    return ($stages.$StageName -eq $true)
+}
+
+function Invoke-Stage {
+    param([string]$StageName, [scriptblock]$StageBlock)
+    
+    if (Test-CheckpointStage -StageName $StageName) {
+        Write-Info "Stage '$StageName' already completed, skipping"
+        return
+    }
+    
+    Write-Info "Running stage: $StageName"
+    try {
+        & $StageBlock
+        Save-Checkpoint -StageName $StageName
+    } catch {
+        Write-Error "Stage '$StageName' failed: $_"
+        throw
+    }
+}
+
+
+# =============================================================================
+# =============================================================================
 # System Checks (Stage 1)
+# =============================================================================
+
 # =============================================================================
 
 function Stage-SystemCheck {
@@ -614,6 +722,39 @@ function Stage-HealthChecks {
     }
 }
 
+function Stage-OnboardingWizard {
+    Write-Step "STAGE 13: Onboarding Wizard"
+
+    # Ensure ELARA_ONBOARDING_ENABLED is set in the env file
+    $envFile = Join-Path $ConfigDir ".env"
+    if (Test-Path $envFile) {
+        $content = Get-Content $envFile -Raw
+        if ($content -notmatch 'ELARA_ONBOARDING_ENABLED') {
+            Add-Content $envFile "`n# Onboarding`nELARA_ONBOARDING_ENABLED=true`n"
+        }
+    } else {
+        # Create minimal env file if missing
+        New-Item -ItemType Directory -Path $ConfigDir -Force | Out-Null
+        @"
+ELARA_HOST=127.0.0.1
+ELARA_PORT=8000
+ELARA_ONBOARDING_ENABLED=true
+"@ | Set-Content $envFile -Encoding UTF8
+    }
+
+    # Open the onboarding wizard in the default browser
+    if (-not $Headless) {
+        $wizardUrl = "http://127.0.0.1:8000/onboarding/"
+        Write-Info "Onboarding wizard: $wizardUrl"
+        try {
+            Start-Process $wizardUrl
+            Write-Success "Onboarding wizard opened in browser"
+        } catch {
+            Write-Warn "Could not open browser automatically. Open $wizardUrl manually."
+        }
+    }
+}
+
 # =============================================================================
 # Cleanup (Stage 12)
 # =============================================================================
@@ -649,6 +790,33 @@ function Show-Banner {
 " -ForegroundColor $Cyan
 }
 
+$AllStages = @(
+    "SystemCheck"
+    "DownloadArtifact"
+    "ExtractArtifact"
+    "CoreInstall"
+    "CreateVenv"
+    "ToolRegistration"
+    "ProviderConfig"
+    "CredentialSetup"
+    "BackgroundService"
+    "CLIInstall"
+    "HealthChecks"
+    "OnboardingWizard"
+    "Cleanup"
+)
+
+function Get-FirstIncompleteStage {
+    param($AllStages)
+    foreach ($stage in $AllStages) {
+        if (-not (Test-CheckpointStage -StageName $stage)) {
+            return $stage
+        }
+    }
+    return "(all stages complete)"
+}
+
+
 Show-Banner
 
 Write-Info "Starting ELARA installation..."
@@ -671,19 +839,45 @@ if (Test-Path $currentLink -and -not $Force) {
     }
 }
 
-# Run installation stages
-Stage-SystemCheck
-Stage-DownloadArtifact
-Stage-ExtractArtifact
-Stage-CoreInstall
-Stage-CreateVenv
-Stage-ToolRegistration
-Stage-ProviderConfig
-Stage-CredentialSetup
-Stage-BackgroundService
-Stage-CLIInstall
-Stage-HealthChecks
-Stage-Cleanup
+# Checkpoint: detect and resume
+if ($Fresh) {
+    Write-Info "Wiping checkpoint (-Fresh)"
+    Remove-Checkpoint
+} elseif (Test-Path $CheckpointFile) {
+    $stages = Get-Checkpoint
+    if ($stages) {
+        $completed = @()
+        foreach ($s in $AllStages) {
+            if ($stages.$s) { $completed += $s }
+        }
+        $firstMissing = Get-FirstIncompleteStage -AllStages $AllStages
+        Write-Info "Checkpoint detected: resuming from first incomplete stage"
+        Write-Info "Completed: $($completed.Count)/$($AllStages.Count) stages"
+        Write-Info "Resuming from: $firstMissing"
+    } else {
+        Write-Info "No valid checkpoint found; starting fresh"
+    }
+} else {
+    Write-Info "No checkpoint found; starting fresh"
+}
+
+# Run installation stages with checkpoint tracking
+Invoke-Stage -StageName "SystemCheck"      -StageBlock { Stage-SystemCheck }
+Invoke-Stage -StageName "DownloadArtifact" -StageBlock { Stage-DownloadArtifact }
+Invoke-Stage -StageName "ExtractArtifact"  -StageBlock { Stage-ExtractArtifact }
+Invoke-Stage -StageName "CoreInstall"      -StageBlock { Stage-CoreInstall }
+Invoke-Stage -StageName "CreateVenv"       -StageBlock { Stage-CreateVenv }
+Invoke-Stage -StageName "ToolRegistration"  -StageBlock { Stage-ToolRegistration }
+Invoke-Stage -StageName "ProviderConfig"   -StageBlock { Stage-ProviderConfig }
+Invoke-Stage -StageName "CredentialSetup"  -StageBlock { Stage-CredentialSetup }
+Invoke-Stage -StageName "BackgroundService" -StageBlock { Stage-BackgroundService }
+Invoke-Stage -StageName "CLIInstall"       -StageBlock { Stage-CLIInstall }
+Invoke-Stage -StageName "HealthChecks"     -StageBlock { Stage-HealthChecks }
+Invoke-Stage -StageName "OnboardingWizard" -StageBlock { Stage-OnboardingWizard }
+Invoke-Stage -StageName "Cleanup"          -StageBlock { Stage-Cleanup }
+
+# Wipe checkpoint on successful completion
+Remove-Checkpoint
 
 Write-Host ""
 Write-Success "ELARA installation complete!"
