@@ -123,14 +123,17 @@ try:
     parsed = json.loads(stages)
 except Exception:
     parsed = {}
-print(str(bool(parsed.get(stage, False))))
+if parsed.get(stage, False):
+    sys.exit(0)
+else:
+    sys.exit(1)
 PY
 }
 
 run_stage() {
     local stage_name="$1"
     shift
-    if checkpoint_stage_done "$stage_name" 2>/dev/null | grep -q '^true$'; then
+    if checkpoint_stage_done "$stage_name" 2>/dev/null; then
         log_info "Stage '$stage_name' already completed, skipping"
         return 0
     fi
