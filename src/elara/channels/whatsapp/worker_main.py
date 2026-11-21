@@ -21,8 +21,11 @@ import logging
 import os
 import signal
 import sys
+import threading
+import time
 from pathlib import Path
 from typing import Optional
+import threading
 
 import time
 from aiohttp import web
@@ -44,8 +47,10 @@ _client: Optional[NewClient] = None
 _app: Optional[web.Application] = None
 _runner: Optional[web.AppRunner] = None
 _shutdown_event = asyncio.Event()
-_latest_qr: Optional[str] = None  # Base64 PNG data (no data: URI prefix)
+_latest_qr_raw: Optional[str] = None  # Raw pairing string from neonize callback
+_latest_qr: Optional[str] = None  # Base64 PNG
 _sent_message_ids: set[str] = set()  # Track ELARA's own replies to avoid loops
+_qr_lock = threading.Lock()
 
 # Auth token
 ACCESS_TOKEN = os.getenv("NEONIZE_ACCESS_TOKEN", "")
@@ -86,13 +91,38 @@ async def health_handler(request: web.Request) -> web.Response:
     })
 
 
+async def qr_raw_handler(request: web.Request) -> web.Response:
+    """Get the raw WhatsApp pairing string for QR preview."""
+    global _latest_qr_raw
+    with _qr_lock:
+        raw = _latest_qr_raw
+    if not raw:
+        return web.json_response({"error": "No QR data available"}, status=404)
+    return web.json_response({"qr_raw": raw})
+
+
+async def onboarding_clear_qr_handler(request: web.Request) -> web.Response:
+    """Clear internal onboarding QR preview data.
+
+    Used by the onboarding disconnect endpoint to ensure stale QR previews
+    are not resurfaced after a disconnect.
+    """
+    global _latest_qr_raw, _latest_qr
+    with _qr_lock:
+        _latest_qr_raw = None
+        _latest_qr = None
+    return web.json_response({"state": "ok"})
+
+
 async def qr_handler(request: web.Request) -> web.Response:
     """Get current QR code (base64 PNG)."""
     global _latest_qr
-    if not _latest_qr:
+    with _qr_lock:
+        qr = _latest_qr
+    if not qr:
         return web.json_response({"error": "No QR code available"}, status=404)
     return web.json_response({
-        "qr": _latest_qr,
+        "qr": qr,
         "format": "png",
         "encoding": "base64",
     })
@@ -264,7 +294,7 @@ def on_qr_code(_client: NewClient, qr_data):
     MUST be synchronous — neonize fires this from a C/Go callback,
     not from the asyncio event loop.
     """
-    global _latest_qr
+    global _latest_qr, _latest_qr_raw
     try:
         import segno, io
         # qr_data may be bytes or str — decode if bytes
@@ -272,17 +302,34 @@ def on_qr_code(_client: NewClient, qr_data):
             qr_str = qr_data.decode('utf-8', errors='replace')
         else:
             qr_str = str(qr_data)
+        # Store the raw pairing string for onboarding QR preview
+        with _qr_lock:
+            _latest_qr_raw = qr_str
+
         # Render QR to PNG
         qr = segno.make_qr(qr_str)
         buf = io.BytesIO()
         qr.save(buf, kind='png', scale=6)
         png_data = buf.getvalue()
-        _latest_qr = base64.b64encode(png_data).decode('ascii')
-        logger.info("QR code rendered (%d PNG bytes -> %d b64 chars), ready for pairing", len(png_data), len(_latest_qr))
+        with _qr_lock:
+            _latest_qr = base64.b64encode(png_data).decode('ascii')
+        logger.info(
+            "QR code rendered (%d PNG bytes -> %d b64 chars), ready for pairing",
+            len(png_data),
+            len(_latest_qr),
+        )
     except Exception as e:
         logger.error("Failed to render QR code: %s", e)
         # Fallback: store raw data as string
-        _latest_qr = base64.b64encode(qr_data if isinstance(qr_data, bytes) else qr_data.encode()).decode('ascii')
+        with _qr_lock:
+            _latest_qr = base64.b64encode(
+                qr_data if isinstance(qr_data, bytes) else qr_data.encode()
+            ).decode('ascii')
+            _latest_qr_raw = (
+                qr_data.decode('utf-8', errors='replace')
+                if isinstance(qr_data, bytes)
+                else str(qr_data)
+            )
 
 
 async def on_message(client: NewClient, event: MessageEv):
@@ -445,6 +492,8 @@ def create_app() -> web.Application:
     # Routes
     app.router.add_get("/health", health_handler)
     app.router.add_get("/qr", qr_handler)
+    app.router.add_get("/qr/raw", qr_raw_handler)
+    app.router.add_post("/onboarding/clear_qr", onboarding_clear_qr_handler)
     app.router.add_post("/send", send_handler)
     app.router.add_post("/send-media", send_media_handler)
     app.router.add_post("/pair", pair_handler)

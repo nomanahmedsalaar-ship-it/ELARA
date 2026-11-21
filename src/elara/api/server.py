@@ -1,4 +1,4 @@
-﻿import os
+import os
 import logging
 import asyncio
 import time
@@ -104,6 +104,10 @@ async def lifespan(app: FastAPI):
         # Register WhatsApp routes on FastAPI app
         create_whatsapp_routes(app)
 
+        # WhatsApp onboarding endpoints (QR/status/retry/disconnect/resume)
+        from elara.api.onboarding_whatsapp import register_routes as register_onboarding_whatsapp_routes
+        register_onboarding_whatsapp_routes(app)
+
     try:
         yield
     finally:
@@ -138,15 +142,34 @@ if os.path.isdir(_static_ui_dir):
     app.mount("/ui", StaticFiles(directory=_static_ui_dir, html=True), name="ui")
 
 # ---------------------------------------------------------------------------
-# CORS — allow all origins for local dev
+# CORS — restrict to localhost origins (production: set via env)
 # ---------------------------------------------------------------------------
+# Default allowed origins for local development (127.0.0.1 and localhost on common ports)
+_default_cors_origins = [
+    "http://127.0.0.1:8000",
+    "http://127.0.0.1:3000",
+    "http://127.0.0.1:5173",
+    "http://localhost:8000",
+    "http://localhost:3000",
+    "http://localhost:5173",
+]
+# Allow override via env (comma-separated), e.g. ELARA_CORS_ORIGINS="http://127.0.0.1:8000,http://myhost:8000"
+_cors_env = os.environ.get("ELARA_CORS_ORIGINS")
+if _cors_env:
+    _allowed_origins = [o.strip() for o in _cors_env.split(",") if o.strip()]
+else:
+    _allowed_origins = _default_cors_origins
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+
 
 # ---------------------------------------------------------------------------
 # Basic Auth Middleware — X-API-Key header against ELARA_API_KEY env
@@ -157,8 +180,8 @@ _DEV_MODE = os.environ.get("ELARA_DEV_MODE", "false").lower() == "true"
 
 def _is_public_endpoint(path: str) -> bool:
     """Check if path is a public endpoint that never requires auth."""
-    public_exact = ("/health", "/docs", "/openapi.json", "/redoc")
-    public_prefixes = ("/v1/auth/", "/v1/service/")
+    public_exact = ("/health", "/docs", "/openapi.json", "/redoc", "/onboarding/")
+    public_prefixes = ("/v1/auth/", "/v1/service/", "/api/help/")
     if path in public_exact:
         return True
     for prefix in public_prefixes:
@@ -169,6 +192,8 @@ def _is_public_endpoint(path: str) -> bool:
 
 @app.middleware("http")
 async def api_key_middleware(request: Request, call_next):
+    path = request.url.path
+
     # Allow public endpoints without auth (health, docs, auth, service)
     if _is_public_endpoint(request.url.path):
         return await call_next(request)
@@ -270,12 +295,16 @@ from elara.api.system_routes import register_routes as register_system_routes  #
 from elara.api.agent_routes import register_routes as register_agent_routes  # noqa: E402
 from elara.api.improvement_routes import register_routes as register_improvement_routes  # noqa: E402
 from elara.api.skill_routes import register_routes as register_skill_routes  # noqa: E402
+from elara.api.onboarding_consolidated import register_onboarding_routes  # noqa: E402
+from elara.api.help_routes import register_help_routes  # noqa: E402
 
 register_auth_routes(app)  # noqa: E402
 register_system_routes(app)  # noqa: E402
 register_agent_routes(app)  # noqa: E402
 register_improvement_routes(app)  # noqa: E402
 register_skill_routes(app)  # noqa: E402
+register_onboarding_routes(app)  # noqa: E402
+register_help_routes(app)  # noqa: E402
 
 register_cell_routes(app)  # noqa: E402
 register_memory_routes(app)  # noqa: E402

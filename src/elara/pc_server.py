@@ -1,4 +1,11 @@
-﻿import os
+﻿# pc_server.py — ELARA FastAPI server launcher.
+#
+# Default to loopback-only (127.0.0.1) to prevent LAN exposure.
+# Set ELARA_HOST=0.0.0.0 explicitly to bind all interfaces (production only).
+# The onboarding wizard surface is served by the API routers and is gated by
+# ELARA_ONBOARDING_ENABLED (default on); the API layer additionally refuses
+# non-localhost access to every /onboarding/* route.
+import os
 
 import uvicorn
 from elara.api.server import app

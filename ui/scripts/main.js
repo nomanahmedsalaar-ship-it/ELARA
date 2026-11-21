@@ -13,7 +13,11 @@
   "use strict";
 
   // ── Dependencies ─────────────────────────────────────────────────────────
+  // api.js must be loaded before main.js (see index.html)
   const ELARA = global.ELARA_API;
+  if (!ELARA) {
+    console.error("ELARA_API not loaded — api.js missing from index.html");
+  }
 
   // ── Route registry ──────────────────────────────────────────────────────
   // Maps nav-item data-page → panel id
@@ -25,6 +29,7 @@
     notifications: "panel-notifications",
     security:  "panel-security",
     settings:  "panel-settings",
+    help:      "panel-help",
   };
 
   // Reverse map
@@ -111,6 +116,9 @@
       case "settings":
         PanelSettings.load();
         break;
+      case "help":
+        PanelHelp.load();
+        break;
     }
   }
 
@@ -137,6 +145,12 @@
       const memEl = $("#systemMetricsGrid");
       const alertEl = $("#alertFeed");
       if (!statsEl && !memEl && !alertEl) return;
+
+      // Guard: ELARA API client may not be loaded yet
+      if (!ELARA) {
+        console.warn("ELARA API client not loaded — skipping dashboard stats");
+        return;
+      }
 
       try {
         const [health, sys, agents, memory] = await Promise.all([
@@ -614,7 +628,263 @@
     },
   };
 
-  // ── Sidebar ──────────────────────────────────────────────────────────────
+  // ── Panel: Help & Documentation ─────────────────────────────────────────
+  
+  // ── Panel: Help & Documentation ─────────────────────────────────────────
+  const PanelHelp = {
+    async load() {
+      this.renderConnection();
+      this.renderLanguageToggle();
+      await this.loadTree();
+      this.renderWelcome();
+      this.bindHelpEvents();
+      this.bindTreeEvents();
+      this.bindSearchEvents();
+      this.bindLanguageEvents();
+    },
+    renderConnection() {
+      const connEl = $("#connectionStatus");
+      if (connEl) {
+        const isHttps = location.protocol === "https:";
+        connEl.innerHTML = `
+          <span class="status-indicator online"></span>
+          <span class="status-text">Connected via ${location.hostname} · secure=${isHttps}</span>
+        `;
+      }
+    },
+    renderLanguageToggle() {
+      const select = $("#helpLanguageSelect");
+      if (select) {
+        const lang = Settings.defaults.lang || "en";
+        if (select.value !== lang) select.value = lang;
+      }
+    },
+    async loadTree() {
+      const treeEl = $("#helpTree");
+      if (!treeEl) return;
+
+      try {
+        const docs = await ELARA.getDocs();
+        if (!docs || !Array.isArray(docs)) return;
+        treeEl.innerHTML = this._buildTree(docs);
+      } catch (_) {
+        treeEl.innerHTML = `<div class="help-empty"><p>Unable to load documentation.</p></div>`;
+      }
+    },
+    _buildTree(docs, parentId) {
+      let html = "";
+      const items = docs.filter(d => d.parent_id === parentId);
+      if (items.length === 0) return html;
+
+      html += "<div class=\"help-tree\" role=\"group\">";
+      for (const doc of items) {
+        const isLeaf = docs.every(d => d.parent_id !== doc.id);
+        html += `<div class="help-tree-item" role="treeitem" aria-level="${doc.level || 1}" aria-expanded="${!isLeaf ? "true" : "false"}" data-doc-id="${doc.id}">`;
+        html += `<span class="tree-icon" aria-hidden="true">${isLeaf ? "›" : "▸"}</span>`;
+        html += `<span>${doc.title}</span>`;
+        if (doc.badge) {
+          html += `<span class="tree-badge">${doc.badge}</span>`;
+        }
+        html += "</div>";
+        if (!isLeaf) {
+          html += this._buildTree(docs, doc.id);
+        }
+      }
+      html += "</div>";
+      return html;
+    },
+    renderWelcome() {
+      const welcome = $("#helpWelcome");
+      const content = $("#helpSectionContent");
+      if (welcome) welcome.hidden = false;
+      if (content) content.hidden = true;
+    },
+    async showSection(section) {
+      const content = $("#helpSectionContent");
+      const welcome = $("#helpWelcome");
+      if (content) content.hidden = false;
+      if (welcome) welcome.hidden = true;
+
+      try {
+        let data;
+        switch (section) {
+          case "getting-started": case "commands": case "guides": case "faq": {
+            data = await ELARA.getGuide(section);
+            break;
+          }
+          case "commands": {
+            data = await ELARA.getCommands();
+            break;
+          }
+          default:
+            data = await ELARA.searchDocs(section || "", 50);
+        }
+
+        if (data && Array.isArray(data)) {
+          content.innerHTML = this._renderContent(data, section);
+        } else {
+          content.innerHTML = `<div class="help-empty"><h3>No content found</h3><p>Try a different search term.</p></div>`;
+        }
+      } catch (err) {
+        content.innerHTML = `<div class="help-empty"><h3>Something went wrong</h3><p>Could not load this section.</p></div>`;
+        console.error("Help load error:", err);
+      }
+    },
+    _renderContent(data, section) {
+      let html = "";
+      if (section === "commands" && Array.isArray(data) && data.length) {
+        html += "<div class=\"help-section\">";
+        html += "<h1>Command Reference</h1>";
+        html += "<table><thead><tr><th>Command</th><th>Description</th><th>Category</th><th>Arguments</th></tr></thead><tbody>";
+        for (const cmd of data) {
+          html += "<tr>";
+          html += "<td><code>" + this._esc(cmd.name || "") + "</code></td>";
+          html += "<td>" + this._esc(cmd.description || "") + "</td>";
+          html += "<td>" + this._esc(cmd.category || "") + "</td>";
+          html += "<td class=\"mono\">" + (cmd.arguments || "") + "</td>";
+          html += "</tr>";
+        }
+        html += "</tbody></table></div>";
+      } else {
+        html += "<div class=\"help-section\">";
+        if (data.title) html += "<h1>" + this._esc(data.title) + "</h1>";
+        if (data.summary) html += "<p>" + this._esc(data.summary) + "</p>";
+        if (data.body) html += "<div>" + this._esc(data.body) + "</div>";
+        if (data.steps && Array.isArray(data.steps)) {
+          html += "<ol>";
+          for (const step of data.steps) {
+            html += "<li>" + this._esc(step) + "</li>";
+          }
+          html += "</ol>";
+        }
+        if (data.notes) html += "<p class=\"help-notes\"><strong>Notes:</strong> " + this._esc(data.notes) + "</p>";
+        html += "</div>";
+      }
+      return html;
+    },
+    bindHelpEvents() {
+      const searchInput = $("#helpSearchInput");
+      if (searchInput) {
+        searchInput.addEventListener("input", (e) => {
+          const q = e.target.value.trim();
+          if (!q) {
+            this.renderWelcome();
+            return;
+          }
+          this.searchDocs(q);
+        });
+      }
+
+      const quickLinks = $$(".quick-link");
+      for (const link of quickLinks) {
+        link.addEventListener("click", () => {
+          const section = link.dataset.section;
+          this.showSection(section);
+        });
+      }
+    },
+    searchDocs(query) {
+      const content = $("#helpSectionContent");
+      if (content) content.innerHTML = `<div class="help-loading"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 2a10 10 0 0 1 10 10" strokeLinecap="round"/><path d="M12 22A10 10 0 0 1 2 12" strokeLinecap="round"/></svg><p>Searching documentation...</p></div>`;
+
+      ELARA.searchDocs(query, 50).then(data => {
+        if (data && Array.isArray(data)) {
+          content.innerHTML = this._renderContent(data, "search");
+        } else {
+          content.innerHTML = `<div class="help-empty"><h3>No results</h3><p>Try a different search term.</p></div>`;
+        }
+      }).catch(err => {
+        content.innerHTML = `<div class="help-empty"><h3>Search failed</h3><p>${this._esc(err.message || "Unknown error")}</p></div>`;
+        console.error("Help search error:", err);
+      });
+    },
+    bindTreeEvents() {
+      const treeItems = $$(".help-tree-item");
+      for (const item of treeItems) {
+        item.addEventListener("click", () => {
+          const parent = item.closest(".help-tree");
+          if (parent) {
+            const open = parent.querySelectorAll(".help-tree-item.open");
+            for (const o of open) {
+              if (o !== item) o.classList.remove("open");
+            }
+            item.classList.toggle("open");
+          }
+          const id = item.dataset.docId;
+          if (id) {
+            this.loadDocContent(id);
+          }
+        });
+      }
+    },
+    async loadDocContent(docId) {
+      const content = $("#helpSectionContent");
+      const welcome = $("#helpWelcome");
+      if (content) content.hidden = false;
+      if (welcome) welcome.hidden = true;
+
+      try {
+        const data = await ELARA.getGuide(docId);
+        content.innerHTML = this._renderContent(data, "doc");
+      } catch (err) {
+        content.innerHTML = `<div class="help-empty"><h3>Could not load document</h3><p>${this._esc(err.message || "Unknown error")}</p></div>`;
+      }
+    },
+    bindLanguageEvents() {
+      const select = $("#helpLanguageSelect");
+      if (select) {
+        select.addEventListener("change", () => {
+          Settings.defaults.lang = select.value;
+          Settings.save();
+          this.refreshLocalizedStrings();
+        });
+      }
+      this.refreshLocalizedStrings();
+    },
+    refreshLocalizedStrings() {
+      const lang = $("#helpLanguageSelect")?.value || "en";
+      const i18n = this._locales[lang] || this._locales["en"];
+      if (!i18n) return;
+
+      document.querySelectorAll("[data-i18n]").forEach(el => {
+        const key = el.dataset.i18n;
+        if (i18n[key] !== undefined) {
+          el.textContent = i18n[key];
+        }
+      });
+    },
+    _locales: {
+      en: {
+        "help.welcome.title": "Welcome to ELARA Help",
+        "help.welcome.desc": "Search or browse documentation, command references, guides, and FAQs.",
+        "help.quick.getting_started": "Getting Started",
+        "help.quick.commands": "Command Reference",
+        "help.quick.guides": "Guides & Tutorials",
+        "help.quick.faq": "FAQ",
+        "help.tree.load_failed": "Unable to load documentation.",
+      },
+      ur: {
+        "help.welcome.title": "ELTARA مدد اور دستاویزات",
+        "help.welcome.desc": "مستندات، کامند رجنس، گائیڈز اور اکثر سے تلاش کریں۔",
+        "help.quick.getting_started": "اشتغال کی شروعات",
+        "help.quick.commands": "کامند رجسن",
+        "help.quick.guides": "گائیڈز اور تیارکاریاں",
+        "help.quick.faq": "اکثر سے",
+        "help.tree.load_failed": "مستندات لوڈ نہیں ہو سکتی۔",
+      },
+    },
+    _esc(str) {
+      if (!str) return "";
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+    },
+  };
+
+// ── Sidebar ──────────────────────────────────────────────────────────────
   function toggleSidebar() {
     const app = els.app;
     if (!app) return;
@@ -825,7 +1095,7 @@
   function connectWS() {
     if (state.ws !== undefined) return;
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
-    state.ws = new WebSocket(`${proto}//${location.host}/v1/ws/live`);
+    state.ws = new WebSocket(`${proto}//${location.host}/ws/live`);
     state.ws.onopen = () => {
       Toast.show("WebSocket connected", "success", 2000);
     };

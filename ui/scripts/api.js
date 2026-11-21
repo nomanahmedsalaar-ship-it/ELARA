@@ -151,6 +151,15 @@
     // ── Notifications (best effort — endpoint optional in API) ────────
     listNotifications() { return this.get("/v1/system/alerts"); }
     markNotificationRead(id) { return this.post("/v1/notifications/" + encodeURIComponent(id) + "/read"); }
+
+    // ── Help & Documentation ─────────────────────────────────────────
+    getDocs() { return this.get("/api/help/docs"); }
+    searchDocs(query, limit = 20) {
+      return this.get("/api/help/search", { query: { q: query, limit } });
+    }
+    getCommands() { return this.get("/api/help/commands"); }
+    getGuide(section) { return this.get("/api/help/guide", { query: { section } }); }
+    getFAQ() { return this.get("/api/help/docs", { query: { section: "faq" } }); }
   }
 
   global.ELARA_API = new ELARAClient();
