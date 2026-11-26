@@ -39,6 +39,13 @@ from elara.security.engine import (
     get_security_engine,
     reset_security_engine,
 )
+from elara.security.guardian import (
+    GuardianConfig,
+    SecurityGuardian,
+    GuardianRequest,
+    GuardianResponse,
+    GuardianNotification,
+)
 
 __version__ = "1.0.0"
 __all__ = [

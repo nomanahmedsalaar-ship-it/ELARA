@@ -2,7 +2,8 @@
 Credential Vault for ELARA SecurityEngine.
 
 Provides encrypted storage for browser credentials (site, username, password)
-with AES-256-GCM encryption, key rotation support, and audit logging integration.
+with AES-256-GCM encryption, key rotation support, Fernet-to-AES-GCM migration,
+and audit logging integration.
 """
 
 from __future__ import annotations

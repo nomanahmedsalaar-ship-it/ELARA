@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query, status
+from fastapi import FastAPI, HTTPException, Query, status, Request
 from pydantic import BaseModel, Field
 
 from elara.tasks import (
@@ -23,6 +23,8 @@ from elara.tasks import (
 )
 from elara.tasks.repository import TaskStore
 from elara.tasks.service import _TaskNotFoundError, _InvalidTransitionError, fail_task
+
+from elara.api.auth_routes import rate_limit, has_permission, _decode_access_token, JWTError
 
 # â”€â”€ Pydantic Models â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
@@ -125,6 +127,8 @@ class ScheduleResponse(BaseModel):
 
 class ApprovalRequest(BaseModel):
     response: str = Field(min_length=1, max_length=100)
+    session_id: str | None = Field(default=None, description="Session ID for approval")
+    user_id: str | None = Field(default=None, description="User ID (email) for approval")
 
 
 class ApprovalResponse(BaseModel):
@@ -250,12 +254,74 @@ def register_routes(app: FastAPI, get_store: callable, get_worker: callable | No
         return {"id": task.id, "status": task.status, "message": "Task cancelled"}
 
     @app.post("/tasks/{task_id}/approval", response_model=ApprovalResponse)
+    @rate_limit()
     def approve_task_endpoint(
         task_id: str,
         request: ApprovalRequest,
+        user_request: Request,
     ) -> ApprovalResponse:
-        """Provide approval for a WAITING_APPROVAL task and resume it."""
+        """Provide approval for a WAITING_APPROVAL task and resume it.
+
+        Validates that the request carries a valid session_id and user_id,
+        and that the session belongs to the user (claims in the JWT). Requires
+        at least ``editor`` role on the JWT.
+
+        The endpoint enforces:
+        - session_id + user_id must both be supplied (if either is missing,
+          400 is raised).
+        - The session_id must correspond to a real session owned by user_id
+          (i.e. the JWT's sub claim must equal user_id).
+        - The JWT role must have at least the ``editor`` role.
+        - A sliding-window rate limit is applied per-IP and per-session.
+        """
         store = get_store()
+
+        # --- 1. Validate session_id + user_id (approval validation) ----------
+        if request.session_id is None or request.user_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Approval requires both session_id and user_id (user_id = account email).",
+            )
+
+        # --- 2. Validate the JWT session matches user_id -----------------------
+        auth = user_request.headers.get("Authorization", "")
+        session_token = ""
+        if auth.startswith("Bearer "):
+            session_token = auth[len("Bearer "):].strip()
+        if not session_token:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Missing bearer token for session validation",
+            )
+        try:
+            claims = _decode_access_token(session_token)
+        except HTTPException:
+            raise
+        except JWTError:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid token for session validation",
+            )
+
+        session_user_id = claims.get("sub")
+        if session_user_id != request.user_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    f"Session user_id mismatch: token subject '{session_user_id}' "
+                    f"does not match request user_id '{request.user_id}'"
+                ),
+            )
+
+        # --- 3. Check role -----------------------------------------------------
+        role = claims.get("role")
+        if not has_permission(role, "editor"):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Editor role required to approve tasks",
+            )
+
+        # --- 4. Validate task state -------------------------------------------
         task = get_task(store, task_id)
         if task is None:
             raise HTTPException(status_code=404, detail="Task not found")

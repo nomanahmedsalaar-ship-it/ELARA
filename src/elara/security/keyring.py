@@ -5,7 +5,7 @@ Provides cross-platform master key storage:
 - Windows: Credential Manager (via keyring backend)
 - macOS: Keychain (via keyring backend)
 - Linux: Secret Service (libsecret/gnome-keyring/kwallet via keyring backend)
-- Fallback: Encrypted file with machine-bound key derivation
+- Fallback: Encrypted file with machine-bound key derivation (PKCS#8-aligned, PKCS8)
 """
 
 from __future__ import annotations

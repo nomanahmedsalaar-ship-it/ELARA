@@ -62,8 +62,5 @@ def create_provider_router(
             "agent_task": default,
             "voice_chat": "gemini" if "gemini" in providers else default,
         },
-        fallback_providers={
-            "normal_chat": "ollama",
-            "voice_chat": "ollama",
-        },
+        fallback_providers={},
     )

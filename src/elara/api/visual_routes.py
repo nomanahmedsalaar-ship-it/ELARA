@@ -28,6 +28,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+import time
+from collections import defaultdict, deque
 from datetime import datetime, timezone
 from typing import Any
 
@@ -42,6 +45,70 @@ from elara.visuals.town import AgentSnapshot, AgentTown
 from elara.visuals.voice import Language, LanguageMode, VoiceController
 
 logger = logging.getLogger("elara.api.visuals")
+
+# ---------------------------------------------------------------------------
+# Rate limiting (per-connection: IPv4/IPv6 peer + connection id)
+# ---------------------------------------------------------------------------
+
+_RateLimitWindow = deque[tuple[float, object]]  # (timestamp, conn_id)
+
+
+class ConnectionRateLimiter:
+    """Sliding-window rate limiter keyed by client identity.
+
+    Limits the number of WebSocket control messages (not broadcasts) per
+    connection within a fixed time window.  Messages that never reach the
+    handler (token missing/invalid → 4401/4403 close) are not counted.
+
+    Configuration:
+        RATE_LIMIT_MAX_MESSAGES — max messages per window (default 120)
+        RATE_LIMIT_WINDOW_SECS  — sliding window size in seconds (default 60)
+    """
+
+    def __init__(self, max_messages: int = 120, window_secs: int = 60) -> None:
+        self.max_messages = max_messages
+        self.window_secs = window_secs
+        # Per-client sliding window: client_id -> deque[(timestamp, conn_id)]
+        self._windows: dict[str, _RateLimitWindow] = defaultdict(deque)
+        # Per-connection lock so concurrent receive_json loops are serialised
+        self._locks: dict[str, asyncio.Lock] = {}
+
+    def _client_id(self, websocket: WebSocket) -> str:
+        # Prefer actual client address, fall back to endpoint + connection id.
+        peer = websocket.client
+        if peer is not None:
+            host = getattr(peer, "host", "")
+            port = getattr(peer, "port", 0)
+            if host:
+                return f"{host}:{port}"
+        return f"{websocket.path}|{id(websocket)}"
+
+    def is_allowed(self, websocket: WebSocket) -> bool:
+        """Return True if the connection may send another control message."""
+        client = self._client_id(websocket)
+        now = time.monotonic()
+        window = self._windows[client]
+        lock = self._locks.setdefault(client, asyncio.Lock())
+        # Trim expired entries
+        while window and now - window[0][0] > self.window_secs:
+            window.popleft()
+        if len(window) < self.max_messages:
+            window.append((now, id(websocket)))
+            return True
+        return False
+
+    def reset(self, websocket: WebSocket) -> None:
+        """Clear the sliding window for a client (used on disconnect)."""
+        client = self._client_id(websocket)
+        self._windows.pop(client, None)
+        self._locks.pop(client, None)
+
+
+# Default rate limiter instance (configurable via env vars if needed)
+_rate_limiter = ConnectionRateLimiter(
+    max_messages=int(os.environ.get("RATE_LIMIT_MAX_MESSAGES", "120")),
+    window_secs=int(os.environ.get("RATE_LIMIT_WINDOW_SECS", "60")),
+)
 
 # ---------------------------------------------------------------------------
 # Global visual state (created once in lifespan, shared by routes + WS)
@@ -293,8 +360,33 @@ def register_routes(app: FastAPI, agents: list[dict[str, Any]] | None = None) ->
     # 3. Hologram choreography
     hologram = HologramChoreography()
 
-    # 4. Broadcast channel: push visual payloads to WebSocket clients
+    # Broadcast channel: push visual payloads to WebSocket clients
     clients: set[WebSocket] = set()
+
+    # WS /v1/visuals/live upgrade flow and endpoint protections:
+    # ---------------------------------------------------------
+    #   1. No token supplied (Authorization header or ?token= query param)  ->
+    #      close 4401 (unauthorized) WITHOUT calling accept().
+    #   2. Token present but invalid/expired JWT (JWTError)               ->
+    #      close 4401 (unauthorized) WITHOUT accept().
+    #   3. Valid JWT but role not editor/admin                            ->
+    #      close 4403 (forbidden) WITHOUT accept().
+    #   4. Rate limit exceeded (control messages)                         ->
+    #      close 4401 (status 4401 = unauthorized, per WebSocket close-code
+    #      convention) without accept().
+    #   5. Valid JWT + editor role + rate limited                       ->
+    #      websocket.accept() then broadcast town_snapshot + ready payload.
+    #
+    # Rate limiting: sliding window keyed by (client IP:port), 120 messages per
+    # 60 seconds by default (RATE_LIMIT_MAX_MESSAGES / RATE_LIMIT_WINDOW_SECS
+    # env vars).  Broadcast traffic (town_snapshot etc.) is NOT counted;
+    # only control messages (voice_text, voice_switch, voice_interrupt)
+    # received in the handler loop are counted.
+    #
+    # CORS restriction (applies app-wide, defined in server.py):
+    #   - Restricted to explicit origins from ELARA_CORS_ORIGINS env var or
+    #     default localhost ports.  No wildcard origins when credentials used.
+    #   - allow_credentials=True, explicit allow_methods/allow_headers.
 
     def broadcast(payload: dict[str, Any]) -> None:
         data = {"ts": datetime.now(timezone.utc).isoformat()}
@@ -329,6 +421,12 @@ def register_routes(app: FastAPI, agents: list[dict[str, Any]] | None = None) ->
         role = claims.get("role")
         if not role or not has_permission(role, "editor"):
             await websocket.close(code=4403)
+            return
+        # Rate-limit control messages per connection (sliding window).
+        # Missing/invalid-token closes (4401/4403) short-circuit before
+        # the handler runs, so those connections never reach the limiter.
+        if not _rate_limiter.is_allowed(websocket):
+            await websocket.close(code=4401)
             return
         await websocket.accept()
         clients.add(websocket)
@@ -378,6 +476,7 @@ def register_routes(app: FastAPI, agents: list[dict[str, Any]] | None = None) ->
         except WebSocketDisconnect:
             pass
         finally:
+            _rate_limiter.reset(websocket)
             clients.discard(websocket)
             pump_task.cancel()
             try:

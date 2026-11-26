@@ -13,6 +13,7 @@ import threading
 import time
 from datetime import datetime, timezone
 from typing import Any
+import asyncio
 
 from fastapi import FastAPI, HTTPException, Request, status
 from jose import JWTError
@@ -66,14 +67,200 @@ _users_lock = threading.Lock()
 _users: dict[str, dict[str, Any]] = {}
 
 # ---------------------------------------------------------------------------
+# Rate limiting — per-session + per-IP (sliding-window)
+# ---------------------------------------------------------------------------
+
+# Rate limit window (seconds) and max requests per window, configurable via env:
+#   ELARA_RATE_LIMIT_WINDOW (default 60) — sliding window duration
+#   ELARA_RATE_LIMIT_MAX   (default 100) — max requests per window
+# A single in-memory dict keyed by (scope, key) with a deque of timestamps.
+# In production, replace this in-memory limiter with a Redis-backed
+# sliding-window or token-bucket rate limiter so that limits are shared
+# across multiple API workers.
+
+_RATE_LIMIT_WINDOW = int(os.environ.get("ELARA_RATE_LIMIT_WINDOW", "60"))
+_RATE_LIMIT_MAX = int(os.environ.get("ELARA_RATE_LIMIT_MAX", "100"))
+_rate_state: dict[str, dict[str, Any]] = {}
+_rate_lock = threading.Lock()
+
+
+def _rate_limit_key(scope: str, key: str) -> str:
+    """Build a unique rate-limit key: scope:normalized_key."""
+    return f"{scope}:{key.lower()}"
+
+
+def _is_rate_limited(key: str, max_req: int | None = None, window: int = 60) -> bool:
+    """Check if a key has exceeded the rate limit using a sliding window.
+
+    Note: does NOT record the request. Use _record_rate_limit to record.
+    """
+    now = time.monotonic()
+    max_req = max_req or _RATE_LIMIT_MAX
+    window = window or _RATE_LIMIT_WINDOW
+    with _rate_lock:
+        entry = _rate_state.get(key)
+        if entry is None:
+            return False
+        # Prune timestamps outside the current window
+        entry["count"] = sum(1 for t in entry["timestamps"] if t > now - window)
+        return entry["count"] >= max_req
+
+
+def _record_rate_limit(key: str) -> None:
+    """Record a request for the given key."""
+    now = time.monotonic()
+    with _rate_lock:
+        entry = _rate_state.get(key)
+        if entry is None:
+            _rate_state[key] = {"window_start": now, "timestamps": [now]}
+        else:
+            entry["timestamps"].append(now)
+
+
+def _clear_rate_limits() -> None:
+    """Clear all rate-limit state (useful for testing / restart)."""
+    with _rate_lock:
+        _rate_state.clear()
+
+
+# ---------------------------------------------------------------------------
+# Rate limiting decorator — applies per-IP + per-session limits to a route
+# ---------------------------------------------------------------------------
+
+def rate_limit(
+    max_requests: int | None = None,
+    window_seconds: int | None = None,
+):
+    """Decorator that enforces per-IP + per-session (or per-credential) rate limits
+    on a route handler.
+
+    Args:
+        max_requests: Override the global rate limit count for this route.
+        window_seconds: Override the global rate limit window for this route.
+    """
+    window = window_seconds or _RATE_LIMIT_WINDOW
+    max_req = max_requests or _RATE_LIMIT_MAX
+
+    def decorator(func):
+        # Detect whether the original handler is async
+        is_async = asyncio.iscoroutinefunction(func)
+
+        def make_wrapper(wrapped):
+            async def wrapper(request: Request, *args, **kwargs):
+                # Per-IP key
+                request_client = request.client
+                ip_key = request_client.host if request_client else "unknown"
+                ip_limit_key = _rate_limit_key("ip", ip_key)
+
+                if _is_rate_limited(ip_limit_key, max_req=max_req, window=window):
+                    raise HTTPException(
+                        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                        detail=f"Rate limit exceeded for IP {ip_key}. Try again later.",
+                    )
+
+                # Per-session key: derive from the Authorization header bearer token's
+                # sid claim, or from X-API-Key, or from the remote IP when no token.
+                session_key = ip_key  # default to IP when no session info
+                auth = request.headers.get("Authorization", "")
+                if auth.startswith("Bearer "):
+                    token = auth[len("Bearer "):].strip()
+                    try:
+                        claims = _decode_access_token(token)
+                        session_key = claims.get("sid") or session_key
+                    except JWTError:
+                        pass  # fall back to IP-based limit
+                elif request.headers.get("X-API-Key"):
+                    x_api_key = request.headers.get("X-API-Key")
+                    if x_api_key:
+                        session_key = x_api_key
+
+                session_limit_key = _rate_limit_key("session", session_key)
+
+                if _is_rate_limited(session_limit_key, max_req=max_req, window=window):
+                    raise HTTPException(
+                        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                        detail=f"Rate limit exceeded for session {session_key}. Try again later.",
+                    )
+
+                # Record both limits (only reached when not limited)
+                _record_rate_limit(ip_limit_key)
+                _record_rate_limit(session_limit_key)
+
+                return await wrapped(request, *args, **kwargs)
+
+            return wrapper
+
+        if is_async:
+            return make_wrapper(func)
+        else:
+            # Sync handler: make wrapper also sync
+            def sync_wrapper(request: Request, *args, **kwargs):
+                # Per-IP key
+                request_client = request.client
+                ip_key = request_client.host if request_client else "unknown"
+                ip_limit_key = _rate_limit_key("ip", ip_key)
+
+                if _is_rate_limited(ip_limit_key, max_req=max_req, window=window):
+                    raise HTTPException(
+                        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                        detail=f"Rate limit exceeded for IP {ip_key}. Try again later.",
+                    )
+
+                # Per-session key: derive from the Authorization header bearer token's
+                # sid claim, or from X-API-Key, or from the remote IP when no token.
+                session_key = ip_key  # default to IP when no session info
+                auth = request.headers.get("Authorization", "")
+                if auth.startswith("Bearer "):
+                    token = auth[len("Bearer "):].strip()
+                    try:
+                        claims = _decode_access_token(token)
+                        session_key = claims.get("sid") or session_key
+                    except JWTError:
+                        pass  # fall back to IP-based limit
+                elif request.headers.get("X-API-Key"):
+                    x_api_key = request.headers.get("X-API-Key")
+                    if x_api_key:
+                        session_key = x_api_key
+
+                session_limit_key = _rate_limit_key("session", session_key)
+
+                if _is_rate_limited(session_limit_key, max_req=max_req, window=window):
+                    raise HTTPException(
+                        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                        detail=f"Rate limit exceeded for session {session_key}. Try again later.",
+                    )
+
+                # Record both limits (only reached when not limited)
+                _record_rate_limit(ip_limit_key)
+                _record_rate_limit(session_limit_key)
+
+                return func(request, *args, **kwargs)
+
+            return sync_wrapper
+
+    return decorator
+
+# ---------------------------------------------------------------------------
+# JWT helpers
+# ---------------------------------------------------------------------------
 # JWT helpers
 # ---------------------------------------------------------------------------
 
 def _get_jwt_secret() -> str:
+    """Return the JWT signing secret from environment.
+
+    Enforcement: ``ELARA_JWT_SECRET`` MUST be set in all environments (dev,
+    staging, production). There is NO dev fallback secret — a missing secret
+    raises RuntimeError so that no token can be signed/verified without
+    an explicit configuration value.
+    """
     secret = os.environ.get("ELARA_JWT_SECRET", "")
     if not secret:
-        # Dev fallback for local testing when ELARA_JWT_SECRET is not set
-        return "dev-fallback-jwt-secret-for-local-testing-please-change-me"  # noqa: S105
+        raise RuntimeError(
+            "ELARA_JWT_SECRET is not set. The JWT signing secret is required "
+            "in every environment (dev, staging, production). Configure it "
+            "via the environment variable or its deployment mechanism."
+        )
     return secret
 
 
@@ -112,7 +299,7 @@ class RegisterRequest(BaseModel):
     email: str = Field(min_length=3)
     password: str = Field(min_length=6)
     name: str = Field(default="", min_length=0, max_length=200)
-    role: str = Field(default="viewer", pattern="^(admin|editor|viewer)$")
+    role: str = Field(default="reader", pattern="^(admin|editor|reader)$")
 
 
 class TokenResponse(BaseModel):
@@ -143,9 +330,9 @@ class ChangePasswordRequest(BaseModel):
 def has_permission(role: str | None, required: str) -> bool:
     if role == "admin":
         return True
-    if role == "editor" and required in ("editor", "viewer"):
+    if role == "editor" and required in ("editor", "reader"):
         return True
-    if role == "viewer" and required == "viewer":
+    if role == "reader" and required == "reader":
         return True
     return False
 

@@ -332,25 +332,10 @@ class ElaraCore:
     ) -> str:
         lines: list[str] = []
 
-        for tool in tools:
-            lines.append(
-                f"- {tool['name']}: {tool['description']}"
-            )
-
-            parameters = tool.get("parameters", [])
-
-            for parameter in parameters:
-                required = (
-                    "required"
-                    if parameter.get("required", False)
-                    else "optional"
-                )
-
-                lines.append(
-                    f"  - {parameter['name']} "
-                    f"({parameter['type']}, {required}): "
-                    f"{parameter['description']}"
-                )
+        # Limit to 10 first tools to reduce token usage
+        # Full tool descriptions are too long for the small-context free models
+        for tool in tools[:10]:
+            lines.append(f"- {tool['name']}")
 
         return "\n".join(lines)
 

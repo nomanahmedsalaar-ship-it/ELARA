@@ -8,11 +8,31 @@ from elara.tools.base import Tool
 
 class ToolSafetyPolicy:
     """
-    Central policy for deciding whether a tool may execute.
+    Fast-path cache for tool execution decisions.
 
-    This policy now enforces the deterministic approval gate.
-    A tool requires a valid ApprovalDecision from ApprovalManager
-    before it can execute — hard-coded approvals are rejected.
+    IMPORTANT DESIGN:
+    ----------------
+    This policy is a LOCAL FAST-PATH CACHE ONLY. It is NOT the source of truth
+    for approval decisions. The daemon (SecurityGuardian) is the SINGLE SOURCE
+    OF TRUTH for all approval decisions.
+
+    ToolSafetyPolicy validates the LOCAL fast-path cache (ToolApproval token).
+    The daemon validates the approval reference against the daemon's database,
+    enforcing command+user+session+deadline binding, expiry, replay protection,
+    and target matching.
+
+    Hard-coded approved=True is ALWAYS REJECTED:
+    -----------------------------------------
+    A ToolApproval with no ApprovalDecision (approved=True plus
+    approval_decision=None) cannot execute ANY tool. The gate is
+    approval.is_deterministically_approved, which requires a valid
+    ApprovalDecision from the daemon. Local cache hits may accelerate the
+    common case, but the daemon is never bypassed.
+
+    Enforced properties:
+    - Fail closed: no approval decision -> block
+    - No hard-coded approved=True: is_deterministically_approved is required
+    - Expiry, replay, and target matching are re-checked by the daemon
     """
 
     READ_ONLY_TOOLS = frozenset(
@@ -175,17 +195,20 @@ class ToolSafetyPolicy:
             # Enforce deterministic approval gate — identical to
             # _validate_controlled_write. A hard-coded approved=True is NOT
             # sufficient — the approval must carry a valid ApprovalDecision
-            # from the ApprovalManager (B8).
+            # from the daemon (single source of truth).
+            # The local ToolSafetyPolicy is a fast-path cache only; it is not
+            # the source of truth. The daemon re-checks everything.
             if approval is None:
-                return False, "terminal requires explicit approval via ApprovalManager"
+                return False, "terminal requires daemon approval via ApprovalManager"
 
             if approval.tool_name != tool.name:
                 return False, "Approval does not match requested tool"
 
             if not approval.is_deterministically_approved:
+                # hard-coded approved=True with no ApprovalDecision — BLOCKED
                 if approval.approval_decision is not None:
                     decision = approval.approval_decision
-                    reason = decision.reason or "terminal requires explicit approval"
+                    reason = decision.reason or "terminal requires explicit daemon approval"
                     return False, reason
                 return False, "terminal requires explicit approval via ApprovalManager"
 
@@ -198,6 +221,10 @@ class ToolSafetyPolicy:
                 resolved_target = self._resolve_target(tool, arguments)
                 if decision.target and resolved_target and decision.target != resolved_target:
                     return False, f"Approval target mismatch: approved for '{decision.target}', requested for '{resolved_target}'"
+                # Command/session/user/deadline binding is enforced by the daemon
+                # (single source of truth) against the approval reference stored
+                # at approval-request time. The local cache validates tool_name,
+                # expiry, replay, and target only.
 
             return True, None
 

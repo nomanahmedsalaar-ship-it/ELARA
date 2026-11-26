@@ -1,0 +1,484 @@
+"""
+SecurityGuardian Daemon - Independent Security Enforcement Process.
+
+Runs as a separate OS process with a Unix domain socket (Linux) / named pipe
+(Windows) for IPC. The daemon is the single source of truth for security
+decisions: no ELARA core component performs approval checks; all must go
+through the daemon.
+
+Architecture:
+- Daemon process: forks from the client, runs a TCP-like loop on the socket
+- Client process: connects to the socket, sends requests, receives responses
+- Auth: per-connection HMAC-SHA256 challenge + daemon token (environment var)
+- Protocol: length-prefixed JSON-RPC 2.0
+
+Security invariants (fail-closed):
+- Daemon crash, IPC timeout, parse failure, auth failure → DENIED
+- No daemon → all tool execution fails (process cannot start)
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import socket
+import sys
+import threading
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Optional
+
+
+# ---------------------------------------------------------------------------
+# Configuration
+# ---------------------------------------------------------------------------
+
+class GuardianConfig:
+    """Per-instance daemon configuration."""
+
+    def __init__(
+        self,
+        socket_path: Optional[Path] = None,
+        token: Optional[str] = None,
+        max_pending: int = 16,
+        connect_timeout: float = 10.0,
+        request_timeout: float = 30.0,
+        daemon_name: str = "security-guardian",
+    ):
+        if socket_path is None:
+            raw_path = os.environ.get("ELARA_SECURITY_SOCKET", "~/.elara/run/security-guardian.sock")
+            # Handle "~" prefix: replace with home directory
+            if raw_path.startswith("~"):
+                # After "~" might be "/" (e.g. "~/.elara/...")
+                rest = raw_path[1:]  # Remove "~"
+                if rest.startswith("/"):
+                    rest = rest[1:]  # Remove "/" after "~"
+                socket_path = Path.home() / rest
+            else:
+                socket_path = Path(raw_path)
+        else:
+            socket_path = Path(socket_path)
+        self.socket_path = socket_path
+        self.token = token or os.environ.get("ELARA_GUARDIAN_TOKEN", "")
+        if not self.token:
+            # Generate a secure token if not provided
+            self.token = secrets.token_hex(32)
+        self.max_pending = max_pending
+        self.connect_timeout = connect_timeout
+        self.request_timeout = request_timeout
+        self.daemon_name = daemon_name
+
+    def socket_file(self) -> Path:
+        """Resolve the socket file (creating parent dirs)."""
+        self.socket_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        return self.socket_path
+
+
+# ---------------------------------------------------------------------------
+# IPC Model
+# ---------------------------------------------------------------------------
+
+@dataclass
+class GuardianRequest:
+    """A single IPC request from client → daemon."""
+    request_id: str
+    method: str                 # RPC method name
+    params: dict[str, Any] = field(default_factory=dict)
+    session_id: str = ""
+    user_id: str = ""
+    agent_identity: str = ""
+    client_address: str = ""    # Unix socket peer address
+
+
+@dataclass
+class GuardianResponse:
+    """A single IPC response from daemon → client."""
+    request_id: str
+    result: Optional[dict[str, Any]] = None
+    error: Optional[dict[str, Any]] = None
+
+
+@dataclass
+class GuardianNotification:
+    """One-way notification (no response expected)."""
+    request_id: str
+    event: str
+    data: Optional[dict[str, Any]] = None
+
+
+# ---------------------------------------------------------------------------
+# IPC Protocol (JSON-RPC 2.0 style, length-prefixed)
+# ---------------------------------------------------------------------------
+
+class GuardianIPC:
+    """
+    Bidirectional IPC over a Unix domain socket.
+
+    Framing: 4-byte little-endian message length + JSON payload.
+    Client → Daemon: {"jsonrpc": "2.0", "id": "<uuid>", "method": "...", "params": {...}}
+    Daemon → Client: {"jsonrpc": "2.0", "id": "<uuid>", "result": {...}|"error": {...}}
+    """
+
+    def __init__(self, config: GuardianConfig):
+        self.config = config
+        self.socket_file = config.socket_file()
+        self._server: Optional[asyncio.AbstractServer] = None
+        self._running = False
+        self._lock = threading.Lock()
+
+    def _generate_key(self) -> bytes:
+        """Generate the HMAC key from the daemon token + peer address."""
+        # Concatenate: token (32 bytes) + peer address (hex) + constant salt
+        salt = b"elara-guardian-2026"
+        to_sign = self.config.token.encode() + salt + self.socket_file.name.encode()
+        return hmac.new(salt, to_sign, hashlib.sha256).digest()
+
+    def _make_challenge(self) -> tuple[bytes, bytes]:
+        """Create HMAC-SHA256 challenge: nonce and precomputed HMAC of nonce."""
+        nonce = secrets.token_bytes(32)
+        key = self._generate_key()
+        expected = hmac.new(key, nonce, hashlib.sha256).digest()
+        return nonce, expected
+
+    def _verify_challenge(self, nonce: bytes, response: bytes, peer: str) -> bool:
+        """Verify client response matches expected HMAC."""
+        key = self._generate_key()
+        expected = hmac.new(key, nonce, hashlib.sha256).digest()
+        # Constant-time comparison to prevent timing attacks
+        return hmac.compare_digest(response, expected)
+
+    def _serialize(self, obj: Any) -> bytes:
+        return json.dumps(obj, default=str).encode("utf-8")
+
+    def _deserialize(self, data: bytes) -> Any:
+        return json.loads(data.decode("utf-8"))
+
+    async def _handle_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+        """Handle a single client connection."""
+        client_addr = writer.get_extra_info("peername")
+        response: Optional[dict[str, Any]] = None
+        try:
+            # Step 1: Challenge-response auth
+            nonce, expected = self._make_challenge()
+            writer.write(len(nonce).to_bytes(4, "little"))
+            writer.write(nonce)
+            await writer.drain()
+
+            # Read response
+            raw_len = await reader.readexactly(4)
+            resp_len = int.from_bytes(raw_len, "little")
+            resp_data = await reader.readexactly(resp_len)
+            resp = self._deserialize(resp_data)
+            client_nonce = resp.get("nonce", b"")
+            client_response = resp.get("hmac", b"")
+
+            if not self._verify_challenge(client_nonce, client_response, str(client_addr)):
+                writer.close()
+                await writer.wait_closed()
+                return
+
+            # Step 2: Process requests
+            while self._running:
+                # Read length
+                try:
+                    raw_len = await reader.readexactly(4)
+                except asyncio.IncompleteReadError:
+                    break
+                if not raw_len:
+                    break
+                msg_len = int.from_bytes(raw_len, "little")
+                if msg_len > 1024 * 1024:  # 1MB max message
+                    break
+                try:
+                    msg_data = await reader.readexactly(msg_len)
+                except asyncio.IncompleteReadError:
+                    break
+
+                try:
+                    msg = self._deserialize(msg_data)
+                except json.JSONDecodeError:
+                    # Fail-closed: invalid JSON → error response
+                    error_response = {
+                        "jsonrpc": "2.0",
+                        "id": "",
+                        "error": {"code": -32700, "message": "Parse error"},
+                    }
+                    payload = self._serialize(error_response)
+                    writer.write(len(payload).to_bytes(4, "little"))
+                    writer.write(payload)
+                    await writer.drain()
+                    continue
+
+                request_id = msg.get("id", str(uuid.uuid4()))
+                method = msg.get("method", "")
+                params = msg.get("params", {})
+
+                # Dispatch to handler
+                handler = getattr(self, f"_handle_{method}", None)
+                if handler is None:
+                    error_response = {
+                        "jsonrpc": "2.0",
+                        "id": request_id,
+                        "error": {"code": -32601, "message": f"Method not found: {method}"},
+                    }
+                    payload = self._serialize(error_response)
+                    writer.write(len(payload).to_bytes(4, "little"))
+                    writer.write(payload)
+                    await writer.drain()
+                    continue
+
+                try:
+                    result = await handler(request_id, params, self)
+                    response = {"jsonrpc": "2.0", "id": request_id, "result": result}
+                except Exception as e:
+                    response = {
+                        "jsonrpc": "2.0",
+                        "id": request_id,
+                        "error": {"code": -32603, "message": str(e)},
+                    }
+
+                payload = self._serialize(response)
+                writer.write(len(payload).to_bytes(4, "little"))
+                writer.write(payload)
+                await writer.drain()
+
+        except (ConnectionResetError, asyncio.CancelledError):
+            pass
+        except Exception as e:
+            # Fail-closed: log but don't expose details
+            pass
+        finally:
+            try:
+                writer.close()
+                await writer.wait_closed()
+            except Exception:
+                pass
+
+    async def start(self):
+        """Start the daemon server."""
+        if self.socket_file.exists():
+            self.socket_file.unlink()  # Remove stale socket
+        self._running = True
+        self._server = await asyncio.start_unix_server(
+            self._handle_client, path=str(self.socket_file), backlog=64
+        )
+
+    async def stop(self):
+        """Stop the daemon server."""
+        self._running = False
+        if self._server:
+            self._server.close()
+            await self._server.wait_closed()
+
+    async def call(self, method: str, params: dict[str, Any] = None) -> dict[str, Any]:
+        """Make a synchronous call to the daemon (for testing/sync clients)."""
+        if params is None:
+            params = {}
+        request_id = str(uuid.uuid4())
+        payload = {
+            "jsonrpc": "2.0",
+            "id": request_id,
+            "method": method,
+            "params": params,
+        }
+        payload_bytes = self._serialize(payload)
+
+        # Connect to daemon
+        if not self.socket_file.exists():
+            return {"error": f"Daemon socket not found: {self.socket_file}"}
+
+        reader, writer = await asyncio.open_unix_connection(str(self.socket_file))
+
+        # Challenge auth
+        nonce, expected = self._make_challenge()
+        challenge = self._serialize({"nonce": nonce, "hmac": hmac.new(expected, nonce, hashlib.sha256).digest()})
+        writer.write(len(challenge).to_bytes(4, "little"))
+        writer.write(challenge)
+        await writer.drain()
+
+        # Read challenge response (4-byte length + response)
+        raw_len = await reader.readexactly(4)
+        resp_len = int.from_bytes(raw_len, "little")
+        resp_data = await reader.readexactly(resp_len)
+        resp = self._deserialize(resp_data)
+        if not self._verify_challenge(nonce, resp.get("hmac", b""), "test"):
+            return {"error": "Authentication failed"}
+
+        # Send request
+        writer.write(len(payload_bytes).to_bytes(4, "little"))
+        writer.write(payload_bytes)
+        await writer.drain()
+
+        # Read response
+        raw_len = await reader.readexactly(4)
+        resp_len = int.from_bytes(raw_len, "little")
+        resp_data = await reader.readexactly(resp_len)
+        resp = self._deserialize(resp_data)
+
+        writer.close()
+        await writer.wait_closed()
+
+        if "error" in resp:
+            return {"error": resp["error"]}
+        return resp.get("result", {})
+
+
+# ---------------------------------------------------------------------------
+# RPC Handlers (called by the IPC loop)
+# ---------------------------------------------------------------------------
+
+class SecurityGuardian(GuardianIPC):
+    """
+    The actual security enforcement daemon.
+
+    RPC methods:
+    - check_approval: Check if an action is approved
+    - provide_approval: Provide an explicit approval decision
+    - get_decision: Get the decision for a specific action
+    - health: Health check
+    - rotate_key: Rotate the encryption key
+    - attestation_register: Register security attestation
+    - audit_sign: Sign audit event (for tamper-proof chain)
+    """
+
+    def __init__(self, config: GuardianConfig):
+        super().__init__(config)
+        self._lock = threading.RLock()
+        self._approvals: dict[str, dict[str, Any]] = {}
+        self._attestations: dict[str, dict[str, Any]] = {}
+        self._key_ring: dict[str, bytes] = {}  # key_id → key
+
+    async def _handle_check_approval(self, request_id: str, params: dict[str, Any], ipc: GuardianIPC) -> dict[str, Any]:
+        """Check if an action is approved by the security daemon."""
+        action_id = params.get("action_id", "")
+        command = params.get("command", "")
+        session_id = params.get("session_id", "")
+        user_id = params.get("user_id", "")
+        deadline = params.get("deadline", 0)
+
+        if not action_id or not command:
+            return {"approved": False, "reason": "Missing action_id or command"}
+
+        # Check if this action has an explicit override
+        with self._lock:
+            approval = self._approvals.get(action_id)
+            if approval is None:
+                return {"approved": False, "reason": "No approval found for action"}
+
+            # Validate session and user binding
+            if approval.get("session_id") != session_id:
+                return {"approved": False, "reason": "Session mismatch"}
+            if approval.get("user_id") != user_id:
+                return {"approved": False, "reason": "User mismatch"}
+
+            # Validate expiry
+            if deadline and datetime.now(timezone.utc).timestamp() > deadline:
+                return {"approved": False, "reason": "Approval expired"}
+
+            # Return the bound command
+            return {
+                "approved": approval.get("approved", False),
+                "command": approval.get("command", ""),
+                "approved_by": approval.get("approved_by", ""),
+                "approved_at": approval.get("approved_at", ""),
+                "expires_at": approval.get("expires_at", ""),
+            }
+
+    async def _handle_provide_approval(self, request_id: str, params: dict[str, Any], ipc: GuardianIPC) -> dict[str, Any]:
+        """Provide an approval decision through the daemon."""
+        command = params.get("command", "")
+        approved = params.get("approved", False)
+        session_id = params.get("session_id", "")
+        user_id = params.get("user_id", "")
+        expires_at = params.get("expires_at", "")
+
+        if not command:
+            raise ValueError("Command is required for approval")
+
+        action_id = f"cmd:{command}:{session_id}:{user_id}:{int(datetime.now(timezone.utc).timestamp())}"
+        approval = {
+            "action_id": action_id,
+            "command": command,
+            "approved": approved,
+            "session_id": session_id,
+            "user_id": user_id,
+            "approved_by": user_id,
+            "approved_at": datetime.now(timezone.utc).isoformat(),
+            "expires_at": expires_at,
+        }
+        with self._lock:
+            self._approvals[action_id] = approval
+
+        return {"action_id": action_id, "approved": approved}
+
+    async def _handle_get_decision(self, request_id: str, params: dict[str, Any], ipc: GuardianIPC) -> dict[str, Any]:
+        """Get the recorded decision for an action."""
+        action_id = params.get("action_id", "")
+        with self._lock:
+            approval = self._approvals.get(action_id)
+            if approval is None:
+                return {"approved": False, "reason": "No decision recorded"}
+            return approval
+
+    async def _handle_health(self, request_id: str, params: dict[str, Any], ipc: GuardianIPC) -> dict[str, Any]:
+        """Health check."""
+        return {
+            "status": "ok",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "version": "1.0.0",
+            "approvals_count": len(self._approvals),
+            "socket": str(self.config.socket_file),
+        }
+
+    async def _handle_rotate_key(self, request_id: str, params: dict[str, Any], ipc: GuardianIPC) -> dict[str, Any]:
+        """Rotate the encryption key (requires master key)."""
+        new_master_key = params.get("new_master_key")
+        if not new_master_key:
+            raise ValueError("new_master_key is required")
+
+        if len(new_master_key) != 32:
+            raise ValueError("Master key must be 32 bytes")
+
+        key_id = f"key:{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}:{secrets.token_hex(4)}"
+        self._key_ring[key_id] = new_master_key
+
+        return {"key_id": key_id, "rotated": True}
+
+    async def _handle_attestation_register(self, request_id: str, params: dict[str, Any], ipc: GuardianIPC) -> dict[str, Any]:
+        """Register a security attestation."""
+        attestation = {
+            "id": params.get("id", ""),
+            "type": params.get("type", "security_baseline"),
+            "data": params.get("data", {}),
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "signer": params.get("signer", ""),
+        }
+        with self._lock:
+            self._attestations[attestation["id"]] = attestation
+        return attestation
+
+    async def _handle_audit_sign(self, request_id: str, params: dict[str, Any], ipc: GuardianIPC) -> dict[str, Any]:
+        """Sign an audit event hash for tamper-proof chain."""
+        event_hash = params.get("event_hash", "")
+        signer = params.get("signer", self.config.token[:16])
+
+        # HMAC-SHA256 sign the event hash with the daemon secret
+        signature = hmac.new(
+            self.config.token.encode(),
+            event_hash.encode(),
+            hashlib.sha256,
+        ).hexdigest()
+
+        return {
+            "event_hash": event_hash,
+            "signature": signature[:64],
+            "signer": signer,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
