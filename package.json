@@ -1,5 +1,6 @@
 {
   "dependencies": {
-    "playcanvas": "^2.23.3"
+    "playcanvas": "^2.23.3",
+    "qrcode": "^1.5.4"
   }
 }

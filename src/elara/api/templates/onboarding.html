@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ELARA First-Run Setup</title>
+<style>
+:root {
+  --bg:#0b0f14; --panel:#141b26; --panel-2:#1c2636;
+  --ink:#e6edf3; --muted:#8b98a9; --accent:#3b82f6;
+  --ok:#10b981; --warn:#f59e0b; --err:#ef4444;
+  --border:#2a3a4f; --radius:10px;
+}
+* { box-sizing:border-box; }
+body { margin:0; font-family:"Segoe UI",system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--ink); min-height:100vh; }
+.app { max-width:720px; margin:0 auto; padding:24px 16px 64px; }
+header.top { display:flex; align-items:center; gap:12px; margin-bottom:20px; }
+.logo { font-size:22px; font-weight:800; letter-spacing:.5px; }
+.logo span { color:var(--accent); }
+.badge { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:1px; }
+.card { background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); padding:20px; margin-bottom:16px; }
+h1 { font-size:22px; margin:0 0 6px; }
+h2 { font-size:16px; margin:0 0 10px; }
+p { color:var(--muted); font-size:14px; line-height:1.5; margin:0 0 12px; }
+.step { display:none; }
+.step.active { display:block; }
+.step .step-num {
+  display:inline-flex; align-items:center; justify-content:center;
+  width:28px; height:28px; border-radius:50%; background:var(--panel-2); color:var(--muted);
+  font-size:12px; font-weight:700; margin-right:8px; margin-bottom:8px;
+}
+.step.active .step-num { background:var(--accent); color:#fff; }
+.step-title { font-weight:700; font-size:15px; margin-bottom:8px; }
+.grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+@media (max-width:600px) { .grid { grid-template-columns:1fr; } }
+.field { display:flex; flex-direction:column; gap:6px; }
+.field.wide { grid-column:1 / -1; }
+label { font-size:13px; color:var(--muted); font-weight:600; }
+input, select {
+  background:var(--panel-2); border:1px solid var(--border); color:var(--ink);
+  border-radius:8px; padding:10px 12px; font-size:14px; font-family:inherit;
+}
+input:focus, select:focus { outline:2px solid var(--accent); border-color:var(--accent); }
+.row { display:flex; gap:10px; align-items:center; margin-top:12px; flex-wrap:wrap; }
+.btn {
+  background:var(--accent); color:#fff; border:none; border-radius:8px;
+  padding:14px 18px; font-size:14px; font-weight:700; cursor:pointer; font-family:inherit;
+  min-height:48px;
+}
+.btn:hover { filter:brightness(1.08); }
+.btn.secondary { background:var(--panel-2); color:var(--ink); border:1px solid var(--border); }
+.btn.danger { background:var(--err); }
+.btn:disabled { opacity:.5; cursor:not-allowed; }
+.msg {
+  padding:10px 12px; border-radius:8px; font-size:13px; margin-bottom:12px; display:none;
+}
+.msg.show { display:block; }
+.msg.error { background:#2a1414; color:#f87171; border:1px solid #7f1d1d; }
+.msg.ok { background:#0f2a1a; color:#6ee7b7; border:1px solid #166534; }
+.progress { display:flex; gap:8px; margin-bottom:18px; flex-wrap:wrap; }
+.progress .dot {
+  flex:1; text-align:center; font-size:12px; color:var(--muted); padding:6px 8px;
+  border-radius:6px; font-weight:600;
+}
+.progress .dot.done { background:#0f2a1a; color:#6ee7b7; }
+.progress .dot.active { background:var(--panel-2); border:1px solid var(--border); color:var(--ink); }
+.status-banner { display:none; margin-bottom:14px; border-radius:8px; padding:12px 14px; font-size:14px; }
+.status-banner.show { display:block; }
+.status-banner.info { background:#0f2133; border:1px solid #2a4a7a; color:#93c5fd; }
+.status-banner.warn { background:#2a140a; border:1px solid #7f2a12; color:#fca5a5; }
+.status-banner.ok { background:#0f2a1a; border:1px solid #166534; color:#6ee7b7; }
+.summary { font-size:13px; color:var(--muted); }
+.summary b { color:var(--ink); }
+footer { text-align:center; color:var(--muted); font-size:12px; margin-top:28px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="logo">ELARA <span>·</span></div>
+    <span class="badge">first-run setup</span>
+  </header>
+
+  <div class="status-banner" id="statusBanner"></div>
+
+  <div class="progress" id="progress"></div>
+
+  <div class="card">
+    <div class="step active" data-step="welcome">
+      <h1>Welcome to ELARA</h1>
+      <p>This is your first run. Complete the setup below to get your personal AI assistant running on your machine.</p>
+      <div class="row">
+        <button class="btn" id="nextWelcome">Get started</button>
+      </div>
+    </div>
+
+    <div class="step" data-step="admin">
+      <div class="step-num">1</div>
+      <div class="step-title">First admin account</div>
+      <p>Create the account that will own this ELARA instance. You'll use it to sign in later.</p>
+      <div class="msg" id="adminMsg"></div>
+      <div class="grid">
+        <div class="field">
+          <label for="adminEmail">Email</label>
+          <input id="adminEmail" type="email" autocomplete="email" placeholder="you@example.com" />
+        </div>
+        <div class="field">
+          <label for="adminPassword">Password</label>
+          <input id="adminPassword" type="password" autocomplete="new-password" placeholder="At least 6 characters" />
+        </div>
+      </div>
+      <div class="grid">
+        <div class="field">
+          <label for="adminName">Display name</label>
+          <input id="adminName" type="text" maxlength="200" placeholder="Optional" />
+        </div>
+        <div class="field">
+          <label for="adminRole">Role</label>
+          <select id="adminRole">
+            <option value="admin">admin</option>
+            <option value="editor">editor</option>
+            <option value="viewer">viewer</option>
+          </select>
+        </div>
+      </div>
+      <div class="row">
+        <button class="btn" id="prevAdmin">Back</button>
+        <button class="btn" id="nextAdmin">Continue</button>
+      </div>
+    </div>
+
+    <div class="step" data-step="providers">
+      <div class="step-num">2</div>
+      <div class="step-title">LLM providers (optional)</div>
+      <p>ELARA works out of the box with a local Ollama model. Add your own provider keys here.</p>
+      <div class="msg" id="providersMsg"></div>
+      <div class="grid">
+        <div class="field">
+          <label for="ollamaUrl">Ollama URL</label>
+          <input id="ollamaUrl" type="text" placeholder="http://127.0.0.1:11434" />
+        </div>
+        <div class="field">
+          <label for="defaultModel">Default model</label>
+          <input id="defaultModel" type="text" placeholder="llama3.3:latest" />
+        </div>
+      </div>
+      <div class="row">
+        <button class="btn secondary" id="prevProviders">Back</button>
+        <button class="btn" id="nextProviders">Continue</button>
+      </div>
+    </div>
+
+    <div class="step" data-step="whatsapp">
+      <div class="step-num">3</div>
+      <div class="step-title">WhatsApp Link (recommended)</div>
+      <p>Scan the QR code with WhatsApp on your phone to enable messaging. You can skip this and use the dashboard directly.</p>
+      <div class="msg" id="waMsg"></div>
+      <div class="qr" style="background:var(--panel-2); border:1px solid var(--border); border-radius:10px; padding:14px; text-align:center; margin-bottom:12px;">
+        <div id="qr-status"><span style="display:inline-block; padding:3px 9px; border-radius:999px; font-size:12px; font-weight:600; background:#1e293b; color:#9aa7b4;">Not paired</span></div>
+        <div id="qr-image" style="margin-top:12px;"></div>
+        <div class="row" style="margin-top:12px; justify-content:center;">
+          <button class="btn secondary" id="waRefresh">Refresh QR</button>
+          <button class="btn" id="waRetry">Retry pairing</button>
+        </div>
+      </div>
+      <div class="row">
+        <button class="btn secondary" id="prevWA">Back</button>
+        <button class="btn secondary" id="nextWA">Skip (dashboard only)</button>
+      </div>
+    </div>
+
+    <div class="step" data-step="done">
+      <div class="step-num">5</div>
+      <div class="step-title">All set</div>
+      <p>Onboarding is complete. Your first admin account is ready.</p>
+      <p><a href="http://127.0.0.1:8000/ui/" target="_blank" style="color:var(--accent);">Dashboard: http://127.0.0.1:8000/ui/</a></p>
+      <div class="summary" id="doneSummary"></div>
+      <div class="row">
+        <button class="btn" id="openDash">Open Dashboard</button>
+        <button class="btn secondary" id="resetNow">Start over</button>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    The onboarding wizard is localhost-only. It is only reachable while the server binds to 127.0.0.1 (ELARA_HOST=127.0.0.1).
+  </footer>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  const $ = (s) => document.querySelector(s);
+  const steps = () => Array.from(document.querySelectorAll(".step"));
+  const showStep = (i) => {
+    steps().forEach((s, idx) => s.classList.toggle("active", idx === i));
+    renderProgress();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  function renderProgress() {
+    const els = [];
+    steps().forEach((s, idx) => {
+      const dot = document.createElement("span");
+      dot.className = "dot" + (s.classList.contains("active") ? " active" : (idx === steps().length - 1 ? " done" : ""));
+      dot.textContent = idx === 0 ? "Welcome" : (idx === 4 ? "Done" : "Step " + (idx + 1));
+      els.push(dot);
+    });
+    const bar = document.getElementById("progress");
+    while (bar.firstChild) bar.removeChild(bar.firstChild);
+    els.forEach((e) => bar.appendChild(e));
+  }
+
+  async function api(path, method = "GET", body) {
+    const opt = { method, headers: { "Content-Type": "application/json" } };
+    if (body !== undefined) opt.body = JSON.stringify(body);
+    const res = await fetch(path, opt);
+    const text = await res.text();
+    let data;
+    try { data = text ? JSON.parse(text) : {}; } catch { data = text; }
+    if (!res.ok) {
+      const msg = data?.detail || data?.error || "Request failed";
+      const el = document.getElementById(
+        method === "POST" && body?.email ? "adminMsg" :
+        method === "POST" && body?.ollamaUrl ? "providersMsg" :
+        "statusBanner"
+      );
+      if (el) { el.className = "msg show error"; el.textContent = typeof msg === "string" ? msg : JSON.stringify(msg); }
+      throw new Error(msg);
+    }
+    return data;
+  }
+
+  async function loadReady() {
+    try {
+      const data = await api("/onboarding/check_ready");
+      const b = document.getElementById("statusBanner");
+      if (data.ready) {
+        b.className = "status-banner show ok";
+        b.textContent = "Onboarding is complete. You can close this window.";
+      } else {
+        b.className = "status-banner show info";
+        const parts = [];
+        if (data.first_run) parts.push("This is a fresh install — complete the setup below.");
+        if (data.why_not_ready) parts.push(data.why_not_ready);
+        b.textContent = parts.join(" ");
+      }
+    } catch (e) {
+      const b = document.getElementById("statusBanner");
+      b.className = "status-banner show warn";
+      b.textContent = "Could not reach the onboarding service.";
+    }
+  }
+
+  let stepIndex = 0;
+  steps().forEach((s, i) => {
+    s.addEventListener("click", (e) => { if (e.target.tagName !== "BUTTON") showStep(i); })
+  });
+
+  document.getElementById("nextWelcome").addEventListener("click", () => showStep(1));
+  document.getElementById("prevAdmin").addEventListener("click", () => showStep(0));
+  document.getElementById("nextAdmin").addEventListener("click", async () => {
+    const email = $("#adminEmail").value.trim();
+    const password = $("#adminPassword").value;
+    const name = $("#adminName").value.trim();
+    const role = $("#adminRole").value;
+    const msg = $("#adminMsg");
+    msg.className = "msg";
+    if (!email || !password) { msg.textContent = "Email and password are required."; msg.className = "msg show error"; return; }
+    if (password.length < 6) { msg.textContent = "Password must be at least 6 characters."; msg.className = "msg show error"; return; }
+    try {
+      await api("/onboarding/complete", "POST", { email, password, name, role });
+      showStep(2);
+    } catch (e) { /* error shown by api */ }
+  });
+  document.getElementById("prevProviders").addEventListener("click", () => showStep(1));
+  document.getElementById("nextProviders").addEventListener("click", async () => {
+    const ollama = $("#ollamaUrl").value.trim();
+    const model = $("#defaultModel").value.trim();
+    const payload = {};
+    if (ollama) payload.ollama_url = ollama;
+    if (model) payload.default_model = model;
+    const msg = $("#providersMsg");
+    msg.className = "msg";
+    try {
+      await api("/onboarding/complete", "POST", { providers: payload });
+      showStep(3);
+    } catch (e) { /* error shown by api */ }
+  });
+
+  // WhatsApp step
+  let waPolling = false;
+  let waPollId = "";
+
+  async function loadWA() {
+    if (waPolling) return;
+    waPolling = true;
+    try {
+      const data = await api("/onboarding/whatsapp/status");
+      renderWA(data);
+      if (data.state === "waiting") {
+        startWAPoll();
+      }
+    } catch (e) {
+      renderWA({ state: "error", error_detail: "Could not reach WhatsApp service" });
+    } finally {
+      waPolling = false;
+    }
+  }
+
+  function renderWA(data) {
+    const statusEl = $("#qr-status");
+    const imgEl = $("#qr-image");
+    if (data.state === "linked") {
+      statusEl.innerHTML = '<span style="display:inline-block;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:600;background:#0f3d2e;color:#6ee7b7;">Linked ✓</span>';
+      imgEl.innerHTML = "";
+    } else if (data.state === "waiting" && data.qr) {
+      statusEl.innerHTML = '<span style="display:inline-block;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:600;background:#3c2c0a;color:#fbbf24;">Waiting for scan…</span>';
+      imgEl.innerHTML = '<img src="' + data.qr + '" style="max-width:220px;max-height:220px;">';
+    } else if (data.state === "error") {
+      statusEl.innerHTML = '<span style="display:inline-block;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:600;background:#3a1418;color:#f87171;">Error: ' + (data.error_detail || "unknown") + '</span>';
+      imgEl.innerHTML = "";
+    } else {
+      statusEl.innerHTML = '<span style="display:inline-block;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:600;background:#1e293b;color:#9aa7b4;">Not paired</span>';
+      imgEl.innerHTML = "";
+    }
+  }
+
+  function startWAPoll() {
+    const poll = async () => {
+      try {
+        const res = await fetch("/onboarding/whatsapp/qr");
+        if (res.ok) {
+          const data = await res.json();
+          if (data.qr) {
+            const b = $("#waMsg");
+            b.className = "msg show ok";
+            b.textContent = "QR ready — scan with WhatsApp";
+            renderWA({ state: "waiting", qr: data.qr });
+            waPollId = data.polling_id || "";
+            setTimeout(poll, 3000);
+            return;
+          }
+        }
+      } catch (e) { /* ignore */ }
+      // If no QR, check status
+      try {
+        const data = await api("/onboarding/whatsapp/status");
+        if (data.state === "linked") {
+          renderWA(data);
+          const b = $("#waMsg");
+          b.className = "msg show ok";
+          b.textContent = "WhatsApp linked successfully!";
+        } else if (data.state === "error") {
+          renderWA(data);
+          const b = $("#waMsg");
+          b.className = "msg show error";
+          b.textContent = "Error: " + (data.error_detail || "unknown");
+        } else {
+          setTimeout(poll, 3000);
+        }
+      } catch (e) {
+        setTimeout(poll, 3000);
+      }
+    };
+    poll();
+  }
+
+  $("#waRefresh").addEventListener("click", async () => {
+    try {
+      const res = await fetch("/onboarding/whatsapp/qr");
+      if (res.ok) {
+        const data = await res.json();
+        if (data.qr) renderWA({ state: "waiting", qr: data.qr });
+      }
+    } catch (e) { /* ignore */ }
+  });
+
+  $("#waRetry").addEventListener("click", async () => {
+    try {
+      const data = await api("/onboarding/whatsapp/retry", "POST");
+      renderWA(data);
+      startWAPoll();
+    } catch (e) { /* error shown by api */ }
+  });
+
+  document.getElementById("prevWA").addEventListener("click", () => showStep(2));
+  document.getElementById("nextWA").addEventListener("click", () => showStep(4));
+
+  document.getElementById("openDash").addEventListener("click", () => {
+    window.open("http://127.0.0.1:8000/ui/", "_blank");
+  });
+  document.getElementById("resetNow").addEventListener("click", async () => {
+    if (!confirm("Reset onboarding and start over?")) return;
+    try {
+      await api("/onboarding/reset", "POST", { confirm: true });
+      location.reload();
+    } catch (e) { /* error shown by api */ }
+  });
+
+  loadReady();
+  showStep(0);
+})();
+</script>
+</body>
+</html>

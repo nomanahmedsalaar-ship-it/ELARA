@@ -832,4 +832,92 @@ class TestNegativeControls:
             if f.suffix == ".log" or f.name.startswith("audit.log"):
                 content = f.read_bytes()
                 assert key_material not in content
-                assert key_hex.encode() not in content
+                assert key_hex.encode() not in content        
+    def test_query_string_secrets_redacted(self):
+        """Query string secrets in URL/command targets are redacted.
+
+        Verifies that API keys, JWTs, and passwords in query strings
+        are redacted before being written to the audit log.
+        """
+        from elara.security.audit import create_audit_logger
+
+        import tempfile
+        from pathlib import Path
+        tmpdir = Path(tempfile.mkdtemp())
+        try:
+            logger = create_audit_logger(log_path=tmpdir / 'audit.log')
+            logger._enabled = True
+
+            import secrets
+            api_key = 'sk-devel-' + secrets.token_hex(6)
+            jwt = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJzdGVpcCIsImV4cCI6MTUxNjIzOTAyMn0.' + secrets.token_hex(6)
+            password = 'secretpass_' + secrets.token_hex(6)
+            target = 'psql://user:' + password + '@db.host:5432/dbname'
+
+            logger.log('api_request', {
+                'target': 'GET /api/data?api_key=' + api_key + '&format=json',
+            })
+            logger.log('api_request', {
+                'target': 'POST /login?token=' + jwt,
+            })
+            logger.log('terminal', {
+                'target': target,
+            })
+
+            raw = (tmpdir / 'audit.log').read_text()
+
+            assert api_key not in raw, 'API key not redacted'
+            assert jwt not in raw, 'JWT not redacted'
+            assert password not in raw, 'Password not redacted'
+            assert '[REDACTED]' in raw, 'No REDACTED marker found in log'
+        finally:
+            import shutil
+            shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+
+
+
+
+class TestA6OrphanPruning:
+    def test_a6_prunes_orphan_files_beyond_max_files(self, audit_dir, dev_key_provider):
+        """Rotated files beyond max_files are removed on rotation.
+
+        Simulates a prior misconfiguration that left audit.log.12 etc.
+        After rotation, only max_files total files survive.
+        """
+        from elara.log.audit_writer import AuditLogWriter
+
+        # Pre-create orphan rotated files (mimics leftover state).
+        for i in range(12, 20):
+            (audit_dir / f"audit.log.{i}").write_text("garbage\n")
+
+        w = AuditLogWriter(
+            directory=str(audit_dir),
+            max_bytes=200,
+            max_files=5,
+            key_provider=dev_key_provider,
+            dev_mode=True,
+        )
+
+        # Fill the primary then force rotation several times.
+        for i in range(40):
+            w.record(
+                event_type="fill",
+                actor={"type": "system", "id": "sys", "session": "", "role": ""},
+                action="fill",
+                target=f"t{i:03d}",
+                outcome={"success": True},
+            )
+        w.close()
+
+        log_files = [
+            f
+            for f in audit_dir.glob("audit.log*")
+            if f.name != "chain.meta.json"
+        ]
+        # Only the max_files most recent rotated files may remain (index < max_files),
+        # plus the primary audit.log. Orphan rotated files (index >= max_files) are gone.
+        assert len(log_files) <= 5
+        for f in log_files:
+            assert f.name != "audit.log.5"

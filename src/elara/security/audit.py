@@ -116,19 +116,164 @@ class AuditLogger:
     
     @staticmethod
     def _redact_sensitive(details: dict) -> dict:
-        """Redact sensitive fields from log entry."""
+        """Redact sensitive fields from log entry with expanded coverage."""
         if details is None:
             return {}
         
-        sensitive_keys = {"password", "secret", "api_key", "token", "credential"}
+        from urllib.parse import urlparse, parse_qs
+        import re
+
+        # JWT pattern: three base64url segments separated by dots
+        JWT_PATTERN = re.compile(r'[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+')
+
+        def redact_query_params(value: str) -> str:
+            """Redact query string parameters from URLs that contain sensitive data."""
+            if not isinstance(value, str):
+                return value
+            try:
+                parsed = urlparse(value)
+                if parsed.query:
+                    params = parse_qs(parsed.query)
+                    # Redact known sensitive params
+                    sensitive_params = {
+                        'key', 'api_key', 'token', 'password', 'secret',
+                        'credential', 'pin', 'passcode', 'jwt'
+                    }
+                    new_params = {}
+                    for k, v in params.items():
+                        if k.lower() in sensitive_params:
+                            new_params[k] = ['[REDACTED]']
+                        else:
+                            new_params[k] = v
+                    # Rebuild query string manually to avoid double-encoding
+                    parts = []
+                    for k, v in new_params.items():
+                        if isinstance(v, list):
+                            for item in v:
+                                parts.append(f"{k}={item}")
+                        else:
+                            parts.append(f"{k}={v}")
+                    new_query = "&".join(parts)
+                    return parsed._replace(query=new_query).geturl()
+            except Exception:
+                pass
+            return value
+
+        def redact_jwt_in_value(value: str) -> str:
+            """Redact JWT patterns found in string values.
+            Covers: JWT at start, after space, after Bearer prefix."""
+            if not isinstance(value, str):
+                return value
+            # Strip "Bearer " prefix if present, then check for JWT
+            stripped = value
+            if stripped.startswith('Bearer '):
+                stripped = stripped[7:]
+            
+            # Find and replace JWT patterns
+            matches = JWT_PATTERN.findall(stripped)
+            if matches:
+                redacted = stripped
+                for match in matches:
+                    redacted = redacted.replace(match, '[REDACTED]')
+                # Put back "Bearer " prefix if it was originally there
+                if value.startswith('Bearer '):
+                    redacted = 'Bearer ' + redacted
+                return redacted
+            
+            # Also check the full original value (in case JWT is at start without Bearer)
+            matches2 = JWT_PATTERN.findall(value)
+            if matches2:
+                redacted = value
+                for match in matches2:
+                    redacted = redacted.replace(match, '[REDACTED]')
+                return redacted
+            
+            return value
+
+        def redact_url_credentials(value: str) -> str:
+            """Redact credentials from database/URL connection strings."""
+            if not isinstance(value, str):
+                return value
+            # Expanded URL protocols beyond postgresql/mysql/redis/mongodb
+            url_protocols = [
+                'postgresql', 'mysql', 'mysql2', 'mariadb', 'postgres',
+                'redis', 'rediss',
+                'mongodb', 'mongo', 'mongosh',
+                'sqlite', 'sqlite3',
+                'ftp', 'sftp',
+                'smb', 'cifs',
+                'psql',
+            ]
+            for protocol in url_protocols:
+                # Match protocol://user:pass@host and protocol://:password@host patterns
+                pattern = rf'{protocol}://([^:@/]*):?([^@]+)@'
+                value = re.sub(pattern, f'{protocol}://[REDACTED]:[REDACTED]@', value)
+            return value
+
+        def redact_list_items(value):
+            """Redact sensitive items in lists."""
+            if isinstance(value, list):
+                return [redact_sensitive_item(item) for item in value]
+            return value
+
+        def redact_sensitive_item(value):
+            """Redact a single list item if it contains sensitive data."""
+            if isinstance(value, str):
+                # Check for JWT pattern (after stripping Bearer if present)
+                jwt_result = redact_jwt_in_value(value)
+                if jwt_result != value:
+                    return jwt_result
+                # Check if it's a URL with query params
+                try:
+                    parsed = urlparse(value)
+                    if parsed.scheme and parsed.query:
+                        redacted = redact_query_params(value)
+                        if redacted != value:
+                            return redacted
+                except Exception:
+                    pass
+                # Check for credential patterns in URL (covers mysql2, mysql, redis, mongodb, etc.)
+                if re.match(r'^(postgresql|mysql|mariadb|mongodb|redis|mysql2)://', value, re.IGNORECASE):
+                    redacted = redact_url_credentials(value)
+                    if redacted != value:
+                        return redacted
+            elif isinstance(value, dict):
+                return AuditLogger._redact_sensitive(value)
+            return value
+
+        sensitive_keys = {"password", "secret", "api_key", "token", "credential", "pin", "passcode", "otp"}
         result = {}
+        
         for key, value in details.items():
-            if key.lower() in sensitive_keys:
+            key_lower = key.lower()
+            
+            # 1. Key-based redaction - substring matching for broader coverage
+            if any(s in key_lower for s in ('password', 'secret', 'api_key', 'apikey', 'token', 'credential', 'pin', 'passcode', 'otp')):
                 result[key] = "[REDACTED]"
+            # 2. Explicit credential key patterns
+            elif key_lower in ('api_key', 'app_key', 'client_secret', 'auth_secret', 'access_token'):
+                result[key] = "[REDACTED]"
+            # 3. Dict values (recursive redaction)
             elif isinstance(value, dict):
                 result[key] = AuditLogger._redact_sensitive(value)
+            # 4. List values (redact each item)
+            elif isinstance(value, list):
+                result[key] = redact_list_items(value)
+            # 5. URL query string redaction (values containing '?')
+            elif isinstance(value, str) and '?' in value:
+                result[key] = redact_query_params(value)
+            # 6. URL protocol/credential redaction (before JWT check so protocol prefixes are handled)
+            elif isinstance(value, str) and (
+                value.startswith(('postgresql://', 'mysql://', 'mariadb://', 'mongodb://', 'redis://', 'mysql2://', 'psql://'))
+                or re.match(r'^(postgresql|mysql|mariadb|mongodb|redis|mysql2|psql)://', value, re.IGNORECASE)
+            ):
+                result[key] = redact_url_credentials(value)
+            # 7. JWT detection in string values (at start, after space, after Bearer)
+            elif isinstance(value, str):
+                result[key] = redact_jwt_in_value(value)
             else:
                 result[key] = value
+        
         return result
     
     def get_entries(self, event_type: Optional[str] = None, limit: int = 100) -> list[dict]:

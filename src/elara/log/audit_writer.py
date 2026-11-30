@@ -384,9 +384,35 @@ class AuditLogWriter:
         self._meta["primary_file"] = PRIMARY_FILENAME
         self._atomic_write_meta()
 
+        # Prune any rotated files that exceed the configured limit so the
+        # directory never accumulates orphaned logs beyond max_files.
+        self._prune_orphans()
+
         # Chain tail is now the last record of the oldest rotated file (audit.log.1)
         # which is now the previous primary
         self._chain_tail_hash = self._get_last_record_hmac(self.directory / "audit.log.1")
+
+    def _prune_orphans(self) -> None:
+        """Delete rotated files beyond the max_files boundary.
+
+        Only max_files total files (primary + max_files - 1 rotated) are kept.
+        Files that survived a prior misconfiguration are removed so orphans
+        cannot accumulate and bloat the audit directory. Scan-based: removes
+        any rotated file whose numeric index is >= max_files, independent of
+        whether lower-numbered rotated files are present.
+        """
+        for path in list(self.directory.iterdir()):
+            if not path.is_file():
+                continue
+            name = path.name
+            if not name.startswith(PRIMARY_FILENAME + "."):
+                continue
+            try:
+                index = int(name.rsplit(".", 1)[1])
+            except (ValueError, IndexError):
+                continue
+            if index >= self.max_files:
+                path.unlink()
 
     def _list_existing_files(self) -> list[str]:
         """List existing audit log files."""

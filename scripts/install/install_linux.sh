@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ELARA Linux Installer
-# Usage: curl -fsSL https://github.com/elara-ai/elara/releases/latest/download/install.sh | bash
-#        or: bash install.sh [options]
+# Usage: curl -fsSL https://github.com/elara-ai/elara/releases/latest/download/install_linux.sh | bash
+#        or: bash install_linux.sh [options]
 
 set -euo pipefail
 
@@ -537,6 +537,47 @@ EOF
     log_success "Systemd service installed"
 }
 
+install_bridge_service() {
+    if [[ "$NO_SERVICE" == "true" ]]; then
+        log_info "Skipping bridge service installation (--no-service)"
+        return 0
+    fi
+
+    log_step "Installing ELARA Bridge systemd service..."
+    local bridge_service_file="/etc/systemd/user/elara-bridge.service"
+
+    if [[ "$DRY_RUN" == "true" ]]; then
+        log_info "[DRY RUN] Would install bridge systemd service"
+        return 0
+    fi
+
+    cat > "$bridge_service_file" << EOF
+[Unit]
+Description=ELARA Bridge (WhatsApp Gateway)
+After=network-online.target elara-server.service
+Wants=network-online.target elara-server.service
+
+[Service]
+Type=simple
+ExecStart=${INSTALL_DIR}/current/.venv/bin/python -m elara.bridge.server
+Environment=ELARA_BRIDGE_HOST=0.0.0.0
+Environment=ELARA_BRIDGE_PORT=8765
+Environment=ELARA_GATEWAY_URL=http://127.0.0.1:8000
+Environment=ELARA_GATEWAY_WS_URL=ws://127.0.0.1:8000/ws/live
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target
+EOF
+
+    systemctl --user daemon-reload
+    systemctl --user enable elara-bridge.service
+    log_success "Bridge systemd service installed"
+}
+
 install_cli() {
     log_step "Installing CLI..."
     local cli_shim="${BIN_DIR}/elara"
@@ -751,6 +792,7 @@ main() {
     run_stage "providers"        configure_providers
     run_stage "credentials"      setup_credentials
     run_stage "service"          install_service
+    run_stage "bridge_service"   install_bridge_service
     run_stage "cli"              install_cli
     run_stage "health_checks"    health_checks
     run_stage "cleanup"          cleanup
@@ -785,6 +827,7 @@ ALL_STAGES=(
     "providers"
     "credentials"
     "service"
+    "bridge_service"
     "cli"
     "health_checks"
     "cleanup"

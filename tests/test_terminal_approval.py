@@ -40,7 +40,7 @@ class TestTerminalApprovalPolicy:
         )
 
         assert allowed is False
-        assert "requires explicit approval" in error
+        assert "daemon approval" in error or "requires explicit approval" in error
         assert "ApprovalManager" in error
 
     def test_policy_blocks_terminal_with_hardcoded_approval(self):
@@ -59,7 +59,7 @@ class TestTerminalApprovalPolicy:
         )
 
         assert allowed is False
-        assert "requires explicit approval" in error
+        assert "daemon approval" in error or "requires explicit approval" in error
 
     def test_policy_allows_terminal_with_real_approval_decision(self):
         """Test 3: Policy-level, real decision from ApprovalManager → allowed."""
@@ -103,7 +103,7 @@ class TestTerminalApprovalExecutor:
         )
 
         assert result.success is False
-        assert "requires explicit approval" in result.error
+        assert "daemon approval" in result.error or "requires explicit approval" in result.error
 
     def test_executor_executes_terminal_with_approval(self):
         """Test 5: Executor-level, approved → executes."""

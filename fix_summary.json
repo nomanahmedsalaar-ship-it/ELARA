@@ -1,0 +1,7 @@
+{
+  "fixed": true,
+  "changes": [
+    "Added dependencies=[Depends(_voice_auth_required)] to hologram_arrive endpoint",
+    "Added dependencies=[Depends(_voice_auth_required)] to hologram_dismiss endpoint"
+  ]
+}

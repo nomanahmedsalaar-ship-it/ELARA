@@ -1,0 +1,38 @@
+============================= test session starts ==============================
+platform linux -- Python 3.14.9, pytest-9.2.0, pluggy-1.7.0 -- /home/salaar/ELARA/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /home/salaar/ELARA
+configfile: pyproject.toml
+plugins: anyio-4.16.0
+collecting ... collected 22 items
+
+tests/test_api_server.py::test_health PASSED                             [  4%]
+tests/test_api_server.py::test_status_reports_online_ollama PASSED       [  9%]
+tests/test_api_server.py::test_status_reports_configured_gemini_model PASSED [ 13%]
+tests/test_api_server.py::test_status_reports_unreachable_ollama PASSED  [ 18%]
+tests/test_api_server.py::test_settings_loads_gemini_live_model PASSED   [ 22%]
+tests/test_api_server.py::test_chat_returns_response PASSED              [ 27%]
+tests/test_api_server.py::test_chat_request_rejects_empty_message PASSED [ 31%]
+tests/test_api_server.py::test_api_core_uses_configured_ollama_provider PASSED [ 36%]
+tests/test_api_server.py::test_api_core_uses_configured_gemini_provider PASSED [ 40%]
+tests/test_api_server.py::test_status_degraded_when_core_init_fails PASSED [ 45%]
+tests/test_api_server.py::test_status_degraded_when_engine_not_registered PASSED [ 50%]
+tests/test_api_server.py::test_visual_ready_returns_degraded_when_no_engine PASSED [ 54%]
+tests/test_api_server.py::test_visual_ready_returns_engine_when_registered PASSED [ 59%]
+tests/test_tools.py::test_tool_registry_register_and_get PASSED          [ 63%]
+tests/test_tools.py::test_tool_registry_lists_tools PASSED               [ 68%]
+tests/test_tools.py::test_tool_registry_rejects_duplicate_tools PASSED   [ 72%]
+tests/test_tools.py::test_tool_requires_name PASSED                      [ 77%]
+tests/test_delegation_bugs.py::test_execute_and_wait_handles_outcome_without_result_attr PASSED [ 81%]
+tests/test_delegation_bugs.py::test_execute_plan_no_longer_mutates_frozen_subtask PASSED [ 86%]
+tests/test_delegation_bugs.py::test_new_tool_starts_without_stale_snapshot PASSED [ 90%]
+tests/test_delegation_bugs.py::test_create_output_includes_metadata PASSED [ 95%]
+tests/test_delegation_bugs.py::test_wait_output_includes_timestamps PASSED [100%]
+
+=============================== warnings summary ===============================
+.venv/lib/python3.14/site-packages/google/genai/types.py:42
+  /home/salaar/ELARA/.venv/lib/python3.14/site-packages/google/genai/types.py:42: DeprecationWarning: '_UnionGenericAlias' is deprecated and slated for removal in Python 3.17
+    VersionedUnionType = Union[builtin_types.UnionType, _UnionGenericAlias]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== 22 passed, 1 warning in 2.06s =========================

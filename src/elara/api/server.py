@@ -176,7 +176,6 @@ app.add_middleware(
 # ---------------------------------------------------------------------------
 _API_KEY = os.environ.get("ELARA_API_KEY", "")
 _DEV_MODE = os.environ.get("ELARA_DEV_MODE", "false").lower() == "true"
-_DISABLE_AUTH = os.environ.get("ELARA_DISABLE_AUTH", "false").lower() in ("1", "true", "yes", "yes")
 
 
 def _is_public_endpoint(path: str) -> bool:
@@ -204,9 +203,7 @@ def _is_dev_localhost(request):
 
 
 def _auth_enabled() -> bool:
-    """Return True if auth is required. ELARA_DISABLE_AUTH=true disables all auth."""
-    if _DISABLE_AUTH:
-        return False
+    """Return True if auth is required. Dev mode localhost bypass only."""
     if _is_dev_localhost(request):
         return False
     return True
@@ -225,10 +222,9 @@ async def api_key_middleware(request: Request, call_next):
     # When ELARA_API_KEY is unset, requests must still carry a credential
     # (Bearer or X-API-Key) so route-level JWT gates can decide.
     # In dev mode (ELARA_DEV_MODE=true), allow localhost to bypass auth for /v1/*
-    # ELARA_DISABLE_AUTH=true disables auth entirely (LAN access)
     protected_prefixes = ("/v1/", "/static/")
     if request.url.path.startswith(protected_prefixes):
-        # Skip auth when disabled via env var
+        # Auth is always enforced now; no global disable env var
         if not _auth_enabled():
             return await call_next(request)
         # Old dev-mode localhost bypass

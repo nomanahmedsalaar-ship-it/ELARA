@@ -24,23 +24,28 @@ _PWD_PATTERN = re.compile(
     re.VERBOSE,
 )
 
-# Tokens/API keys: api_key = "secret12345678" or Authorization: Bearer ...
+# Tokens/API keys: api_key = "secret12345678" or api_key=secret12345678
 _TOKEN_PATTERN = re.compile(
     r"""(?i)
     (
-        (api[_ -]?key|auth[_ -]?token|access[_ -]?token|refresh[_ -]?token|secret|token|bearer)
-        \s*[=:]\s*['"][^'"]{8,}['"]
+        api[_ -]?key|auth[_ -]?token|access[_ -]?token|refresh[_ -]?token
     )
+    \s*[=:]?\s*['"](?P<quoted>[^'"]{8,})['"]
+    |
+    (
+        api[_ -]?key|auth[_ -]?token|access[_ -]?token|refresh[_ -]?token
+    )
+    \s*[=:]?\s*(?P<unquoted>\S+)
     """,
     re.VERBOSE,
 )
 
-# Connection strings/URLs with credentials: postgresql://user:pass@host/db
+# Connection strings/URLs with credentials: postgresql://user:***@host/db
 _URL_CREDS_PATTERN = re.compile(
     r"""(?i)
     (
         (mongodb(?:\+srv)?://|postgres(?:ql)?://|mysql://|redis://)
-        [^:\s/]+:\*\*[^@\s]+@
+        [^:\s/]+:[^@\s]+@
     )
     """,
     re.VERBOSE,
@@ -73,7 +78,7 @@ _PRIVATE_KEY_PATTERN = re.compile(
 # JWTs: eyJ... (three base64url segments separated by dots)
 _JWT_PATTERN = re.compile(
     r"""(?i)
-    \.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.?[A-Za-z0-9_-]*
+    (?<![\w.-])eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.?[A-Za-z0-9_-]*
     """,
     re.VERBOSE,
 )
@@ -184,19 +189,19 @@ def _redact_string(text: str, max_len: int) -> str:
     result = _GCP_KEY_PATTERN.sub("[REDACTED]", result)
 
     # Replace URL credentials
-    result = _URL_CREDS_PATTERN.sub(r"\1***REDACTED***@", result)
+    result = _URL_CREDS_PATTERN.sub(r"\2***REDACTED***@", result)
 
     # Replace tokens/api keys
-    result = _TOKEN_PATTERN.sub(r"\1=[REDACTED]", result)
+    result = _TOKEN_PATTERN.sub("=[REDACTED]", result)
 
     # Replace passwords
-    result = _PWD_PATTERN.sub(r"\1=[REDACTED]", result)
+    result = _PWD_PATTERN.sub("=[REDACTED]", result)
 
     # Replace long secrets
-    result = _LONG_SECRET_PATTERN.sub(r"\1=[REDACTED]", result)
+    result = _LONG_SECRET_PATTERN.sub("=[REDACTED]", result)
 
     # Replace OTP codes
-    result = _OTP_PATTERN.sub(r"\1=[REDACTED]", result)
+    result = _OTP_PATTERN.sub("=[REDACTED]", result)
 
     return result
 

@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ELARA Setup &middot; First-Run Wizard</title>
+<link rel="stylesheet" href="/onboarding/onboarding.css">
+</head>
+<body>
+<div class="wizard" id="wizard">
+  <header class="wizard-header">
+    <div class="wizard-logo">
+      <span class="logo-mark">EL</span>
+      <span class="logo-text">ELARA</span>
+    </div>
+    <div class="wizard-title">First-Run Setup</div>
+    <div class="wizard-sub">From installation to your first assistant answer</div>
+  </header>
+
+  <div class="stepper" id="stepper"></div>
+
+  <div class="panel-frame">
+    <div class="panel" id="panel-environment">
+      <h1>Environment &amp; Installation</h1>
+      <p class="lead">We verify your installation and network, then confirm the dashboard will run on your machine.</p>
+      <div class="stats" id="stats"></div>
+      <p class="muted" id="env-note"></p>
+      <div class="actions">
+        <button class="primary" id="btn-next-env" disabled>Next: Dashboard</button>
+      </div>
+    </div>
+
+    <div class="panel hidden" id="panel-dashboard">
+      <h1>Localhost Dashboard</h1>
+      <p class="lead">Your assistant runs on your own machine. First recommended default: <b>http://127.0.0.1:8000/ui/</b> — nothing is exposed to your network.</p>
+      <div class="grid">
+        <div class="stat">
+          <div class="k">Dashboard URL</div>
+          <div class="v" id="dash-url">http://127.0.0.1:8000/ui/</div>
+        </div>
+        <div class="stat">
+          <div class="k">Auto-launch browser</div>
+          <label class="switch"><input type="checkbox" id="auto-launch"><span class="track"></span></label>
+        </div>
+      </div>
+      <div class="actions">
+        <button class="primary" id="btn-open-dash">Open Dashboard</button>
+        <button class="secondary" id="btn-next-dash">Next: AI Provider</button>
+      </div>
+    </div>
+
+    <div class="panel hidden" id="panel-ai">
+      <h1>AI Provider Setup</h1>
+      <p class="lead">ELARA works best with a local model. Start with <b>FreeLLMAPI</b> or <b>Ollama</b> (both free and local). Optional paid <b>Gemini</b> requires your own key.</p>
+      <div class="cards" id="providers">
+        <div class="card">
+          <div class="card-title">FreeLLMAPI (recommended)</div>
+          <div class="card-body">Local OpenAI-compatible server. No external calls.</div>
+          <div class="row"><label>Base URL: <input type="text" id="flm-url" value="http://127.0.0.1:3001/v1"></label></div>
+          <div class="row"><label>Model: <input type="text" id="flm-model" value="auto"></label></div>
+        </div>
+        <div class="card">
+          <div class="card-title">Ollama</div>
+          <div class="card-body">Run models locally via Ollama.</div>
+          <div class="row"><label>Ollama URL: <input type="text" id="oll-url" value="http://127.0.0.1:11434"></label></div>
+        </div>
+        <div class="card">
+          <div class="card-title">Gemini (optional, paid)</div>
+          <div class="card-body">Requires a Google AI API key.</div>
+          <div class="row"><label>API key: <input type="password" id="gem-key" placeholder="sk-..."></label></div>
+        </div>
+      </div>
+      <p class="muted" id="ai-note"></p>
+      <div class="actions">
+        <button class="primary" id="btn-next-ai" disabled>Next: WhatsApp</button>
+      </div>
+    </div>
+
+    <div class="panel hidden" id="panel-whatsapp">
+      <h1>Connect WhatsApp (Recommended)</h1>
+      <p class="lead">Link your phone to chat with ELARA over WhatsApp. A <b>real</b> pairing QR is generated from the project's WhatsApp worker — scan it with your phone.</p>
+      <div class="status-bar" id="wa-status">
+        <span class="badge badge-na" id="wa-badge">Not started</span>
+        <div id="wa-detail"></div>
+      </div>
+      <div class="qr" id="wa-qr"></div>
+      <div class="actions">
+        <button class="secondary" id="btn-skip-wa">Not now — Dashboard only</button>
+      </div>
+    </div>
+
+    <div class="panel hidden" id="panel-complete">
+      <h1>Ready</h1>
+      <p class="lead">Your ELARA assistant is installed and ready.</p>
+      <div class="row">
+        <button class="primary" id="btn-open-cmd">Open Command Center</button>
+        <button class="secondary" id="btn-restart">Run Setup Again</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="/onboarding/onboarding.js"></script>
+</body>
+</html>

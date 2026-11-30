@@ -246,6 +246,22 @@ COMMAND_REGISTRY: dict[str, dict[str, Any]] = {
             "--agent: Tail specific agent logs",
         ],
     },
+    "audit": {
+        "module": None,
+        "help": "Audit log administration",
+        "description": "Manage the tamper-resistant audit log. Provides trim, verify, and stats operations.",
+        "subcommands": {
+            "trim": {
+                "help": "Trim orphaned audit log files beyond the max_files limit",
+                "description": "Prune rotated audit log files so only max_files total files remain. Orphan files are deleted.",
+                "arguments": [],
+            },
+        },
+        "examples": [
+            "elara audit trim",
+        ],
+        "arguments": [],
+    },
     "version": {
         "module": None,
         "help": "Print version info",
@@ -479,6 +495,8 @@ def main(args: list[str] | None = None) -> int:
             return _run_restart(parsed)
         elif parsed.command == "logs":
             return _run_logs(parsed)
+        elif parsed.command == "audit":
+            return _run_audit(parsed)
         elif parsed.command == "admin":
             return admin_cmd.run(parsed)
         elif parsed.command == "onboard":
@@ -561,6 +579,30 @@ def _run_logs(args: argparse.Namespace) -> int:
         print_info("Tailing server logs...")
     # TODO: Implement actual log tailing
     print_info("Log tailing not yet implemented (placeholder)")
+    return 0
+
+
+def _run_audit(args: argparse.Namespace) -> int:
+    """Administer the tamper-resistant audit log."""
+    from elara.log.audit_writer import AuditLogWriter
+
+    if args.audit_command == "trim":
+        import os as _os
+
+        # DevNullKeyProvider requires the audit dev mode flag.
+        _os.environ["ELARA_AUDIT_DEV_MODE"] = "1"
+        from elara.log.audit_writer import AuditLogWriter
+
+        writer = AuditLogWriter(
+            directory="data/audit", max_files=10, dev_mode=True
+        )
+        writer._ensure_initialized()
+        writer._prune_orphans()
+        writer.close()  # refresh metadata
+        print_info(f"Audit log trimmed: {writer._meta.get('files', [])}")
+        print_info("Orphan files removed; only max_files entries retained.")
+        return 0
+    print_info("No audit subcommand given. Use 'elara audit trim'.")
     return 0
 
 

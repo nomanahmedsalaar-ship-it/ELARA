@@ -614,6 +614,11 @@
           if (userNameEl) userNameEl.textContent = auth.username || "User";
           const userNameDesktop = $("#userNameDesktop");
           if (userNameDesktop) userNameDesktop.textContent = auth.username || "User";
+        } else {
+          const userNameEl = $("#userName");
+          if (userNameEl) userNameEl.textContent = "Login";
+          const userNameDesktop = $("#userNameDesktop");
+          if (userNameDesktop) userNameDesktop.textContent = "Login";
         }
       } catch (_) {}
       this.renderVersion();
@@ -1157,6 +1162,32 @@
 
     // Mobile menu button
     $("#mobileMenuBtn")?.addEventListener("click", toggleMobileNav);
+
+    // User menu dropdown (desktop + mobile)
+    function setupUserMenu() {
+      const triggers = [
+        { trigger: $("#userMenuTrigger"), dropdown: $("#userDropdown") },
+        { trigger: $("#userMenuTriggerDesktop"), dropdown: $("#userDropdownDesktop") },
+      ];
+      triggers.forEach(({ trigger, dropdown }) => {
+        if (!trigger || !dropdown) return;
+        trigger.addEventListener("click", (e) => {
+          e.stopPropagation();
+          dropdown.classList.toggle("open");
+          const expanded = dropdown.classList.contains("open");
+          trigger.setAttribute("aria-expanded", expanded);
+        });
+      });
+      // Close dropdown when clicking outside
+      document.addEventListener("click", (e) => {
+        if (!e.target.closest(".user-menu") && !e.target.closest(".user-menu-desktop")) {
+          $(".user-dropdown.open")?.classList.remove("open");
+          $("#userMenuTrigger")?.setAttribute("aria-expanded", "false");
+          $("#userMenuTriggerDesktop")?.setAttribute("aria-expanded", "false");
+        }
+      });
+    }
+    setupUserMenu();
 
     // Close mobile sidebar when clicking outside
     document.addEventListener("click", (e) => {

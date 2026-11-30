@@ -236,7 +236,7 @@ def hologram_state() -> dict[str, Any]:
     }
 
 
-@router.post("/hologram/arrive")
+@router.post("/hologram/arrive", dependencies=[Depends(_voice_auth_required)])
 def hologram_arrive() -> dict[str, Any]:
     """Commit an owner-presence arrival, triggered by a real owner signal.
 
@@ -256,7 +256,7 @@ def hologram_arrive() -> dict[str, Any]:
     }
 
 
-@router.post("/hologram/dismiss")
+@router.post("/hologram/dismiss", dependencies=[Depends(_voice_auth_required)])
 def hologram_dismiss() -> dict[str, Any]:
     """Deliberately dismiss the hologram (owner leaves, session ends)."""
     global hologram

@@ -369,21 +369,33 @@ class ExecuteCodeTool(Tool):
 
         limit = timeout if timeout and timeout > 0 else self.timeout
 
-        # Trusted-code gate: daemon approval required
-        code_hash = hashlib.sha256(code.encode("utf-8")).hexdigest()
-        token = self._gate.request_approval(
-            code_hash=code_hash,
-            workdir="/tmp",
-            timeout=limit,
-            user_id=arguments.get("user_id", "anonymous"),
-            session_id=arguments.get("session_id", "default"),
-        )
+        # Build sandbox if not provided - this also sets up workdir, applies
+        # resource limits, and requests daemon approval (trusted-code gate)
+        if self._sandbox is None:
+            self._sandbox = SeccompBpfSandbox(
+                timeout=limit,
+                user_id=arguments.get("user_id", "anonymous"),
+                session_id=arguments.get("session_id", "default"),
+            )
 
-        # Validate token
-        if not self._gate.validate_token(
+        # Validate code and request daemon approval via the sandbox build
+        code_hash = hashlib.sha256(code.encode("utf-8")).hexdigest()
+        build_result = self._sandbox.build(code)
+
+        # Check container readiness
+        if not build_result.get("container_ready", False):
+            return ToolResult(
+                success=False,
+                output="",
+                error="sandbox container not ready",
+            )
+
+        # Validate the token from the build result with the sandbox's gate
+        token = build_result.get("token")
+        if not self._sandbox._gate.validate_token(
             token=token,
             code_hash=code_hash,
-            workdir="/tmp",
+            workdir=build_result.get("workdir", "/tmp"),
             timeout=limit,
             user_id=arguments.get("user_id", "anonymous"),
             session_id=arguments.get("session_id", "default"),
@@ -394,19 +406,8 @@ class ExecuteCodeTool(Tool):
                 error="trusted-code gate: daemon approval required",
             )
 
-        # Build sandbox if not provided
-        if self._sandbox is None:
-            self._sandbox = SeccompBpfSandbox(
-                timeout=limit,
-                user_id=arguments.get("user_id", "anonymous"),
-                session_id=arguments.get("session_id", "default"),
-            )
-
-        # Prepare sandbox workdir (private perms)
-        workdir = self._sandbox._setup_workdir()
-
-        # Apply resource limits
-        self._sandbox._apply_resource_limits()
+        # Use the workdir from the build result
+        workdir = build_result.get("workdir", "/tmp")
 
         # Run the code inside the sandbox container
         try:

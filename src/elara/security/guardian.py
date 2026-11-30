@@ -24,6 +24,9 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
+
+logger = logging.getLogger(__name__)
 import os
 import secrets
 import socket
@@ -133,23 +136,24 @@ class GuardianIPC:
         self._running = False
         self._lock = threading.Lock()
 
-    def _generate_key(self) -> bytes:
+    def _generate_key(self, peer: str = "") -> bytes:
         """Generate the HMAC key from the daemon token + peer address."""
         # Concatenate: token (32 bytes) + peer address (hex) + constant salt
         salt = b"elara-guardian-2026"
-        to_sign = self.config.token.encode() + salt + self.socket_file.name.encode()
+        peer_hex = peer.encode().hex() if peer else b""
+        to_sign = self.config.token.encode() + salt + peer_hex.encode()
         return hmac.new(salt, to_sign, hashlib.sha256).digest()
 
-    def _make_challenge(self) -> tuple[bytes, bytes]:
+    def _make_challenge(self, peer: str = "") -> tuple[bytes, bytes]:
         """Create HMAC-SHA256 challenge: nonce and precomputed HMAC of nonce."""
         nonce = secrets.token_bytes(32)
-        key = self._generate_key()
+        key = self._generate_key(peer)
         expected = hmac.new(key, nonce, hashlib.sha256).digest()
         return nonce, expected
 
     def _verify_challenge(self, nonce: bytes, response: bytes, peer: str) -> bool:
         """Verify client response matches expected HMAC."""
-        key = self._generate_key()
+        key = self._generate_key(peer)
         expected = hmac.new(key, nonce, hashlib.sha256).digest()
         # Constant-time comparison to prevent timing attacks
         return hmac.compare_digest(response, expected)
@@ -166,7 +170,7 @@ class GuardianIPC:
         response: Optional[dict[str, Any]] = None
         try:
             # Step 1: Challenge-response auth
-            nonce, expected = self._make_challenge()
+            nonce, expected = self._make_challenge(str(client_addr))
             writer.write(len(nonce).to_bytes(4, "little"))
             writer.write(nonce)
             await writer.drain()
@@ -252,8 +256,14 @@ class GuardianIPC:
         except (ConnectionResetError, asyncio.CancelledError):
             pass
         except Exception as e:
-            # Fail-closed: log but don't expose details
-            pass
+            # Fail-closed: always send a structured JSON-RPC error so the
+            # client never blocks waiting for a response on an
+            # authorization-critical connection. Log the exception before
+            # denying.
+            self._log_guardian_error(
+                "client_error", {"error": f"{type(e).__name__}: {e}"}
+            )
+            self._send_jsonrpc_error(writer, "", -32603, "Internal error")
         finally:
             try:
                 writer.close()
@@ -277,6 +287,38 @@ class GuardianIPC:
             self._server.close()
             await self._server.wait_closed()
 
+    def _send_jsonrpc_error(
+        self, writer: asyncio.StreamWriter, request_id: str, code: int, message: str
+    ) -> None:
+        """Send a JSON-RPC 2.0 error response; best-effort, never raises."""
+        error_response = {
+            "jsonrpc": "2.0",
+            "id": request_id,
+            "error": {"code": code, "message": message},
+        }
+        try:
+            payload = self._serialize(error_response)
+            writer.write(len(payload).to_bytes(4, "little"))
+            writer.write(payload)
+            # Best-effort flush: the connection may already be half-closed.
+            try:
+                writer.drain()
+            except Exception:
+                pass
+        except Exception:
+            pass
+
+    def _log_guardian_error(self, event_type: str, details: dict[str, Any]) -> None:
+        """Log guardian-level errors to the audit trail (fail-closed)."""
+        try:
+            logger.warning(
+                "guardian_error event=%s detail=%s",
+                event_type,
+                json.dumps(details, default=str),
+            )
+        except Exception:
+            pass
+
     async def call(self, method: str, params: dict[str, Any] = None) -> dict[str, Any]:
         """Make a synchronous call to the daemon (for testing/sync clients)."""
         if params is None:
@@ -297,7 +339,7 @@ class GuardianIPC:
         reader, writer = await asyncio.open_unix_connection(str(self.socket_file))
 
         # Challenge auth
-        nonce, expected = self._make_challenge()
+        nonce, expected = self._make_challenge(str(self.socket_file))
         challenge = self._serialize({"nonce": nonce, "hmac": hmac.new(expected, nonce, hashlib.sha256).digest()})
         writer.write(len(challenge).to_bytes(4, "little"))
         writer.write(challenge)
@@ -421,10 +463,17 @@ class SecurityGuardian(GuardianIPC):
     async def _handle_get_decision(self, request_id: str, params: dict[str, Any], ipc: GuardianIPC) -> dict[str, Any]:
         """Get the recorded decision for an action."""
         action_id = params.get("action_id", "")
+        session_id = params.get("session_id", "")
+        user_id = params.get("user_id", "")
         with self._lock:
             approval = self._approvals.get(action_id)
             if approval is None:
                 return {"approved": False, "reason": "No decision recorded"}
+            # Validate session and user binding (fail-closed)
+            if approval.get("session_id") != session_id:
+                return {"approved": False, "reason": "Session mismatch"}
+            if approval.get("user_id") != user_id:
+                return {"approved": False, "reason": "User mismatch"}
             return approval
 
     async def _handle_health(self, request_id: str, params: dict[str, Any], ipc: GuardianIPC) -> dict[str, Any]:
