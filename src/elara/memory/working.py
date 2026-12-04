@@ -78,11 +78,19 @@ class WorkingMemory:
 
     def add(self, role: str, content: str, metadata: dict[str, Any] | None = None) -> None:
         with self._lock:
-            self._entries.append(
-                WorkingMemoryEntry(role=role, content=content, metadata=metadata or {})
-            )
-            self._trim()
-            self._persist()
+            if self._file_path is None:
+                self._entries.append(
+                    WorkingMemoryEntry(role=role, content=content, metadata=metadata or {})
+                )
+                self._trim()
+                return
+            with self._file_lock():
+                self._load_unlocked()
+                self._entries.append(
+                    WorkingMemoryEntry(role=role, content=content, metadata=metadata or {})
+                )
+                self._trim()
+                self._write_unlocked()
 
     def _trim(self) -> None:
         if len(self._entries) > self.max_entries:
@@ -97,6 +105,9 @@ class WorkingMemory:
 
     def get_entries(self) -> list[WorkingMemoryEntry]:
         with self._lock:
+            if self._file_path is not None:
+                with self._file_lock():
+                    self._load_unlocked()
             return list(self._entries)
 
     def get_recent(self, n: int) -> list[WorkingMemoryEntry]:
@@ -106,7 +117,10 @@ class WorkingMemory:
     def clear(self) -> None:
         with self._lock:
             self._entries.clear()
-            self._persist()
+            if self._file_path is None:
+                return
+            with self._file_lock():
+                self._write_unlocked()
 
     def to_context_string(self) -> str:
         with self._lock:
@@ -135,56 +149,65 @@ class WorkingMemory:
         if self._file_path is None:
             return
         with self._lock, self._file_lock():
-            if not self._file_path.exists():
-                return
-            try:
-                data = json.loads(self._file_path.read_text(encoding="utf-8"))
-                if not isinstance(data, list):
-                    raise ValueError("working memory must be a JSON list")
-                self._entries = [
-                    WorkingMemoryEntry(
-                        role=item["role"],
-                        content=item["content"],
-                        timestamp=datetime.fromisoformat(item["timestamp"]),
-                        metadata=item.get("metadata", {}),
-                    )
-                    for item in data
-                ]
-            except (OSError, KeyError, TypeError, json.JSONDecodeError) as exc:
-                raise ValueError(
-                    f"Unable to read ELARA working memory file: {self._file_path}"
-                ) from exc
+            self._load_unlocked()
+
+    def _load_unlocked(self) -> None:
+        if self._file_path is None or not self._file_path.exists():
+            self._entries = []
+            return
+        try:
+            data = json.loads(self._file_path.read_text(encoding="utf-8"))
+            if not isinstance(data, list):
+                raise ValueError("working memory must be a JSON list")
+            self._entries = [
+                WorkingMemoryEntry(
+                    role=item["role"],
+                    content=item["content"],
+                    timestamp=datetime.fromisoformat(item["timestamp"]),
+                    metadata=item.get("metadata", {}),
+                )
+                for item in data
+            ]
+        except (OSError, KeyError, TypeError, json.JSONDecodeError) as exc:
+            raise ValueError(
+                f"Unable to read ELARA working memory file: {self._file_path}"
+            ) from exc
 
     def _persist(self) -> None:
         if self._file_path is None:
             return
         with self._lock, self._file_lock():
-            self._file_path.parent.mkdir(parents=True, exist_ok=True)
-            encoded = json.dumps(
-                [self._entry_to_dict(entry) for entry in self._entries],
-                ensure_ascii=False,
-                indent=2,
-            ).encode("utf-8")
-            fd, temporary_name = tempfile.mkstemp(
-                prefix=f".{self._file_path.name}.",
-                suffix=".tmp",
-                dir=self._file_path.parent,
-            )
+            self._write_unlocked()
+
+    def _write_unlocked(self) -> None:
+        if self._file_path is None:
+            return
+        self._file_path.parent.mkdir(parents=True, exist_ok=True)
+        encoded = json.dumps(
+            [self._entry_to_dict(entry) for entry in self._entries],
+            ensure_ascii=False,
+            indent=2,
+        ).encode("utf-8")
+        fd, temporary_name = tempfile.mkstemp(
+            prefix=f".{self._file_path.name}.",
+            suffix=".tmp",
+            dir=self._file_path.parent,
+        )
+        try:
+            if os.name != "nt":
+                os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "wb") as temporary_file:
+                temporary_file.write(encoded)
+                temporary_file.flush()
+                os.fsync(temporary_file.fileno())
+            os.replace(temporary_name, self._file_path)
+        except Exception:
             try:
-                if os.name != "nt":
-                    os.fchmod(fd, 0o600)
-                with os.fdopen(fd, "wb") as temporary_file:
-                    temporary_file.write(encoded)
-                    temporary_file.flush()
-                    os.fsync(temporary_file.fileno())
-                os.replace(temporary_name, self._file_path)
-            except Exception:
-                try:
-                    os.close(fd)
-                except OSError:
-                    pass
-                try:
-                    os.unlink(temporary_name)
-                except FileNotFoundError:
-                    pass
-                raise
+                os.close(fd)
+            except OSError:
+                pass
+            try:
+                os.unlink(temporary_name)
+            except FileNotFoundError:
+                pass
+            raise
