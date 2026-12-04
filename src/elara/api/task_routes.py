@@ -222,7 +222,12 @@ def register_routes(app: FastAPI, get_store: callable, get_worker: callable | No
             limit=page_size,
             offset=(page - 1) * page_size,
         )
-        total = store.count_for_owner(owner_id, status_filter)
+        total = store.count_for_owner(
+            owner_id,
+            status_filter,
+            priority_min=0 if priority is None else priority_to_int(priority),
+            priority_max=2 if priority is None else priority_to_int(priority),
+        )
         return TaskListResponse(
             tasks=[_task_to_response(t) for t in tasks],
             total=total,
@@ -403,7 +408,7 @@ def register_routes(app: FastAPI, get_store: callable, get_worker: callable | No
         store = get_store()
         owner_id = str(get_current_user(user_request)["sub"])
         try:
-            schedule_id = _generate_schedule_id(request.name)
+            schedule_id = _generate_schedule_id(request.name, owner_id)
             store.create_schedule(
                 schedule_id=schedule_id,
                 name=request.name,
@@ -586,10 +591,11 @@ def _fmt_iso(dt: Any) -> str | None:
     return dt.isoformat()
 
 
-def _generate_schedule_id(name: str) -> str:
+def _generate_schedule_id(name: str, owner_id: str | None = None) -> str:
     import hashlib
     import re
     safe = re.sub(r"[^a-zA-Z0-9_-]", "_", name.strip())
     short = safe[:60]
-    hash_suffix = hashlib.sha256(name.encode()).hexdigest()[:8]
+    identity = f"{owner_id or 'system'}:{name}"
+    hash_suffix = hashlib.sha256(identity.encode()).hexdigest()[:8]
     return f"sched_{short}_{hash_suffix}"
