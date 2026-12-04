@@ -13,6 +13,7 @@ import hashlib
 import hmac
 import os
 import tempfile
+import time
 import uuid
 from pathlib import Path
 
@@ -291,7 +292,7 @@ async def test_guardian_consumes_action_binding_once(guardian_socket):
         "session_id": "s1",
         "user_id": "u1",
         "binding_digest": "c" * 64,
-        "deadline": __import__("time").time() + 60,
+        "deadline": time.time() + 60,
     }
     first = await guardian._handle_check_approval("r1", params, guardian)
     second = await guardian._handle_check_approval("r2", params, guardian)
