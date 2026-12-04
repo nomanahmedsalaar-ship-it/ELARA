@@ -176,6 +176,70 @@ async def test_shared_client_ipc_cannot_create_human_approval(guardian_socket):
 
 
 @pytest.mark.asyncio
+async def test_guardian_rejects_missing_or_overlong_approval_expiry(guardian_socket):
+    from datetime import datetime, timedelta, timezone
+    from elara.security.guardian import SecurityGuardian
+
+    guardian = SecurityGuardian(
+        GuardianConfig(socket_path=Path(guardian_socket), token="approval-expiry-token")
+    )
+    base = {
+        "command": "echo safe",
+        "session_id": "s1",
+        "user_id": "u1",
+        "approved": True,
+    }
+
+    guardian._approvals["missing-expiry"] = dict(base)
+    missing = await guardian._handle_check_approval(
+        "r1",
+        {"action_id": "missing-expiry", "command": "echo safe",
+         "session_id": "s1", "user_id": "u1"},
+        guardian,
+    )
+    assert missing["approved"] is False
+    assert missing["reason"] == "Approval expiry is required"
+
+    guardian._approvals["long-expiry"] = {
+        **base,
+        "expires_at": (datetime.now(timezone.utc) + timedelta(minutes=6)).isoformat(),
+    }
+    long_lived = await guardian._handle_check_approval(
+        "r2",
+        {"action_id": "long-expiry", "command": "echo safe",
+         "session_id": "s1", "user_id": "u1"},
+        guardian,
+    )
+    assert long_lived["approved"] is False
+    assert long_lived["reason"] == "Approval expiry exceeds the 5-minute limit"
+
+
+@pytest.mark.asyncio
+async def test_guardian_rejects_non_finite_request_deadline(guardian_socket):
+    from datetime import datetime, timedelta, timezone
+    from elara.security.guardian import SecurityGuardian
+
+    guardian = SecurityGuardian(
+        GuardianConfig(socket_path=Path(guardian_socket), token="approval-deadline-token")
+    )
+    guardian._approvals["nan-deadline"] = {
+        "command": "echo safe",
+        "session_id": "s1",
+        "user_id": "u1",
+        "approved": True,
+        "expires_at": (datetime.now(timezone.utc) + timedelta(minutes=2)).isoformat(),
+    }
+    result = await guardian._handle_check_approval(
+        "r1",
+        {"action_id": "nan-deadline", "command": "echo safe",
+         "session_id": "s1", "user_id": "u1", "deadline": float("nan")},
+        guardian,
+    )
+    assert result["approved"] is False
+    assert result["reason"] == "Invalid request deadline"
+
+
+@pytest.mark.asyncio
 async def test_guardian_key_rotation_requires_32_byte_hex_key(guardian_socket):
     from elara.security.guardian import SecurityGuardian
 
