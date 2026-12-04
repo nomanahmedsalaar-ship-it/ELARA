@@ -14,6 +14,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 import asyncio
+from functools import wraps
 
 from fastapi import FastAPI, HTTPException, Request, status
 from jose import JWTError
@@ -146,7 +147,14 @@ def rate_limit(
         is_async = asyncio.iscoroutinefunction(func)
 
         def make_wrapper(wrapped):
-            async def wrapper(request: Request, *args, **kwargs):
+            @wraps(wrapped)
+            async def wrapper(*args, **kwargs):
+                request = next(
+                    (value for value in (*args, *kwargs.values()) if isinstance(value, Request)),
+                    None,
+                )
+                if request is None:
+                    raise RuntimeError("Rate-limited endpoint must accept a Request")
                 # Per-IP key
                 request_client = request.client
                 ip_key = request_client.host if request_client else "unknown"
@@ -186,7 +194,7 @@ def rate_limit(
                 _record_rate_limit(ip_limit_key)
                 _record_rate_limit(session_limit_key)
 
-                return await wrapped(request, *args, **kwargs)
+                return await wrapped(*args, **kwargs)
 
             return wrapper
 
@@ -194,7 +202,14 @@ def rate_limit(
             return make_wrapper(func)
         else:
             # Sync handler: make wrapper also sync
-            def sync_wrapper(request: Request, *args, **kwargs):
+            @wraps(func)
+            def sync_wrapper(*args, **kwargs):
+                request = next(
+                    (value for value in (*args, *kwargs.values()) if isinstance(value, Request)),
+                    None,
+                )
+                if request is None:
+                    raise RuntimeError("Rate-limited endpoint must accept a Request")
                 # Per-IP key
                 request_client = request.client
                 ip_key = request_client.host if request_client else "unknown"
@@ -234,7 +249,7 @@ def rate_limit(
                 _record_rate_limit(ip_limit_key)
                 _record_rate_limit(session_limit_key)
 
-                return func(request, *args, **kwargs)
+                return func(*args, **kwargs)
 
             return sync_wrapper
 
