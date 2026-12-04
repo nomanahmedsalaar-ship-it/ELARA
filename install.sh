@@ -434,7 +434,12 @@ uninstall_elara() {
     
     # Remove from shell RC (best effort)
     for rc in "$HOME/.bashrc" "$HOME/.zshrc" "$HOME/.config/fish/config.fish"; do
-        [[ -f "$rc" ]] && sed -i "\|$BIN_DIR|d" "$rc" 2>/dev/null || true
+        [[ -f "$rc" ]] || continue
+        if [[ "$(uname -s)" == "Darwin" ]]; then
+            sed -i '' "\|$BIN_DIR|d" "$rc" 2>/dev/null || true
+        else
+            sed -i "\|$BIN_DIR|d" "$rc" 2>/dev/null || true
+        fi
     done
     
     ok "ELARA uninstalled completely"
