@@ -100,7 +100,7 @@ Windows:
 & $installer -Yes -Uninstall
 \`\`\`
 
-The Windows uninstaller preserves user data outside the application directory. Review the uninstall script's behavior before manually removing data directories.
+On Linux/macOS, the current Bash uninstaller removes the application and runtime data under ~/.local/share/elara; back up anything important there before uninstalling. Downloaded Piper models under ~/.elara/models/piper are outside that directory and are not removed. The Windows uninstaller preserves user data outside the application directory.
 
 ## Troubleshooting
 
