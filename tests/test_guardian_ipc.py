@@ -173,6 +173,14 @@ async def test_guardian_approval_is_bound_to_exact_command_and_expiry(guardian_s
                   "session_id": "s1", "user_id": "u1"}, guardian
     )
     assert valid["approved"] is True
+    assert valid["consumed"] is True
+
+    replay = await guardian._handle_check_approval(
+        "replay", {"action_id": action_id, "command": "echo safe",
+                   "session_id": "s1", "user_id": "u1"}, guardian
+    )
+    assert replay["approved"] is False
+    assert replay["reason"] == "No approval found for action"
 
 
 @pytest.mark.asyncio
@@ -238,3 +246,20 @@ async def test_guardian_attestation_validation_and_no_overwrite(guardian_socket)
             "a4", {"id": "baseline-1", "data": {"status": "tampered"}}, guardian
         )
     assert guardian._attestations["baseline-1"]["data"] == {"status": "ok"}
+
+
+
+@pytest.mark.asyncio
+async def test_guardian_requires_expiry_for_every_approval(guardian_socket):
+    from elara.security.guardian import SecurityGuardian
+
+    guardian = SecurityGuardian(
+        GuardianConfig(socket_path=Path(guardian_socket), token="approval-test-token")
+    )
+    with pytest.raises(ValueError, match="expiry is required"):
+        await guardian._handle_provide_approval(
+            "create",
+            {"command": "echo safe", "approved": True,
+             "session_id": "s1", "user_id": "u1"},
+            guardian,
+        )
