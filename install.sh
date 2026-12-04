@@ -398,6 +398,7 @@ ${BOLD}Next Steps:${NC}
 ${BOLD}Optional:${NC}
   • Voice models:    $([[ "$WITH_VOICE" == true ]] && echo "Installed" || echo "Run with --with-voice")
   • Vision (OCR):    $([[ "$WITH_VISION" == true ]] && echo "Installed" || echo "Run with --with-vision")
+
 ${BOLD}Update:${NC}         elara update  (or re-run this installer)
 ${BOLD}Uninstall:${NC}      curl -fsSL $GITHUB_RAW/install.sh | bash -s -- --uninstall
 
