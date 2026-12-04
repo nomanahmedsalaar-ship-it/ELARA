@@ -27,6 +27,8 @@ on:
       - "tests/test_tool_executor.py"
       - "tests/test_safety_policy.py"
       - "src/elara/api/onboarding_consolidated.py"
+      - "src/elara/api/onboarding_whatsapp.py"
+      - "tests/test_whatsapp_onboarding_auth.py"
       - "src/elara/tools/executor.py"
       - "src/elara/tools/safety_policy.py"
       - "tests/test_tool_executor.py"
@@ -47,6 +49,8 @@ on:
       - "src/elara/channels/whatsapp/__init__.py"
       - "tests/test_whatsapp_worker_manager.py"
       - "tests/test_whatsapp_channel.py"
+      - "src/elara/api/onboarding_whatsapp.py"
+      - "tests/test_whatsapp_onboarding_auth.py"
       - "src/elara/tasks/**"
       - "tests/tasks/test_task_security.py"
       - "tests/tasks/test_task_owner_api.py"
@@ -88,5 +92,6 @@ jobs:
           tests/tasks/test_task_owner_api.py
           tests/test_whatsapp_channel.py
           tests/test_whatsapp_worker_manager.py
+          tests/test_whatsapp_onboarding_auth.py
           tests/test_tool_executor.py
           tests/test_safety_policy.py
