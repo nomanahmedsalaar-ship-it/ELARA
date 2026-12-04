@@ -90,6 +90,17 @@ class ToolDecisionRunner:
             )
 
         # -- approval gate -------------------------------------------------
+        # Never let controlled actions fall through when approval authority
+        # is absent. This is deliberately fail-closed.
+        if self._is_controlled_tool(tool_name) and self.approval_manager is None:
+            return ToolResult(
+                success=False,
+                output="",
+                error=(
+                    "Approval unavailable: controlled tool execution is blocked "
+                    "because no trusted approval manager is configured"
+                ),
+            )
         if (
             self.approval_manager is not None
             and self._is_controlled_tool(tool_name)
