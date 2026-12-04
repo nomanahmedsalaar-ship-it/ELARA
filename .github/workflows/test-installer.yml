@@ -2,7 +2,7 @@ name: Test Installer
 
 on:
   push:
-    branches: [main]
+    branches: [security/p0-milestone, main]
     paths:
       - 'install.sh'
       - 'install.ps1'
@@ -119,7 +119,7 @@ jobs:
 
       - name: Install system dependencies
         run: |
-          choco install git python@3.11 make tesseract portaudio -y --no-progress
+          choco install git make tesseract portaudio -y --no-progress
           refreshenv
 
       - name: Run installer (non-interactive)
