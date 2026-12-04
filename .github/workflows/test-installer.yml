@@ -128,7 +128,7 @@ jobs:
 
       - name: Install system dependencies
         run: |
-          choco install git make tesseract portaudio -y --no-progress
+          choco install git make tesseract -y --no-progress
           refreshenv
 
       - name: Run installer (non-interactive)
@@ -146,10 +146,9 @@ jobs:
         shell: pwsh
         run: |
           $env:Path += ";$env:ELARA_BIN_DIR"
-          & "$env:ELARA_INSTALL_DIR\.venv\Scripts\Activate.ps1"
-          elara --help
-          elara status
-          python -c "import elara; print('Import OK')"
+          & "$env:ELARA_BIN_DIR\elara.cmd" --help
+          & "$env:ELARA_BIN_DIR\elara.cmd" status
+          & "$env:ELARA_INSTALL_DIR\.venv\Scripts\python.exe" -c "import elara; print('Import OK')"
 
       - name: Test uninstall
         if: ${{ github.event.inputs.test_uninstall == 'true' || github.event_name != 'workflow_dispatch' }}
@@ -160,7 +159,7 @@ jobs:
         run: |
           .\install.ps1 -Yes -Uninstall -InstallDir $env:ELARA_INSTALL_DIR -BinDir $env:ELARA_BIN_DIR
           if (Test-Path $env:ELARA_INSTALL_DIR) { exit 1 }
-          if (Test-Path "$env:ELARA_BIN_DIR\elara.bat") { exit 1 }
+          if (Test-Path "$env:ELARA_BIN_DIR\elara.cmd") { exit 1 }
 
   lint:
     name: Lint Scripts
