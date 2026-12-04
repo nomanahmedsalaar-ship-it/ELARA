@@ -300,7 +300,7 @@ install_optional_components() {
     
     if [[ "$WITH_VOICE" == true ]]; then
         log "Installing Piper TTS runtime..."
-        pip install piper-tts --quiet
+        pip install 'piper-tts<2' --quiet
         python -c "import piper" || die "Piper TTS runtime installation failed"
         ok "Piper TTS runtime installed"
 
