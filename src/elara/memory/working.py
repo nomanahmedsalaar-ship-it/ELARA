@@ -77,8 +77,6 @@ class WorkingMemory:
             os.close(fd)
 
     def add(self, role: str, content: str, metadata: dict[str, Any] | None = None) -> None:
-        if role not in {"user", "assistant", "system", "tool"}:
-            raise ValueError(f"Unsupported working-memory role: {role}")
         with self._lock:
             self._entries.append(
                 WorkingMemoryEntry(role=role, content=content, metadata=metadata or {})
