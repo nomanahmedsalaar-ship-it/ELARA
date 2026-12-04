@@ -88,3 +88,87 @@ def test_unregister_revokes_token_lookup():
     assert registry.get_for_owner("account-a") is None
     assert registry.account_count == 0
     assert runtime.owner_key
+
+
+class _ProcessingCore(_Core):
+    def __init__(self, response):
+        super().__init__()
+        self.response = response
+        self.calls = []
+
+    def process(self, **kwargs):
+        self.calls.append(kwargs)
+        return SimpleNamespace(content=self.response)
+
+    def auto_remember(self, user_text, response_text):
+        return None
+
+
+def _processing_settings(token, allowed_jids=None):
+    return SimpleNamespace(
+        verify_token=token,
+        session_ttl_hours=24,
+        allowed_jids=allowed_jids or [],
+        reply_prefix="ELARA: ",
+        max_message_length=4096,
+        chunk_delay_ms=300,
+    )
+
+
+def test_account_message_processing_uses_only_selected_runtime():
+    import asyncio
+    from elara.channels.whatsapp.webhook import process_account_message
+
+    registry = WhatsAppAccountRuntimeRegistry()
+    core_a = _ProcessingCore("private response A")
+    core_b = _ProcessingCore("private response B")
+    runtime_a = registry.register("account-a", core_a, _processing_settings("secret-a"))
+    runtime_b = registry.register("account-b", core_b, _processing_settings("secret-b"))
+
+    payload_a = {"chatId": "chat-a", "senderId": "sender-a", "text": "hello A"}
+    payload_b = {"chatId": "chat-b", "senderId": "sender-b", "text": "hello B"}
+    result_a = asyncio.run(process_account_message(runtime_a, payload_a))
+    result_b = asyncio.run(process_account_message(runtime_b, payload_b))
+
+    assert result_a["response"] == "ELARA: private response A"
+    assert result_b["response"] == "ELARA: private response B"
+    assert core_a.calls[0]["message"] == "hello A"
+    assert core_b.calls[0]["message"] == "hello B"
+    assert core_a.calls[0]["conversation_history"] == []
+    assert core_b.calls[0]["conversation_history"] == []
+    assert runtime_a.get_history("chat-a") == [
+        ("user", "hello A"),
+        ("assistant", "private response A"),
+    ]
+    assert runtime_b.get_history("chat-b") == [
+        ("user", "hello B"),
+        ("assistant", "private response B"),
+    ]
+    assert runtime_a.get_history("chat-b") == []
+    assert runtime_b.get_history("chat-a") == []
+
+
+def test_account_message_processing_enforces_account_allowlist():
+    import asyncio
+    from elara.channels.whatsapp.webhook import process_account_message
+
+    registry = WhatsAppAccountRuntimeRegistry()
+    core = _ProcessingCore("should not run")
+    runtime = registry.register(
+        "account-a",
+        core,
+        _processing_settings("secret-a", ["allowed@s.whatsapp.net"]),
+    )
+
+    result = asyncio.run(process_account_message(
+        runtime,
+        {
+            "chatId": "chat-a",
+            "senderId": "blocked@s.whatsapp.net",
+            "text": "hello",
+        },
+    ))
+
+    assert result == {"error": "sender_not_allowed"}
+    assert core.calls == []
+    assert runtime.sessions.get_session("chat-a") is None
