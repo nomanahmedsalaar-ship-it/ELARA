@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import hmac
 import secrets
 import socket
 import json
@@ -403,6 +404,8 @@ class WhatsAppWorkerManager:
         self.settings = settings
         self.port_attempts = max(1, int(port_attempts))
         self._workers: dict[str, WorkerSupervisor] = {}
+        # Verification tokens map only to opaque owner keys, never raw account IDs.
+        self._verify_token_owners: dict[str, str] = {}
         self._lock = threading.RLock()
         self._allocated_ports: set[int] = set()
         self._root = settings.session_db.parent / "users"
@@ -455,7 +458,24 @@ class WhatsAppWorkerManager:
                 self._allocated_ports.discard(port)
                 raise
             self._workers[owner_key] = supervisor
+            self._verify_token_owners[account_settings.verify_token] = owner_key
             return supervisor
+
+    def resolve_verify_token(self, token: str) -> tuple[str, WorkerSupervisor] | None:
+        """Resolve an internal worker token to its opaque owner key and supervisor.
+
+        Comparisons are constant-time. Callers must not log or return the token.
+        """
+        supplied = str(token or "")
+        if not supplied:
+            return None
+        with self._lock:
+            for known_token, owner_key in self._verify_token_owners.items():
+                if hmac.compare_digest(supplied, known_token):
+                    supervisor = self._workers.get(owner_key)
+                    if supervisor is not None:
+                        return owner_key, supervisor
+        return None
 
     async def start_for_user(self, owner_id: str) -> bool:
         """Start only the worker belonging to this authenticated account."""
@@ -468,6 +488,8 @@ class WhatsAppWorkerManager:
             supervisor = self._workers.pop(owner_key, None)
             if supervisor is None:
                 return False
+            token = supervisor.worker.config.verify_token
+            self._verify_token_owners.pop(token, None)
             self._allocated_ports.discard(supervisor.worker.config.port)
         await supervisor.stop()
         return True
@@ -477,6 +499,7 @@ class WhatsAppWorkerManager:
         with self._lock:
             supervisors = list(self._workers.values())
             self._workers.clear()
+            self._verify_token_owners.clear()
             self._allocated_ports.clear()
         for supervisor in supervisors:
             await supervisor.stop()
