@@ -40,10 +40,7 @@ def create_provider_router(settings: ElaraSettings) -> AIProviderRouter:
     if settings.default_provider:
         default = settings.default_provider.strip().lower()
         if default not in providers or not _validate_provider_availability(default, settings):
-            raise ValueError(
-                f"Configured default AI provider '{default}' is unavailable. "
-                "Configure its credentials/model or choose another provider."
-            )
+            raise ValueError(f"Unknown default AI provider: {default}")
     else:
         default = next(
             (name for name in ("freellm", "magnitude", "ollama", "gemini") if name in providers),
