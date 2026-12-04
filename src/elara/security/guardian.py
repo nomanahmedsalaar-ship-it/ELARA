@@ -473,8 +473,19 @@ class SecurityGuardian(GuardianIPC):
         user_id = params.get("user_id", "")
         expires_at = params.get("expires_at", "")
 
-        if not command:
-            raise ValueError("Command is required for approval")
+        if not isinstance(command, str) or not command.strip():
+            raise ValueError("A non-empty command is required for approval")
+        if not isinstance(approved, bool):
+            raise ValueError("Approval decision must be a boolean")
+        if not session_id or not user_id:
+            raise ValueError("Session and user are required for approval")
+        if expires_at:
+            try:
+                expiry = datetime.fromisoformat(str(expires_at).replace("Z", "+00:00"))
+            except (TypeError, ValueError) as exc:
+                raise ValueError("Approval expiry must be an ISO-8601 timestamp") from exc
+            if expiry.tzinfo is None or expiry <= datetime.now(timezone.utc):
+                raise ValueError("Approval expiry must be a future timezone-aware timestamp")
 
         action_id = f"cmd:{uuid.uuid4().hex}"
         approval = {
