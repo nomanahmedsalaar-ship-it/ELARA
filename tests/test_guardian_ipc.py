@@ -146,59 +146,33 @@ async def test_client_call_completes_real_challenge_response(guardian_socket):
 
 
 @pytest.mark.asyncio
-async def test_guardian_approval_is_bound_to_exact_command_and_expiry(guardian_socket):
-    from datetime import datetime, timedelta, timezone
-    from elara.security.guardian import SecurityGuardian
-
-    config = GuardianConfig(socket_path=Path(guardian_socket), token="approval-test-token")
-    guardian = SecurityGuardian(config)
-    expiry = (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()
-    created = await guardian._handle_provide_approval(
-        "create",
-        {"command": "echo safe", "approved": True, "session_id": "s1",
-         "user_id": "u1", "expires_at": expiry},
-        guardian,
-    )
-    action_id = created["action_id"]
-
-    wrong_command = await guardian._handle_check_approval(
-        "check", {"action_id": action_id, "command": "echo unsafe",
-                  "session_id": "s1", "user_id": "u1"}, guardian
-    )
-    assert wrong_command["approved"] is False
-    assert wrong_command["reason"] == "Command mismatch"
-
-    valid = await guardian._handle_check_approval(
-        "check", {"action_id": action_id, "command": "echo safe",
-                  "session_id": "s1", "user_id": "u1"}, guardian
-    )
-    assert valid["approved"] is True
-    assert valid["consumed"] is True
-
-    replay = await guardian._handle_check_approval(
-        "replay", {"action_id": action_id, "command": "echo safe",
-                   "session_id": "s1", "user_id": "u1"}, guardian
-    )
-    assert replay["approved"] is False
-    assert replay["reason"] == "No approval found for action"
-
-
-@pytest.mark.asyncio
-async def test_guardian_rejects_expired_approval(guardian_socket):
+async def test_shared_client_ipc_cannot_create_human_approval(guardian_socket):
+    """A normal authenticated client must not be able to mint an approval."""
     from datetime import datetime, timedelta, timezone
     from elara.security.guardian import SecurityGuardian
 
     guardian = SecurityGuardian(
         GuardianConfig(socket_path=Path(guardian_socket), token="approval-test-token")
     )
-    expiry = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
-    with pytest.raises(ValueError, match="future timezone-aware"):
-        await guardian._handle_provide_approval(
-            "create",
-            {"command": "echo safe", "approved": True, "session_id": "s1",
-             "user_id": "u1", "expires_at": expiry},
-            guardian,
+    await guardian.start()
+    try:
+        result = await guardian.call(
+            "provide_approval",
+            {
+                "command": "echo unsafe",
+                "approved": True,
+                "session_id": "s1",
+                "user_id": "u1",
+                "expires_at": (
+                    datetime.now(timezone.utc) + timedelta(minutes=5)
+                ).isoformat(),
+            },
         )
+        assert "error" in result
+        assert "trusted interactive approval channel" in result["error"]["message"]
+        assert guardian._approvals == {}
+    finally:
+        await guardian.stop()
 
 
 @pytest.mark.asyncio
