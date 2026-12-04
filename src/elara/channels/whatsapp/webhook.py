@@ -522,6 +522,18 @@ def chunk_message(text: str, max_length: int = 4096) -> list[str]:
     return chunks
 
 
+def is_sender_allowed(sender_id: str | None, allowed_jids: list[str]) -> bool:
+    """Enforce the configured WhatsApp sender allowlist.
+
+    An empty allowlist preserves the documented open/self-chat mode. When
+    configured, only an exact sender JID match is accepted.
+    """
+    if not allowed_jids:
+        return True
+    sender = (sender_id or "").strip()
+    return bool(sender) and sender in {jid.strip() for jid in allowed_jids if jid.strip()}
+
+
 async def process_message(payload: dict) -> dict:
     """Process an inbound WhatsApp message through ELARA core."""
     if not _elara_core or not _settings:
@@ -535,6 +547,10 @@ async def process_message(payload: dict) -> dict:
 
     if not chat_id:
         return {"error": "Missing chatId"}
+
+    if not is_sender_allowed(sender_id, _settings.allowed_jids):
+        logger.warning("Rejected WhatsApp sender not in configured allowlist")
+        return {"error": "sender_not_allowed"}
 
     # Get or create ELARA session
     session_map = get_session_map(_settings.session_ttl_hours)
