@@ -13,6 +13,8 @@ on:
       - "src/elara/api/memory_routes.py"
       - "tests/api/test_memory_user_isolation.py"
       - "src/elara/api/task_routes.py"
+      - "src/elara/channels/whatsapp/webhook.py"
+      - "tests/test_whatsapp_channel.py"
       - "src/elara/tasks/**"
       - "tests/tasks/test_task_security.py"
       - "tests/tasks/test_task_owner_api.py"
@@ -37,6 +39,8 @@ on:
       - "src/elara/api/server.py"
       - "src/elara/api/auth_routes.py"
       - "src/elara/api/task_routes.py"
+      - "src/elara/channels/whatsapp/webhook.py"
+      - "tests/test_whatsapp_channel.py"
       - "src/elara/tasks/**"
       - "tests/tasks/test_task_security.py"
       - "tests/tasks/test_task_owner_api.py"
@@ -76,5 +80,6 @@ jobs:
           tests/api/test_memory_user_isolation.py
           tests/tasks/test_task_security.py
           tests/tasks/test_task_owner_api.py
+          tests/test_whatsapp_channel.py
           tests/test_tool_executor.py
           tests/test_safety_policy.py
