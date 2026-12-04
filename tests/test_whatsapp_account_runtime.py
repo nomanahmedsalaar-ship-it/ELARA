@@ -172,3 +172,49 @@ def test_account_message_processing_enforces_account_allowlist():
     assert result == {"error": "sender_not_allowed"}
     assert core.calls == []
     assert runtime.sessions.get_session("chat-a") is None
+
+
+def test_token_routed_account_webhook_rejects_unknown_token():
+    import asyncio
+    from elara.channels.whatsapp.webhook import create_account_webhook_handler
+
+    registry = WhatsAppAccountRuntimeRegistry()
+    handler = create_account_webhook_handler(registry)
+
+    class _Request:
+        headers = {"X-Verify-Token": "unknown"}
+
+        async def json(self):
+            return {"chatId": "chat", "senderId": "sender", "text": "hello"}
+
+    response = asyncio.run(handler(_Request()))
+    assert response.status_code == 401
+
+
+def test_token_routed_account_webhook_uses_matching_account():
+    import asyncio
+    import json
+    from elara.channels.whatsapp.webhook import create_account_webhook_handler
+
+    registry = WhatsAppAccountRuntimeRegistry()
+    core = _ProcessingCore("isolated reply")
+    runtime = registry.register("account-a", core, _processing_settings("account-secret"))
+    handler = create_account_webhook_handler(registry)
+
+    class _Request:
+        headers = {"X-Verify-Token": "account-secret"}
+
+        async def json(self):
+            return {
+                "chatId": "account-chat",
+                "senderId": "sender-a",
+                "text": "account message",
+            }
+
+    response = asyncio.run(handler(_Request()))
+    payload = json.loads(response.body)
+    assert response.status_code == 200
+    assert payload["status"] == "processed"
+    assert payload["response"] == "ELARA: isolated reply"
+    assert core.calls[0]["message"] == "account message"
+    assert runtime.get_history("account-chat")[-1] == ("assistant", "isolated reply")
