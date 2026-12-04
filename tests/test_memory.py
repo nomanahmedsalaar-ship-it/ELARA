@@ -1,4 +1,5 @@
 from elara.memory import Memory, MemoryStore
+from elara.memory.working import WorkingMemory
 
 
 def test_memory_store_starts_empty():
@@ -89,3 +90,24 @@ def test_memory_store_uses_private_file_permissions_on_posix(tmp_path):
     path = tmp_path / "memories.json"
     MemoryStore(path).save(Memory(content="Private"))
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+def test_working_memory_persists_across_restarts(tmp_path):
+    path = tmp_path / "working.json"
+    memory = WorkingMemory(file_path=path)
+    memory.add("user", "Remember this for the current session")
+    memory.add("assistant", "I will keep it in working memory")
+
+    restored = WorkingMemory(file_path=path)
+    entries = restored.get_entries()
+    assert [entry.role for entry in entries] == ["user", "assistant"]
+    assert entries[0].content == "Remember this for the current session"
+
+
+def test_working_memory_clear_persists(tmp_path):
+    path = tmp_path / "working.json"
+    memory = WorkingMemory(file_path=path)
+    memory.add("user", "Temporary context")
+    memory.clear()
+
+    assert WorkingMemory(file_path=path).get_entries() == []
