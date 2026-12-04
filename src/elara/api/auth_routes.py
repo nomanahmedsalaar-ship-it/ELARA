@@ -427,28 +427,28 @@ def register_routes(app: FastAPI) -> None:
     @app.post("/v1/auth/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
     def register(request: Request, body: RegisterRequest) -> TokenResponse:
         email = body.email.strip().lower()
-        # Block unauthenticated admin registration — only a valid admin
-        # (existing admin) can create other admins
-        if body.role == "admin":
+        # Elevated roles must only be assigned by an existing administrator.
+        # Otherwise an anonymous caller could self-register as an editor.
+        if body.role in {"admin", "editor"}:
             token = request.headers.get("Authorization", "")
             if token.startswith("Bearer "):
                 token = token[len("Bearer "):].strip()
             if not token:
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Admin registration requires existing admin authorization. Contact an administrator.",
+                    detail="Elevated-role registration requires existing admin authorization. Contact an administrator.",
                 )
             try:
                 claims = _decode_access_token(token)
             except HTTPException:
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Admin registration requires existing admin authorization. Contact an administrator.",
+                    detail="Elevated-role registration requires existing admin authorization. Contact an administrator.",
                 ) from None
             if claims.get("role") != "admin":
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Admin registration requires existing admin authorization. Contact an administrator.",
+                    detail="Elevated-role registration requires existing admin authorization. Contact an administrator.",
                 )
         with _users_lock:
             if email in _users:
