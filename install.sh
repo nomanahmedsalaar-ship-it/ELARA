@@ -45,7 +45,7 @@ ok() { [[ "$QUIET" != true ]] && echo -e "${GREEN}[OK]${NC} $*"; }
 warn() { [[ "$QUIET" != true ]] && echo -e "${YELLOW}[WARN]${NC} $*"; }
 err() { echo -e "${RED}[ERROR]${NC} $*" >&2; }
 die() { err "$*"; exit 1; }
-verbose() { [[ "$VERBOSE" == true ]] && echo -e "${CYAN}[DEBUG]${NC} $*"; }
+verbose() { if [[ "$VERBOSE" == true ]]; then echo -e "${CYAN}[DEBUG]${NC} $*"; fi; return 0; }
 
 confirm() {
     [[ "$ASSUME_YES" == true ]] && return 0
@@ -178,7 +178,8 @@ find_python() {
     else
         for cmd in python3.14 python3.13 python3.12 python3.11 python3 python; do
             if command -v "$cmd" >/dev/null; then
-                local version=$("$cmd" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')
+                local version
+                version=$("$cmd" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')
                 if [[ "$(echo "$version >= $PYTHON_MIN_VERSION" | bc -l 2>/dev/null || python3 -c "import sys; print(int(sys.version_info >= (3, 14)))")" -eq 1 ]]; then
                     PYTHON="$cmd"
                     break
@@ -199,6 +200,8 @@ install_system_deps() {
 
     log "Installing system dependencies via $PM..."
 
+    # Optional package names are intentionally expanded as separate arguments.
+    # shellcheck disable=SC2046
     case "$PM" in
         apt)
             sudo apt-get update -qq
@@ -394,7 +397,8 @@ uninstall_elara() {
     
     # Stop server if running
     if [[ -f "$HOME/.local/share/elara/server.pid" ]]; then
-        local pid=$(cat "$HOME/.local/share/elara/server.pid" 2>/dev/null)
+        local pid
+        pid=$(cat "$HOME/.local/share/elara/server.pid" 2>/dev/null)
         if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
             kill "$pid" 2>/dev/null && log "Stopped ELARA server (PID: $pid)"
         fi
