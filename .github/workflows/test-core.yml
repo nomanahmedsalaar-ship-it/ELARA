@@ -14,6 +14,7 @@ on:
       - "src/elara/execution/**"
       - "src/elara/agents/**"
       - "src/elara/channels/whatsapp/**"
+      - "src/elara/sessions/**"
       - "tests/test_memory.py"
       - "tests/test_provider_router.py"
       - "tests/test_provider_factory.py"
