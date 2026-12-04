@@ -642,6 +642,99 @@ async def process_message(payload: dict) -> dict:
         return {"error": f"Processing failed: {e}"}
 
 
+async def process_account_message(runtime, payload: dict) -> dict:
+    """Process a message using only the account runtime selected by its worker token.
+
+    This path intentionally avoids every legacy module-level core, settings,
+    session-map, approval-bridge, and conversation-history singleton.
+    """
+    chat_id = payload.get("chatId")
+    sender_id = payload.get("senderId")
+    text = payload.get("text", "")
+    msg_type = payload.get("type", "text")
+    media_path = payload.get("mediaPath")
+
+    if not chat_id:
+        return {"error": "Missing chatId"}
+    if not is_sender_allowed(sender_id, runtime.settings.allowed_jids):
+        logger.warning("Rejected WhatsApp sender not in account allowlist")
+        return {"error": "sender_not_allowed"}
+
+    session_id, user_id = runtime.sessions.get_or_create(chat_id, sender_id or "")
+
+    if msg_type == "text":
+        prompt = text
+    elif msg_type in {"image", "video", "audio", "document"}:
+        prompt = f"[{msg_type.title()}: {media_path}] {text}"
+    else:
+        prompt = text
+
+    approval = runtime.approvals.check_reply(text, session_id, user_id)
+    if approval.matched:
+        if approval.decision:
+            if approval.decision.execution_decision:
+                return {
+                    "status": "approved",
+                    "message": f"Approved: {approval.pending.tool_name}",
+                }
+            return {
+                "status": "denied",
+                "message": f"Denied: {approval.pending.tool_name}",
+            }
+        return {"status": "clarify", "message": approval.reason}
+
+    try:
+        response = runtime.core.process(
+            message=prompt,
+            task_type="normal_chat",
+            capabilities=(),
+            conversation_history=runtime.get_history(chat_id),
+        )
+        response_text = response.content if hasattr(response, "content") else str(response)
+
+        try:
+            runtime.core.auto_remember(text, response_text)
+        except Exception as mem_err:
+            logger.debug("Account auto-remember skipped: %s", mem_err)
+
+        runtime.add_history(chat_id, "user", prompt)
+        runtime.add_history(chat_id, "assistant", response_text)
+        formatted = runtime.settings.reply_prefix + response_text
+        chunks = chunk_message(formatted, runtime.settings.max_message_length)
+        return {
+            "status": "processed",
+            "session_id": session_id,
+            "response": chunks[0] if chunks else "",
+            "chunks": len(chunks),
+            "chunk_delay_ms": runtime.settings.chunk_delay_ms,
+        }
+    except Exception:
+        logger.exception("Account-scoped ELARA processing failed")
+        return {"error": "Processing failed"}
+
+
+def create_account_webhook_handler(registry):
+    """Create a token-routed handler for isolated account runtimes.
+
+    The handler is returned for explicit app wiring; it is not registered
+    automatically and does not replace the legacy singleton webhook route.
+    """
+    async def account_webhook_handler(request: Request) -> JSONResponse:
+        token = request.headers.get("X-Verify-Token", "")
+        runtime = registry.resolve_verify_token(token)
+        if runtime is None:
+            return JSONResponse({"error": "Invalid verify token"}, status_code=401)
+        try:
+            payload = await request.json()
+            result = await process_account_message(runtime, payload)
+            return JSONResponse(result)
+        except Exception:
+            logger.exception("Account WhatsApp webhook request failed")
+            return JSONResponse({"error": "Webhook processing failed"}, status_code=500)
+
+    return account_webhook_handler
+
+
 async def webhook_handler(request: Request) -> JSONResponse:
     """Handle incoming WhatsApp messages from the worker."""
     if not require_verify_token(request):
