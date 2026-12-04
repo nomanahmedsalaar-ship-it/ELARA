@@ -7,6 +7,8 @@ on:
       - main
     paths:
       - "src/elara/api/server.py"
+      - "src/elara/api/auth_routes.py"
+      - "tests/api/test_auth_routes.py"
       - "src/elara/api/memory_routes.py"
       - "tests/api/test_memory_user_isolation.py"
       - "src/elara/api/auth_routes.py"
@@ -61,6 +63,7 @@ jobs:
         run: >-
           python -m pytest -q
           tests/api/test_server_auth_middleware.py
+          tests/api/test_auth_routes.py
           tests/api/test_memory_user_isolation.py
           tests/test_tool_executor.py
           tests/test_safety_policy.py
