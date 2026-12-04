@@ -272,6 +272,20 @@ class TestApprovalBridge:
         assert "no" in msg.lower()
 
 
+class TestWebhookSenderAllowlist:
+    def test_empty_allowlist_preserves_open_mode(self):
+        from elara.channels.whatsapp.webhook import is_sender_allowed
+        assert is_sender_allowed("123@s.whatsapp.net", []) is True
+
+    def test_configured_allowlist_requires_exact_sender_match(self):
+        from elara.channels.whatsapp.webhook import is_sender_allowed
+        allowed = ["123@s.whatsapp.net"]
+        assert is_sender_allowed("123@s.whatsapp.net", allowed) is True
+        assert is_sender_allowed("456@s.whatsapp.net", allowed) is False
+        assert is_sender_allowed(None, allowed) is False
+        assert is_sender_allowed("", allowed) is False
+
+
 # ---------------------------------------------------------------------------
 # Webhook chunking
 # ---------------------------------------------------------------------------
