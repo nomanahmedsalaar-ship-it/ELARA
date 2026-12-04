@@ -1,43 +1,48 @@
-﻿# ELARA
+# ELARA
 
-ELARA is a persistent, personal, autonomous AI operating layer.
+ELARA is an independent, persistent personal AI assistant platform. Its long-term goal is to provide a model-driven assistant with memory, agents, tools, secure execution, and multiple interfaces without requiring Hermes at runtime.
 
-## Status
+## Quick start
 
-Phase 1 — Fresh Foundation
+**Linux / macOS**
 
-## Architecture
+```bash
+curl -fsSL https://raw.githubusercontent.com/nomanahmedsalaar-ship-it/ELARA/security/p0-milestone/install.sh | bash
+```
 
-- Core
-- Identity
-- Personality
-- Brain
-- Memory
-- Agents
-- Tools
-- Devices
-- Events
-- API
-- Security
+**Windows PowerShell**
+
+```powershell
+$installer = Join-Path $env:TEMP "elara-install.ps1"; Invoke-WebRequest "https://raw.githubusercontent.com/nomanahmedsalaar-ship-it/ELARA/security/p0-milestone/install.ps1" -OutFile $installer; & $installer -Yes
+```
+
+The current release requires Python 3.14.x and Git. See [the installation guide](docs/installation.md) for optional voice/vision setup, configuration, update, and uninstall details.
+
+## Current status
+
+ELARA is in the foundation and installer-hardening phase. Installer support is being verified on Linux, macOS, and Windows. Core assistant and agent capabilities are under active development; do not treat every listed architecture area as release-ready.
+
+## Architecture areas
+
+- Core runtime and lifecycle
+- Identity and personality
+- Model providers and brain
+- Persistent memory and context
+- Agents and task execution
+- Tools and approval controls
+- Device and messaging interfaces
+- API and events
+- Security guardian and audit logging
+
+## Optional components
+
+- **Voice:** `--with-voice` installs the Piper TTS runtime (pinned to the compatible 1.x API) and downloads the default English voice model.
+- **Vision/OCR:** `--with-vision` installs the Python OCR integration and provisions or detects the Tesseract executable according to platform support.
+- **WhatsApp:** available as an optional Python dependency; pairing and runtime setup are separate from the core installation.
+- **Browser automation:** browser dependencies are not installed by the core installer and require separate setup.
 
 ## Development
 
-ELARA is being built from a clean foundation.
-No legacy project code is reused.
+Python runtime dependencies are declared in `pyproject.toml`. Installer and platform checks are maintained under `.github/workflows/`.
 
-## External Dependencies
-
-Runtime and third-party Python packages are declared in `pyproject.toml`
-and auto-verified by `tests/test_external_deps.py` (plus the bootstrap
-dependency auditor). The following external tools are not managed by
-`pip` and require manual setup:
-
-| Dependency | Purpose | Status | How to install |
-|------------|---------|--------|----------------|
-| `playwright` + Chromium | Browser automation tools | ✅ Installed & verified | `playwright install chromium` (in the venv) |
-| `tesseract-ocr` | Offline OCR (VisionEngine) | ❌ Missing | `sudo apt install tesseract-ocr` (Debian/Ubuntu) |
-| Piper voice models | Offline TTS (VoiceEngine) | ❌ Missing | Download a model into `~/.elara/models/piper` |
-| `edge-tts` (pip) | Online TTS fallback | ✅ Installed | `pip install edge-tts` |
-
-> OS-specific packages: macOS `brew install tesseract`; Windows the
-> [UB-Mannheim installer](https://github.com/UB-Mannheim/tesseract/wiki).
+See [ROADMAP.md](ROADMAP.md) for milestone goals and acceptance gates. See [docs/installation.md](docs/installation.md) for supported install commands and current platform behavior.
