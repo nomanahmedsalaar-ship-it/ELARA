@@ -8,6 +8,7 @@ rather than relying on a display command or a partial target string.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -112,8 +113,7 @@ class ActionBinding:
             self.user_id == user_id
             and self.session_id == session_id
             and self.tool_name == tool_name
-            and hashlib.sha256(self.digest.encode("ascii")).digest()
-            == hashlib.sha256(candidate.encode("ascii")).digest()
+            and hmac.compare_digest(self.digest, candidate)
         )
 
 
