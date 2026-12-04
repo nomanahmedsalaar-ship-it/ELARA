@@ -1,13 +1,84 @@
 <#
 .SYNOPSIS
-    ELARA One-Line Installer for Windows (Release Mode)
+    ELARA installer for Windows.
 .DESCRIPTION
-    One-command installer: iwr -useb https://github.com/skullbrands/Elara/releases/latest/download/install.ps1 | iex
-    Downloads latest release, verifies checksum, installs ELARA from local build.
-    Usage: iwr -useb https://github.com/skullbrands/Elara/releases/latest/download/install.ps1 | iex
-    Or:    powershell -c "iwr -useb https://github.com/skullbrands/Elara/releases/latest/download/install.ps1 | iex"
-.NOTES
-    Run in PowerShell 5.1+ or PowerShell 7+
-    Requires: Windows 10/11, internet connection
-    For git-based install, use: irm https://raw.githubusercontent.com/skullbrands/Elara/main/install.ps1 | iex
+    Installs ELARA from the official GitHub repository into a local Python virtual environment.
+.PARAMETER Yes
+    Run without confirmation.
+.PARAMETER InstallDir
+    Installation directory.
+.PARAMETER BinDir
+    Directory for the ELARA launcher.
+.PARAMETER Uninstall
+    Remove the ELARA application installation.
+.PARAMETER SkipSystemDeps
+    Do not attempt to install system dependencies.
 #>
+[CmdletBinding()]
+param(
+    [switch]$Yes,
+    [string]$InstallDir = (Join-Path $env:LOCALAPPDATA "ELARA"),
+    [string]$BinDir = (Join-Path $env:LOCALAPPDATA "Programs\ELARA\bin"),
+    [switch]$Uninstall,
+    [switch]$SkipSystemDeps,
+    [switch]$WithVoice,
+    [switch]$WithVision,
+    [switch]$Help
+)
+$ErrorActionPreference = "Stop"
+$Owner = "nomanahmedsalaar-ship-it"
+$Repo = "ELARA"
+$Branch = "security/p0-milestone"
+if ($Help) { Get-Help $MyInvocation.MyCommand.Path -Detailed; exit 0 }
+if ($Uninstall) {
+    if (-not $Yes) {
+        $answer = Read-Host "Remove ELARA from $InstallDir? [y/N]"
+        if ($answer -notmatch '^[Yy]$') { exit 0 }
+    }
+    if (Test-Path $InstallDir) { Remove-Item -Recurse -Force $InstallDir }
+    $launcher = Join-Path $BinDir "elara.cmd"
+    if (Test-Path $launcher) { Remove-Item -Force $launcher }
+    Write-Host "ELARA application removed. User data outside the install directory was preserved."
+    exit 0
+}
+$python = Get-Command python -ErrorAction SilentlyContinue
+if (-not $python) { throw "Python 3.14 is required. Install it from https://www.python.org/downloads/ and enable Add to PATH." }
+$version = & $python.Source -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')"
+if ($version -ne "3.14") { throw "ELARA currently requires Python 3.14; found Python $version." }
+if (-not $Yes) {
+    $answer = Read-Host "Install ELARA into $InstallDir? [y/N]"
+    if ($answer -notmatch '^[Yy]$') { exit 0 }
+}
+if (Test-Path (Join-Path $InstallDir ".git")) {
+    git -C $InstallDir fetch origin
+    if ($LASTEXITCODE -ne 0) { throw "Git fetch failed." }
+    git -C $InstallDir checkout $Branch
+    if ($LASTEXITCODE -ne 0) { throw "Git checkout failed." }
+    git -C $InstallDir pull --ff-only origin $Branch
+    if ($LASTEXITCODE -ne 0) { throw "Git update failed." }
+} else {
+    if (Test-Path $InstallDir) { throw "Install directory exists but is not an ELARA git checkout: $InstallDir" }
+    New-Item -ItemType Directory -Force -Path (Split-Path $InstallDir) | Out-Null
+    git clone --depth 1 --branch $Branch "https://github.com/$Owner/$Repo.git" $InstallDir
+    if ($LASTEXITCODE -ne 0) { throw "Git clone failed." }
+}
+$venvPython = Join-Path $InstallDir ".venv\Scripts\python.exe"
+if (-not (Test-Path $venvPython)) {
+    & $python.Source -m venv (Join-Path $InstallDir ".venv")
+    if ($LASTEXITCODE -ne 0) { throw "Virtual environment creation failed." }
+}
+& $venvPython -m pip install --upgrade pip setuptools wheel
+if ($LASTEXITCODE -ne 0) { throw "pip upgrade failed." }
+& $venvPython -m pip install -e $InstallDir
+if ($LASTEXITCODE -ne 0) { throw "ELARA installation failed." }
+New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
+$launcher = Join-Path $BinDir "elara.cmd"
+@"
+@echo off
+"$venvPython" -m elara.cli.main %*
+"@ | Set-Content -Encoding ASCII $launcher
+& $venvPython -c "import elara"
+if ($LASTEXITCODE -ne 0) { throw "ELARA import verification failed." }
+Write-Host "ELARA installed successfully."
+Write-Host "Launcher: $launcher"
+Write-Host "Add $BinDir to your user PATH if needed."
