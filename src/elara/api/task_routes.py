@@ -172,16 +172,14 @@ def register_routes(app: FastAPI, get_store: callable, get_worker: callable | No
 
     # â”€â”€ Health (registered FIRST to avoid being captured by /tasks/{task_id})
     @app.get("/tasks/health")
-    def task_health() -> dict[str, Any]:
-        """Get task engine health status."""
+    def task_health(user_request: Request) -> dict[str, Any]:
+        """Get task health counts scoped to the authenticated account."""
         store = get_store()
-        pending = len(get_pending_tasks(store))
-        recoverable = len(get_recoverable_tasks(store))
+        owner_id = str(get_current_user(user_request)["sub"])
         return {
             "status": "ok",
-            "pending_tasks": pending,
-            "recoverable_tasks": recoverable,
-            "store_path": str(store.db_path),
+            "pending_tasks": store.count_for_owner(owner_id, TaskStatus.PENDING),
+            "recoverable_tasks": store.count_recoverable_for_owner(owner_id),
         }
 
     # â”€â”€ Task Endpoints â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -478,22 +476,38 @@ def register_routes(app: FastAPI, get_store: callable, get_worker: callable | No
     # â”€â”€ Task Template Endpoints â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     @app.post("/v1/tasks/templates", response_model=TaskTemplateResponse, status_code=status.HTTP_201_CREATED)
-    def create_task_template(request: TaskTemplateCreateRequest) -> TaskTemplateResponse:
-        """Create a reusable task template."""
+    def create_task_template(
+        request: TaskTemplateCreateRequest, user_request: Request
+    ) -> TaskTemplateResponse:
+        """Create a reusable template owned by the authenticated account."""
+        owner_id = str(get_current_user(user_request)["sub"])
         tpl_id = _generate_template_id(request.name)
-        _task_templates[tpl_id] = {
+        key = f"{owner_id}:{tpl_id}"
+        _task_templates[key] = {
             "id": tpl_id,
+            "owner_id": owner_id,
             "name": request.name,
             "goal_template": request.goal_template,
             "priority": request.priority,
             "created_at": datetime.now(timezone.utc).isoformat(),
         }
-        return TaskTemplateResponse(**_task_templates[tpl_id])
+        return TaskTemplateResponse(**{
+            key: value for key, value in _task_templates[key].items()
+            if key != "owner_id"
+        })
 
     @app.get("/v1/tasks/templates", response_model=list[TaskTemplateResponse])
-    def list_task_templates() -> list[TaskTemplateResponse]:
-        """Return all saved task templates."""
-        return [TaskTemplateResponse(**t) for t in _task_templates.values()]
+    def list_task_templates(user_request: Request) -> list[TaskTemplateResponse]:
+        """Return templates owned by the authenticated account only."""
+        owner_id = str(get_current_user(user_request)["sub"])
+        return [
+            TaskTemplateResponse(**{
+                key: value for key, value in template.items()
+                if key != "owner_id"
+            })
+            for template in _task_templates.values()
+            if template.get("owner_id") == owner_id
+        ]
 
     @app.post("/v1/tasks/{task_id}/dependencies", response_model=TaskDependencyResponse, status_code=status.HTTP_201_CREATED)
     def set_task_dependencies(task_id: str, depends_on: list[str], user_request: Request) -> TaskDependencyResponse:
