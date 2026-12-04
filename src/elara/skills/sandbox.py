@@ -5,7 +5,10 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
-import resource
+try:
+    import resource
+except ImportError:  # Windows does not provide the resource module.
+    resource = None  # type: ignore[assignment]
 import sys
 import tempfile
 import threading
@@ -84,6 +87,10 @@ class SkillSandbox:
 
     def _apply_limits(self) -> None:
         """Apply resource limits to the current process/thread."""
+        # Resource limits are available on Unix; Windows uses wall-time limits only.
+        if resource is None:
+            return
+
         # Memory limit (best effort — resource limits affect whole process on Unix)
         if hasattr(resource, "RLIMIT_AS"):
             mem_bytes = self.limits.max_memory_mb * 1024 * 1024
