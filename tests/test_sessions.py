@@ -391,3 +391,8 @@ class TestSessionIntegration:
         assert retrieved is not None
         assert retrieved.title == "Persistent Session"
         assert retrieved.message_count == 2
+        # The new manager restores the most recently active persisted session.
+        current = manager2.get_current()
+        assert current is not None
+        assert current.id == session.id
+        assert current.message_count == 2
