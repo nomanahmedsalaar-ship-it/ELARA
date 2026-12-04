@@ -75,7 +75,7 @@ New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
 $launcher = Join-Path $BinDir "elara.cmd"
 @"
 @echo off
-"$venvPython" -m elara.cli.main %*
+"%~dp0..\ELARA\.venv\Scripts\elara.exe" %*
 "@ | Set-Content -Encoding ASCII $launcher
 & $venvPython -c "import elara"
 if ($LASTEXITCODE -ne 0) { throw "ELARA import verification failed." }
