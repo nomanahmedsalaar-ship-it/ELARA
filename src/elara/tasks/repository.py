@@ -223,13 +223,23 @@ class TaskStore:
         return int(row[0]) if row else 0
 
     def count_for_owner(
-        self, owner_id: str, status: TaskStatus | None = None
+        self,
+        owner_id: str,
+        status: TaskStatus | None = None,
+        priority_min: int | None = None,
+        priority_max: int | None = None,
     ) -> int:
         query = "SELECT COUNT(*) FROM tasks WHERE owner_id = ?"
         params: list[Any] = [owner_id]
         if status is not None:
             query += " AND status = ?"
             params.append(status.value)
+        if priority_min is not None:
+            query += " AND priority >= ?"
+            params.append(priority_min)
+        if priority_max is not None:
+            query += " AND priority <= ?"
+            params.append(priority_max)
         with self._connect() as conn:
             row = conn.execute(query, params).fetchone()
         return int(row[0]) if row else 0
