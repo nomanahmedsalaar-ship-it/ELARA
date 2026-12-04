@@ -161,78 +161,20 @@ class ToolDecisionRunner:
         )
 
     def provide_approval(self, user_response: str) -> ToolResult:
-        """Submit a user response for the pending approval request.
+        """Reject untrusted text approvals until Guardian's trusted channel exists.
 
-        Returns the execution result if the approval was granted, or an
-        error result if it was denied/expired/consumed.
+        A plain string supplied by an ELARA client is not proof of human intent.
+        Keep controlled actions fail-closed until a separately authenticated
+        Guardian approval adapter is connected to this runner.
         """
-        if self._pending_request is None or self._pending_decision is None:
-            return ToolResult(
-                success=False,
-                output="",
-                error="No pending approval request to provide response for",
-            )
-
-        request = self._pending_request
-        decision = self._pending_decision
-
-        binding = self._pending_binding
-        tool_name = decision.tool_name
-        arguments = decision.arguments or {}
-        if (
-            binding is None
-            or tool_name is None
-            or not binding.matches(
-                user_id=self.user_id or "",
-                session_id=self.session_id or "",
-                tool_name=tool_name,
-                arguments=arguments,
-            )
-        ):
-            self._clear_pending()
-            return ToolResult(
-                success=False,
-                output="",
-                error="Approval rejected: the pending action identity or arguments changed",
-            )
-
-        approval_decision = self.approval_manager.check_approval(
-            request.request_id,
-            user_response,
-        )
-
-        expected_target = self._extract_target(tool_name, arguments)
-        if approval_decision.execution_decision and (
-            approval_decision.action != tool_name
-            or approval_decision.target != expected_target
-            or approval_decision.user_id != self.user_id
-            or approval_decision.session_id != self.session_id
-        ):
-            self._clear_pending()
-            return ToolResult(
-                success=False,
-                output="",
-                error="Approval rejected: approval record does not match the authenticated action context",
-            )
-
-        if not approval_decision.execution_decision:
-            self._clear_pending()
-            return ToolResult(
-                success=False,
-                output="",
-                error=f"Approval denied: {approval_decision.reason}",
-            )
-
-        # Build a ToolApproval from the ApprovalDecision and execute.
-        # Use the manager's helper so the token is properly constructed.
-        from elara.tools.approval_manager import build_tool_approval
-
-        approval = build_tool_approval(decision.tool_name, approval_decision)
-        self._clear_pending()
-        return self.executor.execute(
-            tool_name=decision.tool_name,
-            arguments=decision.arguments or {},
-            approval=approval,
+        del user_response  # Never treat client-provided text as authorization.
+        return ToolResult(
+            success=False,
+            output="",
+            error=(
+                "Approval unavailable: trusted Guardian human approval channel "
+                "is not configured; controlled action remains blocked"
+            ),
         )
 
     # ------------------------------------------------------------------
