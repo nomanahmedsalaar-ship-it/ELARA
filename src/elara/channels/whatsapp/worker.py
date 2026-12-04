@@ -38,6 +38,7 @@ class WorkerConfig:
     host: str = "127.0.0.1"
     port: int = 8081
     access_token: str = ""
+    verify_token: str = ""
     session_db: Path = Path("~/.elara/whatsapp/session.db").expanduser()
     media_dir: Path = Path("~/.elara/whatsapp/media").expanduser()
     log_level: str = "INFO"
@@ -119,6 +120,7 @@ class WorkerProcess:
                 "NEONIZE_HOST": self.config.host,
                 "NEONIZE_PORT": str(self.config.port),
                 "NEONIZE_ACCESS_TOKEN": self.config.access_token,
+                "NEONIZE_VERIFY_TOKEN": self.config.verify_token,
                 "NEONIZE_LOG_LEVEL": self.config.log_level,
                 "PYTHONUNBUFFERED": "1",
             })
@@ -267,6 +269,7 @@ class WorkerSupervisor:
             host=settings.worker_host,
             port=settings.worker_port,
             access_token=settings.access_token,
+            verify_token=settings.verify_token,
             session_db=settings.session_db,
             media_dir=settings.media_dir,
             log_level="INFO",
@@ -444,6 +447,7 @@ class WhatsAppWorkerManager:
                 session_db=account_dir / "session.db",
                 media_dir=account_dir / "media",
                 access_token=secrets.token_urlsafe(48),
+                verify_token=secrets.token_urlsafe(48),
             )
             try:
                 supervisor = WorkerSupervisor(account_settings)
