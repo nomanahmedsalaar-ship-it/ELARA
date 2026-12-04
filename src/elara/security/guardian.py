@@ -178,6 +178,7 @@ class GuardianIPC:
         self.socket_file = config.socket_file()
         self._server: Optional[asyncio.AbstractServer] = None
         self._running = False
+        self._owns_socket = False
         self._lock = threading.Lock()
 
     def _generate_key(self, peer: str = "") -> bytes:
@@ -331,7 +332,18 @@ class GuardianIPC:
                 raise RuntimeError(
                     f"Refusing to replace non-socket Guardian path: {self.socket_file}"
                 )
-            self.socket_file.unlink()  # Remove stale socket only.
+            probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                probe.settimeout(0.25)
+                probe.connect(str(self.socket_file))
+            except (ConnectionRefusedError, FileNotFoundError):
+                self.socket_file.unlink()  # Remove a stale socket only.
+            else:
+                raise RuntimeError(
+                    f"Security Guardian is already listening at {self.socket_file}"
+                )
+            finally:
+                probe.close()
         self._running = True
         self._server = await asyncio.start_unix_server(
             self._handle_client, path=str(self.socket_file), backlog=64
@@ -339,6 +351,7 @@ class GuardianIPC:
         # The socket may expose privileged approval and audit operations.
         # Restrict it to the current OS user even when the process umask is permissive.
         self.socket_file.chmod(0o600)
+        self._owns_socket = True
 
     async def stop(self):
         """Stop the daemon server."""
@@ -347,11 +360,14 @@ class GuardianIPC:
             self._server.close()
             await self._server.wait_closed()
             self._server = None
-        try:
-            if self.socket_file.is_socket():
-                self.socket_file.unlink()
-        except FileNotFoundError:
-            pass
+        if self._owns_socket:
+            try:
+                if self.socket_file.is_socket():
+                    self.socket_file.unlink()
+            except FileNotFoundError:
+                pass
+            finally:
+                self._owns_socket = False
 
     async def _send_jsonrpc_error(
         self, writer: asyncio.StreamWriter, request_id: str, code: int, message: str
