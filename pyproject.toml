@@ -17,6 +17,8 @@ dependencies = [
     "rich>=13.0,<14",
     "cryptography>=41,<51",
     "keyring>=24,<26",
+    "python-dotenv>=1,<2",
+    "requests>=2.32,<3",
 ]
 
 [project.optional-dependencies]
