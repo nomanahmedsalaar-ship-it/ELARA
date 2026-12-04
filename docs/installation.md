@@ -53,9 +53,7 @@ The installer uses Homebrew when it needs to install supported system dependenci
 Install Python 3.14 and Git, then open PowerShell:
 
 \`\`\`powershell
-$installer = Join-Path $env:TEMP "elara-install.ps1"
-Invoke-WebRequest "https://raw.githubusercontent.com/nomanahmedsalaar-ship-it/ELARA/security/p0-milestone/install.ps1" -OutFile $installer
-& $installer -Yes
+$installer = Join-Path $env:TEMP "elara-install.ps1"; Invoke-WebRequest "https://raw.githubusercontent.com/nomanahmedsalaar-ship-it/ELARA/security/p0-milestone/install.ps1" -OutFile $installer; & $installer -Yes -WithVoice -WithVision
 \`\`\`
 
 Default paths:
