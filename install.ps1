@@ -73,7 +73,7 @@ if ($LASTEXITCODE -ne 0) { throw "pip upgrade failed." }
 if ($LASTEXITCODE -ne 0) { throw "ELARA installation failed." }
 
 if ($WithVoice) {
-    & $venvPython -m pip install piper-tts
+    & $venvPython -m pip install "piper-tts<2"
     if ($LASTEXITCODE -ne 0) { throw "Piper TTS runtime installation failed." }
     & $venvPython -c "import piper"
     if ($LASTEXITCODE -ne 0) { throw "Piper TTS import verification failed." }
