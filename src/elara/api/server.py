@@ -258,7 +258,11 @@ async def api_key_middleware(request: Request, call_next):
 # Audit Middleware — logs every request with identity, status, duration
 # Registered AFTER api_key_middleware so it runs inside (after auth decision)
 # ---------------------------------------------------------------------------
-from elara.api.auth_routes import get_current_identity, get_current_user
+from elara.api.auth_routes import (
+    _decode_access_token,
+    get_current_identity,
+    get_current_user,
+)
 
 
 @app.middleware("http")
@@ -464,8 +468,43 @@ def chat(request: ChatRequest) -> ChatResponse:
     )
 
 
+def _websocket_identity(websocket: WebSocket) -> dict[str, Any] | None:
+    """Validate a WebSocket bearer credential before accepting the connection.
+
+    Browser clients may use the token query parameter when they cannot set an
+    Authorization header. Prefer Authorization or the HttpOnly cookie when
+    available; query-string tokens should be migrated away because URLs can
+    be captured by access logs and intermediaries.
+    """
+    authorization = websocket.headers.get("authorization", "")
+    token = (
+        authorization[len("Bearer "):].strip()
+        if authorization.startswith("Bearer ")
+        else ""
+    )
+    if not token:
+        token = websocket.cookies.get("elara_access_token", "")
+    if not token:
+        token = websocket.query_params.get("token", "")
+
+    if not token:
+        return None
+
+    try:
+        claims = _decode_access_token(token)
+    except (HTTPException, RuntimeError, ValueError):
+        return None
+
+    if not claims.get("sub") or not claims.get("role"):
+        return None
+    return claims
+
+
 @app.websocket("/ws/live")
 async def live(websocket: WebSocket) -> None:
+    if _websocket_identity(websocket) is None:
+        await websocket.close(code=4401, reason="Authentication required")
+        return
     await websocket.accept()
     settings = ElaraSettings.from_environment()
 
@@ -650,7 +689,16 @@ _root_logger.addHandler(_ws_handler)
 
 @app.websocket("/v1/live")
 async def live_v1(websocket: WebSocket) -> None:
-    """WebSocket endpoint that streams log lines and synthetic cell events."""
+    """Authenticated WebSocket endpoint for log lines and cell events."""
+    identity = _websocket_identity(websocket)
+    if identity is None:
+        await websocket.close(code=4401, reason="Authentication required")
+        return
+    # This stream contains process-wide logs; restrict it to admins until logs
+    # can be safely partitioned by user.
+    if identity.get("role") != "admin":
+        await websocket.close(code=4403, reason="Administrator role required")
+        return
     await log_broadcaster.connect(websocket)
     # Send a welcome message with current colony snapshot
     try:
