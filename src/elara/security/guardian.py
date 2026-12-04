@@ -421,8 +421,8 @@ class SecurityGuardian(GuardianIPC):
         user_id = params.get("user_id", "")
         deadline = params.get("deadline", 0)
 
-        if not action_id or not command:
-            return {"approved": False, "reason": "Missing action_id or command"}
+        if not action_id or not command or not session_id or not user_id:
+            return {"approved": False, "reason": "Missing action, command, session, or user"}
 
         # Check if this action has an explicit override
         with self._lock:
@@ -430,15 +430,31 @@ class SecurityGuardian(GuardianIPC):
             if approval is None:
                 return {"approved": False, "reason": "No approval found for action"}
 
-            # Validate session and user binding
+            # Bind approval to the exact command and caller context.
+            if not hmac.compare_digest(str(approval.get("command", "")), str(command)):
+                return {"approved": False, "reason": "Command mismatch"}
             if approval.get("session_id") != session_id:
                 return {"approved": False, "reason": "Session mismatch"}
             if approval.get("user_id") != user_id:
                 return {"approved": False, "reason": "User mismatch"}
 
-            # Validate expiry
-            if deadline and datetime.now(timezone.utc).timestamp() > deadline:
-                return {"approved": False, "reason": "Approval expired"}
+            now = datetime.now(timezone.utc)
+            expires_at = approval.get("expires_at", "")
+            if expires_at:
+                try:
+                    expiry = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+                    if expiry.tzinfo is None or now >= expiry:
+                        return {"approved": False, "reason": "Approval expired or invalid"}
+                except (TypeError, ValueError):
+                    return {"approved": False, "reason": "Invalid approval expiry"}
+            if deadline:
+                try:
+                    if now.timestamp() >= float(deadline):
+                        return {"approved": False, "reason": "Request deadline expired"}
+                except (TypeError, ValueError):
+                    return {"approved": False, "reason": "Invalid request deadline"}
+            if approval.get("approved") is not True:
+                return {"approved": False, "reason": "Approval denied"}
 
             # Return the bound command
             return {
@@ -460,7 +476,7 @@ class SecurityGuardian(GuardianIPC):
         if not command:
             raise ValueError("Command is required for approval")
 
-        action_id = f"cmd:{command}:{session_id}:{user_id}:{int(datetime.now(timezone.utc).timestamp())}"
+        action_id = f"cmd:{uuid.uuid4().hex}"
         approval = {
             "action_id": action_id,
             "command": command,
