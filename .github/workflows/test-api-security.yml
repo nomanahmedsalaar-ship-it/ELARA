@@ -14,10 +14,12 @@ on:
       - "tests/api/test_memory_user_isolation.py"
       - "src/elara/api/task_routes.py"
       - "src/elara/channels/whatsapp/webhook.py"
+      - "src/elara/channels/whatsapp/account_runtime.py"
       - "src/elara/channels/whatsapp/worker.py"
       - "src/elara/channels/whatsapp/__init__.py"
       - "tests/test_whatsapp_worker_manager.py"
       - "tests/test_whatsapp_channel.py"
+      - "tests/test_whatsapp_account_runtime.py"
       - "src/elara/tasks/**"
       - "tests/tasks/test_task_security.py"
       - "tests/tasks/test_task_owner_api.py"
@@ -45,10 +47,12 @@ on:
       - "src/elara/api/auth_routes.py"
       - "src/elara/api/task_routes.py"
       - "src/elara/channels/whatsapp/webhook.py"
+      - "src/elara/channels/whatsapp/account_runtime.py"
       - "src/elara/channels/whatsapp/worker.py"
       - "src/elara/channels/whatsapp/__init__.py"
       - "tests/test_whatsapp_worker_manager.py"
       - "tests/test_whatsapp_channel.py"
+      - "tests/test_whatsapp_account_runtime.py"
       - "src/elara/api/onboarding_whatsapp.py"
       - "tests/test_whatsapp_onboarding_auth.py"
       - "src/elara/tasks/**"
@@ -91,6 +95,7 @@ jobs:
           tests/tasks/test_task_security.py
           tests/tasks/test_task_owner_api.py
           tests/test_whatsapp_channel.py
+          tests/test_whatsapp_account_runtime.py
           tests/test_whatsapp_worker_manager.py
           tests/test_whatsapp_onboarding_auth.py
           tests/test_tool_executor.py
