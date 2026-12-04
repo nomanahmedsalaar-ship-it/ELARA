@@ -1,4 +1,4 @@
-﻿from elara.memory import Memory, MemoryStore
+from elara.memory import Memory, MemoryStore
 
 
 def test_memory_store_starts_empty():
@@ -46,3 +46,46 @@ def test_memories_get_independent_timestamps():
     second = Memory(content="Second")
 
     assert first.created_at < second.created_at
+
+
+
+def test_memory_store_persists_and_reloads(tmp_path):
+    path = tmp_path / "nested" / "memories.json"
+    memory = Memory(content="Persist across restarts", category="preference")
+
+    MemoryStore(path).save(memory)
+
+    restored = MemoryStore(path)
+    assert restored.all() == [memory]
+
+
+def test_memory_store_clear_persists(tmp_path):
+    path = tmp_path / "memories.json"
+    store = MemoryStore(path)
+    store.save(Memory(content="Temporary"))
+    store.clear()
+
+    assert MemoryStore(path).all() == []
+
+
+def test_memory_store_rejects_corrupt_json(tmp_path):
+    import pytest
+
+    path = tmp_path / "memories.json"
+    path.write_text("{not valid json", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Unable to read ELARA memory file"):
+        MemoryStore(path)
+
+
+def test_memory_store_uses_private_file_permissions_on_posix(tmp_path):
+    import os
+    import stat
+    import pytest
+
+    if os.name == "nt":
+        pytest.skip("POSIX file permission bits are not available on Windows")
+
+    path = tmp_path / "memories.json"
+    MemoryStore(path).save(Memory(content="Private"))
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
