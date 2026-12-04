@@ -5,6 +5,7 @@ Receives messages from the neonize worker and routes them through ELARA's core.
 """
 from __future__ import annotations
 
+import hmac
 import logging
 import time
 from datetime import datetime, timezone
@@ -495,7 +496,10 @@ def require_verify_token(request: Request) -> bool:
     if not _settings:
         return False
     token = request.headers.get("X-Verify-Token", "")
-    return token == _settings.verify_token
+    expected = _settings.verify_token
+    if not token or not expected:
+        return False
+    return hmac.compare_digest(token, expected)
 
 
 def chunk_message(text: str, max_length: int = 4096) -> list[str]:
