@@ -1,0 +1,50 @@
+name: API Authentication Security Tests
+
+on:
+  push:
+    branches:
+      - security/p0-milestone
+      - main
+    paths:
+      - "src/elara/api/server.py"
+      - "src/elara/api/auth_routes.py"
+      - "tests/api/test_server_auth_middleware.py"
+      - ".github/workflows/test-api-security.yml"
+      - "pyproject.toml"
+  pull_request:
+    branches:
+      - security/p0-milestone
+      - main
+    paths:
+      - "src/elara/api/server.py"
+      - "src/elara/api/auth_routes.py"
+      - "tests/api/test_server_auth_middleware.py"
+      - ".github/workflows/test-api-security.yml"
+      - "pyproject.toml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  api-auth-security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: "pip"
+      - name: Install ELARA and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e .
+          python -m pip install pytest pytest-asyncio
+      - name: Run API authentication security regressions
+        env:
+          PYTHONPATH: src
+          ELARA_JWT_SECRET: unit-test-jwt-secret-never-use-in-production
+        run: python -m pytest -q tests/api/test_server_auth_middleware.py
