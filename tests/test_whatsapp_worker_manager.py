@@ -71,3 +71,45 @@ def test_status_does_not_create_or_expose_another_accounts_worker(tmp_path):
         "worker": {"running": False},
     }
     assert manager.account_count() == 1
+
+def test_verify_token_resolves_only_its_own_opaque_account_key(tmp_path):
+    manager = WhatsAppWorkerManager(_settings(tmp_path))
+    worker_a = manager.get_or_create("account-a")
+    worker_b = manager.get_or_create("account-b")
+
+    resolved_a = manager.resolve_verify_token(worker_a.worker.config.verify_token)
+    resolved_b = manager.resolve_verify_token(worker_b.worker.config.verify_token)
+
+    assert resolved_a == (manager._owner_key("account-a"), worker_a)
+    assert resolved_b == (manager._owner_key("account-b"), worker_b)
+    assert resolved_a[0] != resolved_b[0]
+    assert manager.resolve_verify_token("invalid-token") is None
+    assert manager.resolve_verify_token("") is None
+
+
+@pytest.mark.asyncio
+async def test_stopping_account_revokes_its_verify_token(tmp_path):
+    manager = WhatsAppWorkerManager(_settings(tmp_path))
+    worker = manager.get_or_create("account-a")
+    token = worker.worker.config.verify_token
+
+    assert manager.resolve_verify_token(token) is not None
+    assert await manager.stop_for_user("account-a") is True
+    assert manager.resolve_verify_token(token) is None
+    assert manager.account_count() == 0
+
+
+@pytest.mark.asyncio
+async def test_stop_all_revokes_all_verify_tokens(tmp_path):
+    manager = WhatsAppWorkerManager(_settings(tmp_path))
+    workers = [
+        manager.get_or_create("account-a"),
+        manager.get_or_create("account-b"),
+    ]
+    tokens = [worker.worker.config.verify_token for worker in workers]
+
+    await manager.stop_all()
+
+    assert all(manager.resolve_verify_token(token) is None for token in tokens)
+    assert manager.account_count() == 0
+
