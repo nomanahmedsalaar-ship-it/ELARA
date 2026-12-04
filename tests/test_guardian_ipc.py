@@ -36,27 +36,12 @@ async def _read_message(reader: asyncio.StreamReader) -> dict:
     return json.loads((await reader.readexactly(raw_len)).decode("utf-8"))
 
 
-async def _consume_challenge(reader: asyncio.StreamReader) -> None:
+async def _send_challenge(ipc: GuardianIPC, reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+    # Read the daemon's fresh nonce, then answer using the framed hex protocol.
     raw_len = int.from_bytes(await reader.readexactly(4), "little")
     nonce = await reader.readexactly(raw_len)
-    # Daemon's challenge is raw bytes (the nonce); nothing else is needed.
-
-
-async def _send_challenge(ipc: GuardianIPC, writer: asyncio.StreamWriter, addr: str):
-    # Fixed challenge bytes; the daemon's _verify_challenge is monkeypatched to
-    # always return True so the test focuses on the exception-handling path.
-    ipc._make_challenge = lambda addr: (
-        b"fixed-nonce-challenge-" + os.urandom(16),
-        b"fixed-expected-hmac-" + os.urandom(16),
-    )  # noqa: ARG005
-    ipc._verify_challenge = lambda nonce, response, addr: True  # noqa: ARG005
-    payload = json.dumps(
-        {
-            "nonce": b"fixed-nonce-challenge-" + os.urandom(16),
-            "hmac": b"fixed-response-hmac-" + os.urandom(16),
-        },
-        default=str,
-    ).encode("utf-8")
+    ipc._verify_challenge = lambda received, response, peer: True  # noqa: ARG005
+    payload = json.dumps({"nonce": nonce.hex(), "hmac": ("00" * 32)}).encode("utf-8")
     writer.write(len(payload).to_bytes(4, "little"))
     writer.write(payload)
     await writer.drain()
@@ -80,8 +65,7 @@ async def test_handler_exception_returns_structured_error(guardian_socket):
     try:
         reader, writer = await asyncio.open_unix_connection(guardian_socket)
         try:
-            await _send_challenge(ipc, writer, str(guardian_socket))
-            await _consume_challenge(reader)  # consume daemon's challenge nonce
+            await _send_challenge(ipc, reader, writer)
 
             request_id = str(uuid.uuid4())
             msg = {
