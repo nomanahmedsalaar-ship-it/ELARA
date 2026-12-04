@@ -147,7 +147,6 @@ async def test_public_auth_allowlist_is_exact_not_a_broad_prefix() -> None:
         "/v1/auth/register",
         "/v1/auth/change-password",
         "/api/help/docs",
-        "/onboarding/status",
     ):
         response = await invoke(path)
         assert response.status_code == 204, path
@@ -156,6 +155,21 @@ async def test_public_auth_allowlist_is_exact_not_a_broad_prefix() -> None:
         "/v1/auth/me",
         "/v1/auth/logout",
         "/v1/service/internal",
+    ):
+        response = await invoke(path)
+        assert response.status_code == 401, path
+
+
+@pytest.mark.asyncio
+async def test_routes_outside_v1_prefix_are_protected_by_default() -> None:
+    for path in (
+        "/chat",
+        "/tasks",
+        "/tasks/task-123",
+        "/schedules",
+        "/status",
+        "/onboarding/status",
+        "/ws/live",
     ):
         response = await invoke(path)
         assert response.status_code == 401, path
