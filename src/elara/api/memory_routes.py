@@ -1,50 +1,64 @@
-"""Memory API — REST endpoints for memory layer management."""
+"""Memory API — REST endpoints for per-account memory layer management."""
 
 from __future__ import annotations
 
+import hashlib
 import logging
-from datetime import datetime, timezone
+import os
+import threading
+from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query, status
-from pydantic import BaseModel, Field
+from fastapi import FastAPI, Query, Request
+from pydantic import BaseModel
 
-from elara.memory import (
-    EpisodicMemory,
-    EpisodicEvent,
-    LayeredMemory,
-    MemoryLayer,
-    SemanticMemory,
-    WorkingMemory,
-    WorkingMemoryEntry,
-)
+from elara.api.auth_routes import get_current_user
+from elara.memory import LayeredMemory, MemoryLayer
 
 logger = logging.getLogger("elara.api.memory")
 
-
-# ---------------------------------------------------------------------------
-# Global memory store (initialized at server startup)
-# ---------------------------------------------------------------------------
-
-_layered_memory: LayeredMemory | None = None
+# Each account gets a separate workspace and LayeredMemory instance. The
+# account identifier is hashed so email addresses never become path segments.
+_layered_memories: dict[str, LayeredMemory] = {}
+_layered_memory_lock = threading.RLock()
 
 
-def get_memory() -> LayeredMemory:
-    """Return the shared LayeredMemory instance."""
-    global _layered_memory
-    if _layered_memory is None:
-        _layered_memory = LayeredMemory(
-            workspace_path=".",
-            working_max_entries=20,
-            episodic_max_events=10000,
-            semantic_max_entries=50000,
+def get_memory(user_id: str) -> LayeredMemory:
+    """Return the isolated memory workspace for one authenticated account."""
+    normalized_user_id = user_id.strip().lower()
+    if not normalized_user_id:
+        raise ValueError("A non-empty authenticated user ID is required")
+
+    with _layered_memory_lock:
+        memory = _layered_memories.get(normalized_user_id)
+        if memory is None:
+            account_key = hashlib.sha256(
+                normalized_user_id.encode("utf-8")
+            ).hexdigest()
+            data_root = Path(os.environ.get("ELARA_DATA_DIR", "data"))
+            workspace = data_root / "users" / account_key
+            memory = LayeredMemory(
+                workspace_path=str(workspace),
+                working_max_entries=20,
+                episodic_max_events=10000,
+                semantic_max_entries=50000,
+            )
+            _layered_memories[normalized_user_id] = memory
+        return memory
+
+
+def _memory_for_request(request: Request) -> LayeredMemory:
+    """Resolve memory strictly from the verified JWT subject."""
+    claims = get_current_user(request)
+    user_id = claims.get("sub")
+    if not isinstance(user_id, str) or not user_id.strip():
+        from fastapi import HTTPException, status
+
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authenticated account identity is missing",
         )
-    return _layered_memory
-
-
-# ---------------------------------------------------------------------------
-# Pydantic Models
-# ---------------------------------------------------------------------------
+    return get_memory(user_id)
 
 
 class MemoryLayerInfo(BaseModel):
@@ -87,18 +101,13 @@ class ConsolidateResponse(BaseModel):
     skipped: int
 
 
-# ---------------------------------------------------------------------------
-# Route Registration
-# ---------------------------------------------------------------------------
-
-
 def register_routes(app: FastAPI) -> None:
-    """Register memory management routes."""
+    """Register authenticated memory management routes."""
 
     @app.get("/v1/memory/layers", response_model=MemoryLayersResponse)
-    def list_memory_layers() -> MemoryLayersResponse:
-        """Return all memory layers with their stats."""
-        mem = get_memory()
+    def list_memory_layers(request: Request) -> MemoryLayersResponse:
+        """Return memory-layer stats for the authenticated account only."""
+        mem = _memory_for_request(request)
         layers = [
             MemoryLayerInfo(
                 layer=MemoryLayer.WORKING.value,
@@ -129,43 +138,46 @@ def register_routes(app: FastAPI) -> None:
         return MemoryLayersResponse(layers=layers)
 
     @app.get("/v1/memory/working", response_model=WorkingMemoryResponse)
-    def get_working_memory() -> WorkingMemoryResponse:
-        """Return current working memory entries."""
-        mem = get_memory()
+    def get_working_memory(request: Request) -> WorkingMemoryResponse:
+        """Return working-memory entries for the authenticated account."""
+        mem = _memory_for_request(request)
         entries = [
             WorkingEntryResponse(
-                role=e.role,
-                content=e.content,
-                timestamp=e.timestamp.isoformat(),
-                metadata=e.metadata or {},
+                role=entry.role,
+                content=entry.content,
+                timestamp=entry.timestamp.isoformat(),
+                metadata=entry.metadata or {},
             )
-            for e in mem.working.get_entries()
+            for entry in mem.working.get_entries()
         ]
         return WorkingMemoryResponse(entries=entries, total=len(entries))
 
     @app.get("/v1/memory/semantic", response_model=SemanticSearchResponse)
-    def search_semantic(q: str = Query(..., min_length=1)) -> SemanticSearchResponse:
-        """Search semantic memory by similarity."""
-        mem = get_memory()
+    def search_semantic(
+        request: Request,
+        q: str = Query(..., min_length=1),
+    ) -> SemanticSearchResponse:
+        """Search semantic memory belonging to the authenticated account."""
+        mem = _memory_for_request(request)
         results = mem.search_semantic(q, top_k=10)
         return SemanticSearchResponse(
             query=q,
             results=[
                 SemanticSearchResult(
-                    id=r["id"],
-                    content=r["content"],
-                    similarity=r["similarity"],
-                    metadata=r.get("metadata", {}),
-                    created_at=r["created_at"],
+                    id=result["id"],
+                    content=result["content"],
+                    similarity=result["similarity"],
+                    metadata=result.get("metadata", {}),
+                    created_at=result["created_at"],
                 )
-                for r in results
+                for result in results
             ],
         )
 
     @app.post("/v1/memory/consolidate", response_model=ConsolidateResponse)
-    def consolidate_memory() -> ConsolidateResponse:
-        """Run episodic -> semantic consolidation."""
-        mem = get_memory()
+    def consolidate_memory(request: Request) -> ConsolidateResponse:
+        """Consolidate memory only inside the authenticated account workspace."""
+        mem = _memory_for_request(request)
         result = mem.auto_consolidate_if_needed()
         return ConsolidateResponse(
             consolidated=result.get("consolidated", 0),
@@ -173,51 +185,39 @@ def register_routes(app: FastAPI) -> None:
         )
 
     @app.get("/v1/memory/stats")
-    def memory_stats() -> dict[str, Any]:
-        """Return memory layer statistics including counts, sizes, oldest entry, and pruning candidates."""
-        mem = get_memory()
+    def memory_stats(request: Request) -> dict[str, Any]:
+        """Return memory statistics for the authenticated account only."""
+        mem = _memory_for_request(request)
         try:
             raw = mem.get_stats()
         except Exception:
             raw = {}
-        # Enrich with size info where available
         layers = {
-            "working": {
-                "count": len(mem.working),
-                "entries": len(mem.working),
-            },
-            "episodic": {
-                "count": len(mem.episodic),
-                "events": len(mem.episodic),
-            },
-            "semantic": {
-                "count": len(mem.semantic),
-                "entries": len(mem.semantic),
-            },
-            "user_approved": {
-                "count": len(mem.store.all()),
-            },
+            "working": {"count": len(mem.working), "entries": len(mem.working)},
+            "episodic": {"count": len(mem.episodic), "events": len(mem.episodic)},
+            "semantic": {"count": len(mem.semantic), "entries": len(mem.semantic)},
+            "user_approved": {"count": len(mem.store.all())},
         }
-        total = sum(v.get("count", 0) for v in layers.values())
-        # Estimate oldest entry from working + episodic timestamps
+        total = sum(layer.get("count", 0) for layer in layers.values())
         oldest = None
         candidates = []
-        try:
-            for entry in mem.working.get_entries():
-                ts = entry.timestamp
-                if oldest is None or ts < oldest:
-                    oldest = ts
-                candidates.append({"id": getattr(entry, "id", str(ts)), "timestamp": ts.isoformat() if hasattr(ts, "isoformat") else str(ts)})
-        except Exception:
-            pass
-        try:
-            for ev in mem.episodic.get_events():
-                ts = getattr(ev, "timestamp", None)
-                if ts and (oldest is None or ts < oldest):
-                    oldest = ts
-                candidates.append({"id": getattr(ev, "id", str(ts)), "timestamp": ts.isoformat() if hasattr(ts, "isoformat") else str(ts)})
-        except Exception:
-            pass
+        for entry in mem.working.get_entries():
+            timestamp = entry.timestamp
+            if oldest is None or timestamp < oldest:
+                oldest = timestamp
+            candidates.append({
+                "id": getattr(entry, "id", str(timestamp)),
+                "timestamp": timestamp.isoformat(),
+            })
+        for event in mem.episodic.get_events():
+            timestamp = getattr(event, "timestamp", None)
+            if timestamp and (oldest is None or timestamp < oldest):
+                oldest = timestamp
+            if timestamp:
+                candidates.append({
+                    "id": getattr(event, "id", str(timestamp)),
+                    "timestamp": timestamp.isoformat(),
+                })
         return {
             "total_entries": total,
             "layers": layers,
