@@ -195,7 +195,7 @@ async def test_guardian_rejects_missing_or_overlong_approval_expiry(guardian_soc
     missing = await guardian._handle_check_approval(
         "r1",
         {"action_id": "missing-expiry", "command": "echo safe",
-         "session_id": "s1", "user_id": "u1"},
+         "session_id": "s1", "user_id": "u1", "binding_digest": "a" * 64},
         guardian,
     )
     assert missing["approved"] is False
@@ -208,7 +208,7 @@ async def test_guardian_rejects_missing_or_overlong_approval_expiry(guardian_soc
     long_lived = await guardian._handle_check_approval(
         "r2",
         {"action_id": "long-expiry", "command": "echo safe",
-         "session_id": "s1", "user_id": "u1"},
+         "session_id": "s1", "user_id": "u1", "binding_digest": "a" * 64},
         guardian,
     )
     assert long_lived["approved"] is False
