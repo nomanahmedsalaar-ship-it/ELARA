@@ -33,6 +33,7 @@ from pydantic import BaseModel, Field, field_validator
 from pydantic import ValidationError
 
 import inspect
+import ipaddress
 
 logger = logging.getLogger("elara.api.onboarding")
 
@@ -238,12 +239,28 @@ class ResetRequest(BaseModel):
 # ---------------------------------------------------------------------------
 # Route helpers
 # ---------------------------------------------------------------------------
+def _is_loopback_request(request: Request) -> bool:
+    """Trust only an actual loopback peer; never infer locality from forwarded headers."""
+    remote = request.client.host if request.client else ""
+    if remote.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(remote).is_loopback
+    except ValueError:
+        return False
+
+
 def _gate(func):
-    """Return a wrapper that 404s when the onboarding surface is disabled."""
+    """Keep the first-run wizard available only to local clients."""
     @wraps(func)
     async def wrapper(request: Request):
         if not onboarding_enabled():
             raise HTTPException(status_code=404, detail="Onboarding wizard is disabled")
+        if not _is_loopback_request(request):
+            raise HTTPException(
+                status_code=403,
+                detail="Onboarding wizard is only available from localhost",
+            )
         if inspect.iscoroutinefunction(func):
             return await func(request)
         return func(request)
