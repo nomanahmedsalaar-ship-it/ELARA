@@ -211,6 +211,17 @@ class TaskStore:
             rows = conn.execute(query, params).fetchall()
         return [_row_to_task(row) for row in rows]
 
+    def count_recoverable_for_owner(self, owner_id: str) -> int:
+        """Count only this account's tasks eligible for restart recovery."""
+        with self._connect() as conn:
+            row = conn.execute(
+                """SELECT COUNT(*) FROM tasks
+                   WHERE owner_id = ?
+                     AND status IN ('pending', 'running', 'waiting_approval')""",
+                (owner_id,),
+            ).fetchone()
+        return int(row[0]) if row else 0
+
     def count_for_owner(
         self, owner_id: str, status: TaskStatus | None = None
     ) -> int:
