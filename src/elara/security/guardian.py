@@ -170,7 +170,7 @@ class GuardianIPC:
         response: Optional[dict[str, Any]] = None
         try:
             # Step 1: Challenge-response auth
-            nonce, expected = self._make_challenge(str(client_addr))
+            nonce, expected = self._make_challenge("")
             writer.write(len(nonce).to_bytes(4, "little"))
             writer.write(nonce)
             await writer.drain()
@@ -207,7 +207,7 @@ class GuardianIPC:
                 if not raw_len:
                     break
                 msg_len = int.from_bytes(raw_len, "little")
-                if msg_len > 1024 * 1024:  # 1MB max message
+                if msg_len == 0 or msg_len > 1024 * 1024:  # 1MB max message
                     break
                 try:
                     msg_data = await reader.readexactly(msg_len)
@@ -272,7 +272,7 @@ class GuardianIPC:
             self._log_guardian_error(
                 "client_error", {"error": f"{type(e).__name__}: {e}"}
             )
-            self._send_jsonrpc_error(writer, "", -32603, "Internal error")
+            await self._send_jsonrpc_error(writer, "", -32603, "Internal error")
         finally:
             try:
                 writer.close()
@@ -303,7 +303,7 @@ class GuardianIPC:
             self._server.close()
             await self._server.wait_closed()
 
-    def _send_jsonrpc_error(
+    async def _send_jsonrpc_error(
         self, writer: asyncio.StreamWriter, request_id: str, code: int, message: str
     ) -> None:
         """Send a JSON-RPC 2.0 error response; best-effort, never raises."""
@@ -318,7 +318,7 @@ class GuardianIPC:
             writer.write(payload)
             # Best-effort flush: the connection may already be half-closed.
             try:
-                writer.drain()
+                await writer.drain()
             except Exception:
                 pass
         except Exception:
