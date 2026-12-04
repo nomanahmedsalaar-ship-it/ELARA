@@ -1,18 +1,23 @@
+"""Bounded in-context memory with optional cross-platform persistence."""
+
+from __future__ import annotations
+
 import json
 import os
-import fcntl
 import tempfile
+import threading
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
-import threading
+from typing import Any, Iterator
 
 
 @dataclass
 class WorkingMemoryEntry:
     """A single entry in working memory."""
-    role: str  # "user" | "assistant" | "system"
+
+    role: str
     content: str
     timestamp: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     metadata: dict[str, Any] = field(default_factory=dict)
@@ -27,41 +32,70 @@ class WorkingMemory:
         max_tokens: int | None = None,
         file_path: Path | None = None,
     ) -> None:
+        if max_entries < 1:
+            raise ValueError("max_entries must be at least 1")
+        if max_tokens is not None and max_tokens < 1:
+            raise ValueError("max_tokens must be at least 1")
         self.max_entries = max_entries
         self.max_tokens = max_tokens
         self._entries: list[WorkingMemoryEntry] = []
         self._lock = threading.RLock()
-        self._file_path = file_path
+        self._file_path = Path(file_path) if file_path is not None else None
         if self._file_path is not None:
             self._load()
 
+    @contextmanager
+    def _file_lock(self) -> Iterator[None]:
+        if self._file_path is None:
+            yield
+            return
+        lock_path = self._file_path.with_name(self._file_path.name + ".lock")
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                if os.fstat(fd).st_size == 0:
+                    os.write(fd, b"\0")
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+                try:
+                    yield
+                finally:
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(fd, fcntl.LOCK_EX)
+                try:
+                    yield
+                finally:
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+
     def add(self, role: str, content: str, metadata: dict[str, Any] | None = None) -> None:
-        """Add an entry to working memory."""
+        if role not in {"user", "assistant", "system", "tool"}:
+            raise ValueError(f"Unsupported working-memory role: {role}")
         with self._lock:
-            entry = WorkingMemoryEntry(
-                role=role,
-                content=content,
-                metadata=metadata or {},
+            self._entries.append(
+                WorkingMemoryEntry(role=role, content=content, metadata=metadata or {})
             )
-            self._entries.append(entry)
             self._trim()
             self._persist()
 
     def _trim(self) -> None:
-        """Trim entries to stay within window limits."""
-        # Trim by entry count
         if len(self._entries) > self.max_entries:
             self._entries = self._entries[-self.max_entries:]
-
-        # Trim by token estimate (rough: 1 token ≈ 4 chars)
         if self.max_tokens is not None:
-            total_chars = sum(len(e.content) for e in self._entries)
-            estimated_tokens = total_chars // 4
-            while estimated_tokens > self.max_tokens and len(self._entries) > 1:
+            while (
+                len(self._entries) > 1
+                and sum(len(entry.content) for entry in self._entries) // 4
+                > self.max_tokens
+            ):
                 self._entries.pop(0)
-                total_chars = sum(len(e.content) for e in self._entries)
-                estimated_tokens = total_chars // 4
-        self._persist()
 
     def get_entries(self) -> list[WorkingMemoryEntry]:
         with self._lock:
@@ -74,28 +108,24 @@ class WorkingMemory:
     def clear(self) -> None:
         with self._lock:
             self._entries.clear()
-        self._persist()
+            self._persist()
 
     def to_context_string(self) -> str:
-        """Format as conversation context string."""
         with self._lock:
-            if not self._entries:
-                return ""
-            lines = []
-            for entry in self._entries:
-                role_label = entry.role.capitalize()
-                lines.append(f"{role_label}: {entry.content}")
-            return "\n".join(lines)
+            return "\n".join(
+                f"{entry.role.capitalize()}: {entry.content}"
+                for entry in self._entries
+            )
 
     def __len__(self) -> int:
         with self._lock:
             return len(self._entries)
 
     def __bool__(self) -> bool:
-        with self._lock:
-            return bool(self._entries)
+        return len(self) > 0
 
-    def _entry_to_dict(self, entry: WorkingMemoryEntry) -> dict:
+    @staticmethod
+    def _entry_to_dict(entry: WorkingMemoryEntry) -> dict[str, Any]:
         return {
             "role": entry.role,
             "content": entry.content,
@@ -104,46 +134,59 @@ class WorkingMemory:
         }
 
     def _load(self) -> None:
-        """Load persisted entries from file."""
-        if self._file_path is None or not self._file_path.exists():
-            return
-        with self._lock:
-            # Acquire file lock for reading
-            fd = os.open(str(self._file_path), os.O_RDONLY)
-            try:
-                fcntl.flock(fd, fcntl.LOCK_SH)
-                data = json.loads(
-                    os.read(fd, os.path.getsize(self._file_path)).decode("utf-8")
-                )
-            finally:
-                fcntl.flock(fd, fcntl.LOCK_UN)
-                os.close(fd)
-            self._entries = [
-                WorkingMemoryEntry(
-                    role=item["role"],
-                    content=item["content"],
-                    timestamp=datetime.fromisoformat(item["timestamp"]),
-                    metadata=item.get("metadata", {}),
-                )
-                for item in data
-            ]
-
-    def _persist(self) -> None:
-        """Persist current entries to file atomically."""
         if self._file_path is None:
             return
-        self._file_path.parent.mkdir(parents=True, exist_ok=True)
-        with self._lock:
-            data = [self._entry_to_dict(e) for e in self._entries]
-            content = json.dumps(data, indent=2).encode("utf-8")
-            # Atomic write: write to temp file, fsync, then atomic rename
-            tmp_path = self._file_path.with_suffix(self._file_path.suffix + ".tmp")
-            fd = os.open(str(tmp_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+        with self._lock, self._file_lock():
+            if not self._file_path.exists():
+                return
             try:
-                fcntl.flock(fd, fcntl.LOCK_EX)
-                os.write(fd, content)
-                os.fsync(fd)
-            finally:
-                fcntl.flock(fd, fcntl.LOCK_UN)
-                os.close(fd)
-            os.replace(tmp_path, str(self._file_path))
+                data = json.loads(self._file_path.read_text(encoding="utf-8"))
+                if not isinstance(data, list):
+                    raise ValueError("working memory must be a JSON list")
+                self._entries = [
+                    WorkingMemoryEntry(
+                        role=item["role"],
+                        content=item["content"],
+                        timestamp=datetime.fromisoformat(item["timestamp"]),
+                        metadata=item.get("metadata", {}),
+                    )
+                    for item in data
+                ]
+            except (OSError, KeyError, TypeError, json.JSONDecodeError) as exc:
+                raise ValueError(
+                    f"Unable to read ELARA working memory file: {self._file_path}"
+                ) from exc
+
+    def _persist(self) -> None:
+        if self._file_path is None:
+            return
+        with self._lock, self._file_lock():
+            self._file_path.parent.mkdir(parents=True, exist_ok=True)
+            encoded = json.dumps(
+                [self._entry_to_dict(entry) for entry in self._entries],
+                ensure_ascii=False,
+                indent=2,
+            ).encode("utf-8")
+            fd, temporary_name = tempfile.mkstemp(
+                prefix=f".{self._file_path.name}.",
+                suffix=".tmp",
+                dir=self._file_path.parent,
+            )
+            try:
+                if os.name != "nt":
+                    os.fchmod(fd, 0o600)
+                with os.fdopen(fd, "wb") as temporary_file:
+                    temporary_file.write(encoded)
+                    temporary_file.flush()
+                    os.fsync(temporary_file.fileno())
+                os.replace(temporary_name, self._file_path)
+            except Exception:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+                try:
+                    os.unlink(temporary_name)
+                except FileNotFoundError:
+                    pass
+                raise
