@@ -140,7 +140,7 @@ class GuardianIPC:
         """Generate the HMAC key from the daemon token + peer address."""
         # Concatenate: token (32 bytes) + peer address (hex) + constant salt
         salt = b"elara-guardian-2026"
-        peer_hex = peer.encode().hex() if peer else b""
+        peer_hex = peer.encode().hex() if peer else ""
         to_sign = self.config.token.encode() + salt + peer_hex.encode()
         return hmac.new(salt, to_sign, hashlib.sha256).digest()
 
@@ -535,7 +535,7 @@ class SecurityGuardian(GuardianIPC):
         if not isinstance(new_master_key, str):
             raise ValueError("new_master_key must be a 64-character hexadecimal string")
         if len(new_master_key) != 64:
-            raise ValueError("Master key must encode exactly 32 bytes")
+            raise ValueError("new_master_key must be a 64-character hexadecimal string")
         try:
             key_material = bytes.fromhex(new_master_key)
         except ValueError as exc:
