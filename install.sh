@@ -10,12 +10,12 @@ set -euo pipefail
 # ============================================================================
 # CONFIGURATION
 # ============================================================================
-REPO_OWNER="skullbrands"
-REPO_NAME="Elara"
-REPO_BRANCH="main"
+REPO_OWNER="nomanahmedsalaar-ship-it"
+REPO_NAME="ELARA"
+REPO_BRANCH="security/p0-milestone"
 INSTALL_DIR="${ELARA_INSTALL_DIR:-$HOME/.local/share/elara}"
 BIN_DIR="${ELARA_BIN_DIR:-$HOME/.local/bin}"
-PYTHON_MIN_VERSION="3.11"
+PYTHON_MIN_VERSION="3.14"
 GITHUB_RAW="https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/${REPO_BRANCH}"
 
 # Colors
@@ -176,10 +176,10 @@ find_python() {
     if [[ -n "${ELARA_PYTHON:-}" ]]; then
         PYTHON="$ELARA_PYTHON"
     else
-        for cmd in python3.13 python3.12 python3.11 python3 python; do
+        for cmd in python3.14 python3.13 python3.12 python3.11 python3 python; do
             if command -v "$cmd" >/dev/null; then
                 local version=$("$cmd" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')
-                if [[ "$(echo "$version >= $PYTHON_MIN_VERSION" | bc -l 2>/dev/null || python3 -c "import sys; print(int(sys.version_info >= (3, 11)))")" -eq 1 ]]; then
+                if [[ "$(echo "$version >= $PYTHON_MIN_VERSION" | bc -l 2>/dev/null || python3 -c "import sys; print(int(sys.version_info >= (3, 14)))")" -eq 1 ]]; then
                     PYTHON="$cmd"
                     break
                 fi
