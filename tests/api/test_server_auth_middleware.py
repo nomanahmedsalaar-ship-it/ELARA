@@ -9,9 +9,11 @@ os.environ.setdefault("ELARA_JWT_SECRET", "unit-test-jwt-secret-never-use-in-pro
 import pytest
 from starlette.requests import Request
 from starlette.responses import Response
+from fastapi import HTTPException
 
 from elara.api import server
 from elara.api import auth_routes
+from elara.api import onboarding_consolidated
 
 
 def make_request(
@@ -157,3 +159,35 @@ async def test_public_auth_allowlist_is_exact_not_a_broad_prefix() -> None:
     ):
         response = await invoke(path)
         assert response.status_code == 401, path
+
+
+@pytest.mark.asyncio
+async def test_onboarding_wizard_gate_is_loopback_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def handler(_request: Request) -> dict[str, bool]:
+        return {"ok": True}
+
+    gated = onboarding_consolidated._gate(handler)
+
+    local_v4 = await gated(make_request("/onboarding/", host="127.0.0.1"))
+    local_v6 = await gated(make_request("/onboarding/", host="::1"))
+    local_name = await gated(make_request("/onboarding/", host="localhost"))
+    assert local_v4 == {"ok": True}
+    assert local_v6 == {"ok": True}
+    assert local_name == {"ok": True}
+
+    for remote_host in ("203.0.113.10", "2001:db8::10"):
+        with pytest.raises(HTTPException) as denied:
+            await gated(make_request("/onboarding/", host=remote_host))
+        assert denied.value.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_disabled_onboarding_returns_404_before_client_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def handler(_request: Request) -> dict[str, bool]:
+        return {"ok": True}
+
+    monkeypatch.setenv("ELARA_ONBOARDING_ENABLED", "false")
+    gated = onboarding_consolidated._gate(handler)
+    with pytest.raises(HTTPException) as denied:
+        await gated(make_request("/onboarding/", host="203.0.113.10"))
+    assert denied.value.status_code == 404
