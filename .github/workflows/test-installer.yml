@@ -1,5 +1,9 @@
 name: Test Installer
 
+concurrency:
+  group: installer-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [security/p0-milestone, main]
