@@ -51,6 +51,12 @@ def make_websocket(
         (key.lower().encode("latin-1"), value.encode("latin-1"))
         for key, value in (headers or {}).items()
     ]
+    async def receive():
+        return {"type": "websocket.connect"}
+
+    async def send(_message):
+        return None
+
     return server.WebSocket(
         {
             "type": "websocket",
@@ -63,7 +69,9 @@ def make_websocket(
             "client": ("203.0.113.10", 12345),
             "server": ("testserver", 80),
             "subprotocols": [],
-        }
+        },
+        receive,
+        send,
     )
 
 
