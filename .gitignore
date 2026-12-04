@@ -1,4 +1,4 @@
-﻿.venv/
+.venv/
 __pycache__/
 *.py[cod]
 *.egg-info/
@@ -11,3 +11,37 @@ data/
 build/
 dist/
 *.bak
+
+# Local ELARA runtime state and session material
+/.elara_*.json
+/.elara_browser_sessions/
+/.elara_computer_sessions/
+
+# Local frontend dependencies and generated build/test output
+/node_modules/
+/dist.zip
+/elara_files.txt
+/elara_tree.txt
+/computer_screenshot.png
+/integration_test_screenshot.png
+/test_image.png
+/test_shots/
+/ui_tests_shots/
+/wa_qr_now.png
+/wa_qr_page.html
+/test_results.json
+/test_reliability_results.json
+/test_regression_output.txt
+/stt_benchmark_output.txt
+/test_secret.txt
+/test_api_key.txt
+/test_speech.wav
+/test_speech_output.wav
+/test_tts.mp3
+/integration_test_audio.mp3
+/workstream_a_output.json
+/workstream_b_output.json
+/fix_summary.json
+
+# Temporary editor/agent copies
+/src/elara/api/.hermes-tmp.*
