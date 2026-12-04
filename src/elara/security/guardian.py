@@ -530,30 +530,57 @@ class SecurityGuardian(GuardianIPC):
         }
 
     async def _handle_rotate_key(self, request_id: str, params: dict[str, Any], ipc: GuardianIPC) -> dict[str, Any]:
-        """Rotate the encryption key (requires master key)."""
+        """Rotate the encryption key after strict key material validation."""
         new_master_key = params.get("new_master_key")
-        if not new_master_key:
-            raise ValueError("new_master_key is required")
+        if not isinstance(new_master_key, str):
+            raise ValueError("new_master_key must be a 64-character hexadecimal string")
+        if len(new_master_key) != 64:
+            raise ValueError("Master key must encode exactly 32 bytes")
+        try:
+            key_material = bytes.fromhex(new_master_key)
+        except ValueError as exc:
+            raise ValueError("Master key must contain only hexadecimal characters") from exc
+        if len(key_material) != 32:
+            raise ValueError("Master key must encode exactly 32 bytes")
 
-        if len(new_master_key) != 32:
-            raise ValueError("Master key must be 32 bytes")
-
-        key_id = f"key:{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}:{secrets.token_hex(4)}"
-        self._key_ring[key_id] = new_master_key
-
+        key_id = f"key:{uuid.uuid4().hex}"
+        with self._lock:
+            self._key_ring[key_id] = key_material
         return {"key_id": key_id, "rotated": True}
 
     async def _handle_attestation_register(self, request_id: str, params: dict[str, Any], ipc: GuardianIPC) -> dict[str, Any]:
-        """Register a security attestation."""
+        """Register a bounded, immutable security attestation record."""
+        attestation_id = params.get("id") or f"attestation:{uuid.uuid4().hex}"
+        attestation_type = params.get("type", "security_baseline")
+        data = params.get("data", {})
+        signer = params.get("signer", "guardian")
+
+        if not isinstance(attestation_id, str) or not attestation_id.strip() or len(attestation_id) > 128:
+            raise ValueError("Attestation id must be a non-empty string of at most 128 characters")
+        if not isinstance(attestation_type, str) or not attestation_type.strip() or len(attestation_type) > 64:
+            raise ValueError("Attestation type must be a non-empty string of at most 64 characters")
+        if not isinstance(data, dict):
+            raise ValueError("Attestation data must be a JSON object")
+        if not isinstance(signer, str) or not signer.strip() or len(signer) > 128:
+            raise ValueError("Attestation signer must be a non-empty string of at most 128 characters")
+        try:
+            encoded_data = json.dumps(data, allow_nan=False, separators=(",", ":")).encode("utf-8")
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Attestation data must contain valid JSON values") from exc
+        if len(encoded_data) > 65536:
+            raise ValueError("Attestation data exceeds the 64 KiB limit")
+
         attestation = {
-            "id": params.get("id", ""),
-            "type": params.get("type", "security_baseline"),
-            "data": params.get("data", {}),
+            "id": attestation_id,
+            "type": attestation_type,
+            "data": data,
             "created_at": datetime.now(timezone.utc).isoformat(),
-            "signer": params.get("signer", ""),
+            "signer": signer,
         }
         with self._lock:
-            self._attestations[attestation["id"]] = attestation
+            if attestation_id in self._attestations:
+                raise ValueError("Attestation id already exists")
+            self._attestations[attestation_id] = attestation
         return attestation
 
     async def _handle_audit_sign(self, request_id: str, params: dict[str, Any], ipc: GuardianIPC) -> dict[str, Any]:
