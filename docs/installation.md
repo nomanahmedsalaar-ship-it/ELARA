@@ -60,7 +60,7 @@ Default paths:
 - Application and virtual environment: %LOCALAPPDATA%\ELARA
 - Launcher: %LOCALAPPDATA%\Programs\ELARA\bin\elara.cmd
 
-Add the launcher's bin directory to your user PATH if it is not already available. Optional voice and vision provisioning is available with the -WithVoice and -WithVision switches. The vision feature also requires the native Tesseract executable to be installed and available on PATH.
+Add the launcher's bin directory to your user PATH if it is not already available. Optional voice and vision provisioning is available with the -WithVoice and -WithVision switches. The vision feature also requires the native Tesseract executable to be installed; the installer checks PATH and the standard Program Files installation location.
 
 ## First run
 
