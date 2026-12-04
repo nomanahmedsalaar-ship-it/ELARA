@@ -191,3 +191,50 @@ async def test_guardian_rejects_expired_approval(guardian_socket):
              "user_id": "u1", "expires_at": expiry},
             guardian,
         )
+
+
+@pytest.mark.asyncio
+async def test_guardian_key_rotation_requires_32_byte_hex_key(guardian_socket):
+    from elara.security.guardian import SecurityGuardian
+
+    guardian = SecurityGuardian(
+        GuardianConfig(socket_path=Path(guardian_socket), token="key-test-token")
+    )
+    with pytest.raises(ValueError, match="64-character hexadecimal"):
+        await guardian._handle_rotate_key("r1", {"new_master_key": "short"}, guardian)
+    with pytest.raises(ValueError, match="hexadecimal"):
+        await guardian._handle_rotate_key("r2", {"new_master_key": "z" * 64}, guardian)
+
+    result = await guardian._handle_rotate_key(
+        "r3", {"new_master_key": "ab" * 32}, guardian
+    )
+    assert result["rotated"] is True
+    assert len(guardian._key_ring[result["key_id"]]) == 32
+    assert guardian._key_ring[result["key_id"]] == bytes.fromhex("ab" * 32)
+
+
+@pytest.mark.asyncio
+async def test_guardian_attestation_validation_and_no_overwrite(guardian_socket):
+    from elara.security.guardian import SecurityGuardian
+
+    guardian = SecurityGuardian(
+        GuardianConfig(socket_path=Path(guardian_socket), token="attestation-test-token")
+    )
+    with pytest.raises(ValueError, match="JSON object"):
+        await guardian._handle_attestation_register(
+            "a1", {"id": "bad", "data": ["not", "an", "object"]}, guardian
+        )
+    with pytest.raises(ValueError, match="64 KiB"):
+        await guardian._handle_attestation_register(
+            "a2", {"id": "large", "data": {"blob": "x" * 70000}}, guardian
+        )
+
+    created = await guardian._handle_attestation_register(
+        "a3", {"id": "baseline-1", "data": {"status": "ok"}}, guardian
+    )
+    assert created["id"] == "baseline-1"
+    with pytest.raises(ValueError, match="already exists"):
+        await guardian._handle_attestation_register(
+            "a4", {"id": "baseline-1", "data": {"status": "tampered"}}, guardian
+        )
+    assert guardian._attestations["baseline-1"]["data"] == {"status": "ok"}
