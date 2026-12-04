@@ -10,6 +10,9 @@ Manages the neonize worker subprocess lifecycle:
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import secrets
+import socket
 import json
 import logging
 import os
@@ -18,7 +21,7 @@ import subprocess
 import sys
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Optional
 
@@ -388,6 +391,103 @@ class WorkerSupervisor:
             },
             "health": self._last_health,
         }
+
+
+class WhatsAppWorkerManager:
+    """Own one isolated neonize worker per authenticated ELARA account."""
+
+    def __init__(self, settings: WhatsAppSettings, *, port_attempts: int = 512):
+        self.settings = settings
+        self.port_attempts = max(1, int(port_attempts))
+        self._workers: dict[str, WorkerSupervisor] = {}
+        self._lock = threading.RLock()
+        self._allocated_ports: set[int] = set()
+        self._root = settings.session_db.parent / "users"
+
+    @staticmethod
+    def _owner_key(owner_id: str) -> str:
+        owner = str(owner_id or "").strip()
+        if not owner:
+            raise ValueError("Authenticated owner_id is required")
+        return hashlib.sha256(owner.encode("utf-8")).hexdigest()
+
+    def _allocate_port(self) -> int:
+        start = max(1024, min(int(self.settings.worker_port), 65535))
+        port_count = 65535 - 1024 + 1
+        for offset in range(self.port_attempts):
+            port = 1024 + ((start - 1024 + offset) % port_count)
+            if port in self._allocated_ports:
+                continue
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+                probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                try:
+                    probe.bind((self.settings.worker_host, port))
+                except OSError:
+                    continue
+            self._allocated_ports.add(port)
+            return port
+        raise RuntimeError("No available WhatsApp worker port in allocation range")
+
+    def get_or_create(self, owner_id: str) -> WorkerSupervisor:
+        """Return the account's isolated supervisor without starting it."""
+        owner_key = self._owner_key(owner_id)
+        with self._lock:
+            existing = self._workers.get(owner_key)
+            if existing is not None:
+                return existing
+
+            account_dir = self._root / owner_key
+            port = self._allocate_port()
+            account_settings = replace(
+                self.settings,
+                worker_port=port,
+                session_db=account_dir / "session.db",
+                media_dir=account_dir / "media",
+                access_token=secrets.token_urlsafe(48),
+            )
+            try:
+                supervisor = WorkerSupervisor(account_settings)
+            except Exception:
+                self._allocated_ports.discard(port)
+                raise
+            self._workers[owner_key] = supervisor
+            return supervisor
+
+    async def start_for_user(self, owner_id: str) -> bool:
+        """Start only the worker belonging to this authenticated account."""
+        return await self.get_or_create(owner_id).start()
+
+    async def stop_for_user(self, owner_id: str) -> bool:
+        """Stop and release one account's worker resources."""
+        owner_key = self._owner_key(owner_id)
+        with self._lock:
+            supervisor = self._workers.pop(owner_key, None)
+            if supervisor is None:
+                return False
+            self._allocated_ports.discard(supervisor.worker.config.port)
+        await supervisor.stop()
+        return True
+
+    async def stop_all(self) -> None:
+        """Stop all managed workers during application shutdown."""
+        with self._lock:
+            supervisors = list(self._workers.values())
+            self._workers.clear()
+            self._allocated_ports.clear()
+        for supervisor in supervisors:
+            await supervisor.stop()
+
+    def status_for_user(self, owner_id: str) -> dict:
+        """Return only the requesting account's worker status."""
+        owner_key = self._owner_key(owner_id)
+        with self._lock:
+            supervisor = self._workers.get(owner_key)
+            return supervisor.status if supervisor else {"running": False, "worker": {"running": False}}
+
+    def account_count(self) -> int:
+        """Return the number of registered worker supervisors."""
+        with self._lock:
+            return len(self._workers)
 
 
 # Global supervisor instance
