@@ -371,8 +371,12 @@ EOF
     if [[ -n "$shell_rc" && -f "$shell_rc" ]]; then
         if ! grep -q "$BIN_DIR" "$shell_rc" 2>/dev/null; then
             if confirm "Add $BIN_DIR to PATH in $shell_rc?"; then
-                echo "export PATH=\"$BIN_DIR:\$PATH\"" >> "$shell_rc"
-                ok "Added to PATH in $shell_rc (restart shell or run: source $shell_rc)"
+                if [[ "$SHELL" == */fish ]]; then
+                    printf '\n# ELARA launcher\nfish_add_path "%s"\n' "$BIN_DIR" >> "$shell_rc"
+                else
+                    echo "export PATH=\"$BIN_DIR:\$PATH\"" >> "$shell_rc"
+                fi
+                ok "Added to PATH in $shell_rc (restart shell or reload your shell config)"
             fi
         else
             ok "PATH already configured in $shell_rc"
