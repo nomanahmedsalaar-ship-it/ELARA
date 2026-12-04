@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ELARA One-Line Installer
-# Usage: curl -fsSL https://raw.githubusercontent.com/SALAAR/ELARA/main/install.sh | bash
+# Usage: curl -fsSL https://raw.githubusercontent.com/nomanahmedsalaar-ship-it/ELARA/security/p0-milestone/install.sh | bash
 #        curl -fsSL ... | bash -s -- --help
 #        curl -fsSL ... | bash -s -- --uninstall
 #        curl -fsSL ... | bash -s -- --yes --with-voice --with-vision
@@ -93,7 +93,7 @@ Options:
     --verbose             Enable debug output
     --install-dir DIR     Custom install directory (default: ~/.local/share/elara)
     --bin-dir DIR         Custom bin directory (default: ~/.local/bin)
-    --branch BRANCH       Git branch to install (default: main)
+    --branch BRANCH       Git branch to install (default: security/p0-milestone)
     --help                Show this help
 
 Environment Variables:
@@ -316,21 +316,29 @@ verify_installation() {
     # shellcheck source=/dev/null
     source "$INSTALL_DIR/.venv/bin/activate"
     
-    local checks=(
-        "elara --help:ELARA CLI"
-        "elara status:Status command"
-        "python -c \"import elara; print('Import OK')\":Python import"
-    )
-    
-    for check in "${checks[@]}"; do
-        local cmd="${check%%:*}"
-        local desc="${check##*:}"
-        if eval "$cmd" >/dev/null 2>&1; then
-            ok "$desc: PASS"
-        else
-            warn "$desc: FAIL (may need shell restart)"
-        fi
-    done
+    if elara --help >/dev/null 2>&1; then
+        ok "ELARA CLI: PASS"
+    else
+        die "ELARA CLI verification failed"
+    fi
+
+    # A fresh installation is expected to be stopped and not yet initialized.
+    # The status command uses exit code 2 for that valid pre-start state.
+    local status_code=0
+    elara status --json >/dev/null 2>&1 || status_code=$?
+    if [[ "$status_code" -eq 2 ]]; then
+        ok "Status command: PASS (fresh install is not running yet)"
+    elif [[ "$status_code" -eq 0 ]]; then
+        ok "Status command: PASS"
+    else
+        die "Status command failed with unexpected exit code $status_code"
+    fi
+
+    if python -c "import elara" >/dev/null 2>&1; then
+        ok "Python import: PASS"
+    else
+        die "Python import verification failed"
+    fi
 }
 
 setup_shell_integration() {
@@ -390,9 +398,7 @@ ${BOLD}Next Steps:${NC}
 ${BOLD}Optional:${NC}
   • Voice models:    $([[ "$WITH_VOICE" == true ]] && echo "Installed" || echo "Run with --with-voice")
   • Vision (OCR):    $([[ "$WITH_VISION" == true ]] && echo "Installed" || echo "Run with --with-vision")
-  • WebSocket (Hermes): cd ~/HermesCockpit && python -m hermes serve
-
-${BOLD}Update:${NC}         elara self-update  (or re-run this installer)
+${BOLD}Update:${NC}         elara update  (or re-run this installer)
 ${BOLD}Uninstall:${NC}      curl -fsSL $GITHUB_RAW/install.sh | bash -s -- --uninstall
 
 ${BOLD}Documentation:${NC}  https://github.com/${REPO_OWNER}/${REPO_NAME}/blob/${REPO_BRANCH}/docs/installation.md
