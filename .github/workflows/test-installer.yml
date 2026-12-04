@@ -71,6 +71,10 @@ jobs:
           bash install.sh --yes --uninstall --install-dir "$ELARA_INSTALL_DIR" --bin-dir "$ELARA_BIN_DIR"
           test ! -d "$ELARA_INSTALL_DIR"
           test ! -f "$ELARA_BIN_DIR/elara"
+          if [[ -f "$HOME/.bashrc" ]] && grep -Fq "$ELARA_BIN_DIR" "$HOME/.bashrc"; then
+            echo "Installer PATH entry was not removed from .bashrc"
+            exit 1
+          fi
 
   test-macos:
     name: macOS
