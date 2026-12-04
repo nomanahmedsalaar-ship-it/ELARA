@@ -1,11 +1,16 @@
+"""Small, durable memory store with cross-platform file locking."""
+
+from __future__ import annotations
+
 import json
 import os
 import tempfile
 import threading
-import fcntl
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Iterator
 
 from elara.memory.profile import MemoryProfile
 
@@ -21,6 +26,8 @@ class Memory:
 
 
 class MemoryStore:
+    """JSON-backed memory store safe to use on Windows, macOS, and Linux."""
+
     def __init__(self, path: str | Path | None = None) -> None:
         self.path = Path(path) if path is not None else None
         self._memories: list[Memory] = []
@@ -28,6 +35,40 @@ class MemoryStore:
 
         if self.path is not None:
             self._load()
+
+    @contextmanager
+    def _file_lock(self) -> Iterator[None]:
+        """Lock a stable sidecar file; the data file itself is atomically replaced."""
+        if self.path is None:
+            yield
+            return
+
+        lock_path = self.path.with_name(self.path.name + ".lock")
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                if os.fstat(fd).st_size == 0:
+                    os.write(fd, b"\0")
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+                try:
+                    yield
+                finally:
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(fd, fcntl.LOCK_EX)
+                try:
+                    yield
+                finally:
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
 
     def save(self, memory: Memory) -> None:
         with self._lock:
@@ -48,49 +89,46 @@ class MemoryStore:
             self._persist()
 
     def _load(self) -> None:
-        if self.path is None or not self.path.exists():
+        if self.path is None:
             return
 
-        with self._lock:
-            # Acquire file lock for reading
-            fd = os.open(str(self.path), os.O_RDONLY)
-            try:
-                fcntl.flock(fd, fcntl.LOCK_SH)
-                data = json.loads(
-                    os.read(fd, os.path.getsize(self.path)).decode("utf-8")
-                )
-            finally:
-                fcntl.flock(fd, fcntl.LOCK_UN)
-                os.close(fd)
+        with self._lock, self._file_lock():
+            if not self.path.exists():
+                self._memories = []
+                return
 
-            self._memories = [
-                Memory(
-                    content=item["content"],
-                    memory_type=item.get(
-                        "memory_type",
-                        "long_term",
-                    ),
-                    category=item.get(
-                        "category",
-                        "profile",
-                    ),
-                    created_at=datetime.fromisoformat(
-                        item["created_at"]
-                    ),
+            try:
+                data = json.loads(self.path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                raise ValueError(
+                    f"Unable to read ELARA memory file: {self.path}"
+                ) from exc
+
+            if not isinstance(data, list):
+                raise ValueError("ELARA memory file must contain a JSON list")
+
+            loaded: list[Memory] = []
+            for item in data:
+                if not isinstance(item, dict) or not isinstance(
+                    item.get("content"), str
+                ):
+                    raise ValueError("ELARA memory file contains an invalid entry")
+                loaded.append(
+                    Memory(
+                        content=item["content"],
+                        memory_type=item.get("memory_type", "long_term"),
+                        category=item.get("category", "profile"),
+                        created_at=datetime.fromisoformat(item["created_at"]),
+                    )
                 )
-                for item in data
-            ]
+            self._memories = loaded
 
     def _persist(self) -> None:
         if self.path is None:
             return
 
-        with self._lock:
-            self.path.parent.mkdir(
-                parents=True,
-                exist_ok=True,
-            )
-
+        with self._file_lock():
+            self.path.parent.mkdir(parents=True, exist_ok=True)
             data = [
                 {
                     "content": memory.content,
@@ -100,16 +138,33 @@ class MemoryStore:
                 }
                 for memory in self._memories
             ]
-
-            content = json.dumps(data, indent=2).encode("utf-8")
-            # Atomic write: write to temp file, fsync, then atomic rename
-            tmp_path = self.path.with_suffix(".tmp")
-            fd = os.open(str(tmp_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+            encoded = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
+            fd, temporary_name = tempfile.mkstemp(
+                prefix=f".{self.path.name}.",
+                suffix=".tmp",
+                dir=self.path.parent,
+            )
             try:
-                fcntl.flock(fd, fcntl.LOCK_EX)
-                os.write(fd, content)
-                os.fsync(fd)
-            finally:
-                fcntl.flock(fd, fcntl.LOCK_UN)
-                os.close(fd)
-            os.replace(tmp_path, str(self.path))
+                if os.name != "nt":
+                    os.fchmod(fd, 0o600)
+                with os.fdopen(fd, "wb") as temporary_file:
+                    temporary_file.write(encoded)
+                    temporary_file.flush()
+                    os.fsync(temporary_file.fileno())
+                os.replace(temporary_name, self.path)
+                if os.name != "nt":
+                    directory_fd = os.open(self.path.parent, os.O_RDONLY)
+                    try:
+                        os.fsync(directory_fd)
+                    finally:
+                        os.close(directory_fd)
+            except Exception:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+                try:
+                    os.unlink(temporary_name)
+                except FileNotFoundError:
+                    pass
+                raise
