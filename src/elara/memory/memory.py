@@ -72,99 +72,119 @@ class MemoryStore:
 
     def save(self, memory: Memory) -> None:
         with self._lock:
-            self._memories.append(memory)
-            self._persist()
+            if self.path is None:
+                self._memories.append(memory)
+                return
+            # Refresh while holding the inter-process lock so separate ELARA
+            # processes cannot overwrite each other's newly saved memories.
+            with self._file_lock():
+                self._load_unlocked()
+                self._memories.append(memory)
+                self._write_unlocked()
 
     def all(self) -> list[Memory]:
         with self._lock:
+            if self.path is not None:
+                with self._file_lock():
+                    self._load_unlocked()
             return list(self._memories)
 
     def profile(self) -> MemoryProfile:
         with self._lock:
+            if self.path is not None:
+                with self._file_lock():
+                    self._load_unlocked()
             return MemoryProfile.from_memories(self._memories)
 
     def clear(self) -> None:
         with self._lock:
             self._memories.clear()
-            self._persist()
+            if self.path is None:
+                return
+            with self._file_lock():
+                self._write_unlocked()
 
     def _load(self) -> None:
         if self.path is None:
             return
-
         with self._lock, self._file_lock():
-            if not self.path.exists():
-                self._memories = []
-                return
+            self._load_unlocked()
 
-            try:
-                data = json.loads(self.path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as exc:
-                raise ValueError(
-                    f"Unable to read ELARA memory file: {self.path}"
-                ) from exc
+    def _load_unlocked(self) -> None:
+        if self.path is None:
+            return
+        if not self.path.exists():
+            self._memories = []
+            return
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ValueError(
+                f"Unable to read ELARA memory file: {self.path}"
+            ) from exc
+        if not isinstance(data, list):
+            raise ValueError("ELARA memory file must contain a JSON list")
 
-            if not isinstance(data, list):
-                raise ValueError("ELARA memory file must contain a JSON list")
-
-            loaded: list[Memory] = []
-            for item in data:
-                if not isinstance(item, dict) or not isinstance(
-                    item.get("content"), str
-                ):
-                    raise ValueError("ELARA memory file contains an invalid entry")
-                loaded.append(
-                    Memory(
-                        content=item["content"],
-                        memory_type=item.get("memory_type", "long_term"),
-                        category=item.get("category", "profile"),
-                        created_at=datetime.fromisoformat(item["created_at"]),
-                    )
+        loaded: list[Memory] = []
+        for item in data:
+            if not isinstance(item, dict) or not isinstance(item.get("content"), str):
+                raise ValueError("ELARA memory file contains an invalid entry")
+            loaded.append(
+                Memory(
+                    content=item["content"],
+                    memory_type=item.get("memory_type", "long_term"),
+                    category=item.get("category", "profile"),
+                    created_at=datetime.fromisoformat(item["created_at"]),
                 )
-            self._memories = loaded
+            )
+        self._memories = loaded
 
     def _persist(self) -> None:
         if self.path is None:
             return
-
         with self._file_lock():
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            data = [
-                {
-                    "content": memory.content,
-                    "memory_type": memory.memory_type,
-                    "category": memory.category,
-                    "created_at": memory.created_at.isoformat(),
-                }
-                for memory in self._memories
-            ]
-            encoded = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
-            fd, temporary_name = tempfile.mkstemp(
-                prefix=f".{self.path.name}.",
-                suffix=".tmp",
-                dir=self.path.parent,
-            )
+            self._write_unlocked()
+
+    def _write_unlocked(self) -> None:
+        if self.path is None:
+            return
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        data = [
+            {
+                "content": memory.content,
+                "memory_type": memory.memory_type,
+                "category": memory.category,
+                "created_at": memory.created_at.isoformat(),
+            }
+            for memory in self._memories
+        ]
+        encoded = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
+        fd, temporary_name = tempfile.mkstemp(
+            prefix=f".{self.path.name}.",
+            suffix=".tmp",
+            dir=self.path.parent,
+        )
+        try:
+            if os.name != "nt":
+                os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "wb") as temporary_file:
+                temporary_file.write(encoded)
+                temporary_file.flush()
+                os.fsync(temporary_file.fileno())
+            os.replace(temporary_name, self.path)
+            if os.name != "nt":
+                directory_fd = os.open(self.path.parent, os.O_RDONLY)
+                try:
+                    os.fsync(directory_fd)
+                finally:
+                    os.close(directory_fd)
+        except Exception:
             try:
-                if os.name != "nt":
-                    os.fchmod(fd, 0o600)
-                with os.fdopen(fd, "wb") as temporary_file:
-                    temporary_file.write(encoded)
-                    temporary_file.flush()
-                    os.fsync(temporary_file.fileno())
-                os.replace(temporary_name, self.path)
-                if os.name != "nt":
-                    directory_fd = os.open(self.path.parent, os.O_RDONLY)
-                    try:
-                        os.fsync(directory_fd)
-                    finally:
-                        os.close(directory_fd)
-            except Exception:
-                try:
-                    os.close(fd)
-                except OSError:
-                    pass
-                try:
-                    os.unlink(temporary_name)
-                except FileNotFoundError:
-                    pass
-                raise
+                os.close(fd)
+            except OSError:
+                pass
+            try:
+                os.unlink(temporary_name)
+            except FileNotFoundError:
+                pass
+            raise
