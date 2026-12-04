@@ -89,7 +89,18 @@ class ToolDecisionRunner:
                 error="Tool decision requires a tool name",
             )
 
-        # -- approval gate -------------------------------------------------
+         # Controlled actions must never fall through when trusted approval
+        # authority is absent. This is an interim guard until Guardian-backed
+        # human approval is integrated.
+        if self._is_controlled_tool(tool_name) and self.approval_manager is None:
+            return ToolResult(
+                success=False,
+                output="",
+                error=(
+                    "Approval unavailable: controlled tool execution is blocked "
+                    "because no trusted approval manager is configured"
+                ),
+            )
         if (
             self.approval_manager is not None
             and self._is_controlled_tool(tool_name)
