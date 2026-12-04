@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from elara.security.approval_binding import ActionBinding
 from elara.tools.approval import ToolApproval
 from elara.tools.approval_manager import ApprovalManager, ApprovalRequest
 from elara.tools.base import ToolResult
@@ -49,10 +50,16 @@ class ToolDecisionRunner:
             default_factory=lambda: ToolExecutor(registry=ToolRegistry())
         ),
         approval_manager: ApprovalManager | None = None,
+        user_id: str | None = None,
+        session_id: str | None = None,
     ):
         self.validator = validator
         self.executor = executor
         self.approval_manager = approval_manager
+        # Inject these only from the authenticated session layer.
+        self.user_id = user_id
+        self.session_id = session_id
+        self._pending_binding: ActionBinding | None = None
         self._pending_request: ApprovalRequest | None = None
         self._pending_decision: ToolDecision | None = None
 
@@ -89,17 +96,50 @@ class ToolDecisionRunner:
                 error="Tool decision requires a tool name",
             )
 
-        # -- approval gate -------------------------------------------------
+         # Controlled actions must never fall through when trusted approval
+        # authority is absent. This is an interim guard until Guardian-backed
+        # human approval is integrated.
+        if self._is_controlled_tool(tool_name) and self.approval_manager is None:
+            return ToolResult(
+                success=False,
+                output="",
+                error=(
+                    "Approval unavailable: controlled tool execution is blocked "
+                    "because no trusted approval manager is configured"
+                ),
+            )
         if (
             self.approval_manager is not None
             and self._is_controlled_tool(tool_name)
         ):
+            if not self.user_id or not self.session_id:
+                return ToolResult(
+                    success=False,
+                    output="",
+                    error="Approval unavailable: authenticated user and session identity are required",
+                )
+            try:
+                binding = ActionBinding.from_action(
+                    user_id=self.user_id,
+                    session_id=self.session_id,
+                    tool_name=tool_name,
+                    arguments=arguments,
+                )
+            except (TypeError, ValueError):
+                return ToolResult(
+                    success=False,
+                    output="",
+                    error="Approval unavailable: action arguments cannot be securely bound",
+                )
             target = self._extract_target(tool_name, arguments)
             request = self.approval_manager.create_request(
                 action=tool_name,
                 target=target,
                 description=f"Approval required for {tool_name} on {target}",
+                session_id=self.session_id,
+                user_id=self.user_id,
             )
+            self._pending_binding = binding
             self._pending_request = request
             self._pending_decision = decision
             return ToolResult(
@@ -121,44 +161,35 @@ class ToolDecisionRunner:
         )
 
     def provide_approval(self, user_response: str) -> ToolResult:
-        """Submit a user response for the pending approval request.
+        """Reject untrusted text approvals until Guardian's trusted channel exists.
 
-        Returns the execution result if the approval was granted, or an
-        error result if it was denied/expired/consumed.
+        A plain string supplied by an ELARA client is not proof of human intent.
+        Keep controlled actions fail-closed until a separately authenticated
+        Guardian approval adapter is connected to this runner.
         """
-        if self._pending_request is None or self._pending_decision is None:
-            return ToolResult(
-                success=False,
-                output="",
-                error="No pending approval request to provide response for",
-            )
-
-        request = self._pending_request
+        del user_response  # Never treat client-provided text as authorization.
         decision = self._pending_decision
-
-        approval_decision = self.approval_manager.check_approval(
-            request.request_id,
-            user_response,
-        )
-
-        if not approval_decision.execution_decision:
-            self._clear_pending()
-            return ToolResult(
-                success=False,
-                output="",
-                error=f"Approval denied: {approval_decision.reason}",
-            )
-
-        # Build a ToolApproval from the ApprovalDecision and execute.
-        # Use the manager's helper so the token is properly constructed.
-        from elara.tools.approval_manager import build_tool_approval
-
-        approval = build_tool_approval(decision.tool_name, approval_decision)
-        self._clear_pending()
-        return self.executor.execute(
-            tool_name=decision.tool_name,
-            arguments=decision.arguments or {},
-            approval=approval,
+        binding = self._pending_binding
+        if decision is not None and binding is not None and decision.tool_name is not None:
+            if not binding.matches(
+                user_id=self.user_id or "",
+                session_id=self.session_id or "",
+                tool_name=decision.tool_name,
+                arguments=decision.arguments or {},
+            ):
+                self._clear_pending()
+                return ToolResult(
+                    success=False,
+                    output="",
+                    error="Approval rejected: the pending action identity or arguments changed",
+                )
+        return ToolResult(
+            success=False,
+            output="",
+            error=(
+                "Approval unavailable: trusted Guardian human approval channel "
+                "is not configured; controlled action remains blocked"
+            ),
         )
 
     # ------------------------------------------------------------------
@@ -166,6 +197,7 @@ class ToolDecisionRunner:
     # ------------------------------------------------------------------
 
     def _clear_pending(self):
+        self._pending_binding = None
         self._pending_request = None
         self._pending_decision = None
 

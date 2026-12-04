@@ -13,6 +13,7 @@ import hashlib
 import hmac
 import os
 import tempfile
+import time
 import uuid
 from pathlib import Path
 
@@ -146,51 +147,160 @@ async def test_client_call_completes_real_challenge_response(guardian_socket):
 
 
 @pytest.mark.asyncio
-async def test_guardian_approval_is_bound_to_exact_command_and_expiry(guardian_socket):
-    from datetime import datetime, timedelta, timezone
-    from elara.security.guardian import SecurityGuardian
-
-    config = GuardianConfig(socket_path=Path(guardian_socket), token="approval-test-token")
-    guardian = SecurityGuardian(config)
-    expiry = (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()
-    created = await guardian._handle_provide_approval(
-        "create",
-        {"command": "echo safe", "approved": True, "session_id": "s1",
-         "user_id": "u1", "expires_at": expiry},
-        guardian,
-    )
-    action_id = created["action_id"]
-
-    wrong_command = await guardian._handle_check_approval(
-        "check", {"action_id": action_id, "command": "echo unsafe",
-                  "session_id": "s1", "user_id": "u1"}, guardian
-    )
-    assert wrong_command["approved"] is False
-    assert wrong_command["reason"] == "Command mismatch"
-
-    valid = await guardian._handle_check_approval(
-        "check", {"action_id": action_id, "command": "echo safe",
-                  "session_id": "s1", "user_id": "u1"}, guardian
-    )
-    assert valid["approved"] is True
-
-
-@pytest.mark.asyncio
-async def test_guardian_rejects_expired_approval(guardian_socket):
+async def test_shared_client_ipc_cannot_create_human_approval(guardian_socket):
+    """A normal authenticated client must not be able to mint an approval."""
     from datetime import datetime, timedelta, timezone
     from elara.security.guardian import SecurityGuardian
 
     guardian = SecurityGuardian(
         GuardianConfig(socket_path=Path(guardian_socket), token="approval-test-token")
     )
-    expiry = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
-    with pytest.raises(ValueError, match="future timezone-aware"):
-        await guardian._handle_provide_approval(
-            "create",
-            {"command": "echo safe", "approved": True, "session_id": "s1",
-             "user_id": "u1", "expires_at": expiry},
-            guardian,
+    await guardian.start()
+    try:
+        result = await guardian.call(
+            "provide_approval",
+            {
+                "command": "echo unsafe",
+                "approved": True,
+                "session_id": "s1",
+                "user_id": "u1",
+                "expires_at": (
+                    datetime.now(timezone.utc) + timedelta(minutes=5)
+                ).isoformat(),
+            },
         )
+        assert "error" in result
+        assert "trusted interactive approval channel" in result["error"]["message"]
+        assert guardian._approvals == {}
+    finally:
+        await guardian.stop()
+
+
+@pytest.mark.asyncio
+async def test_guardian_rejects_missing_or_overlong_approval_expiry(guardian_socket):
+    from datetime import datetime, timedelta, timezone
+    from elara.security.guardian import SecurityGuardian
+
+    guardian = SecurityGuardian(
+        GuardianConfig(socket_path=Path(guardian_socket), token="approval-expiry-token")
+    )
+    base = {
+        "command": "echo safe",
+        "session_id": "s1",
+        "user_id": "u1",
+        "approved": True,
+        "binding_digest": "a" * 64,
+    }
+
+    guardian._approvals["missing-expiry"] = dict(base)
+    missing = await guardian._handle_check_approval(
+        "r1",
+        {"action_id": "missing-expiry", "command": "echo safe",
+         "session_id": "s1", "user_id": "u1", "binding_digest": "a" * 64},
+        guardian,
+    )
+    assert missing["approved"] is False
+    assert missing["reason"] == "Approval expiry is required"
+
+    guardian._approvals["long-expiry"] = {
+        **base,
+        "expires_at": (datetime.now(timezone.utc) + timedelta(minutes=6)).isoformat(),
+    }
+    long_lived = await guardian._handle_check_approval(
+        "r2",
+        {"action_id": "long-expiry", "command": "echo safe",
+         "session_id": "s1", "user_id": "u1", "binding_digest": "a" * 64},
+        guardian,
+    )
+    assert long_lived["approved"] is False
+    assert long_lived["reason"] == "Approval expiry exceeds the 5-minute limit"
+
+
+@pytest.mark.asyncio
+async def test_guardian_rejects_non_finite_request_deadline(guardian_socket):
+    from datetime import datetime, timedelta, timezone
+    from elara.security.guardian import SecurityGuardian
+
+    guardian = SecurityGuardian(
+        GuardianConfig(socket_path=Path(guardian_socket), token="approval-deadline-token")
+    )
+    guardian._approvals["nan-deadline"] = {
+        "command": "echo safe",
+        "session_id": "s1",
+        "user_id": "u1",
+        "approved": True,
+        "binding_digest": "a" * 64,
+        "expires_at": (datetime.now(timezone.utc) + timedelta(minutes=2)).isoformat(),
+    }
+    result = await guardian._handle_check_approval(
+        "r1",
+        {"action_id": "nan-deadline", "command": "echo safe",
+         "session_id": "s1", "user_id": "u1", "binding_digest": "a" * 64,
+         "deadline": float("nan")},
+        guardian,
+    )
+    assert result["approved"] is False
+    assert result["reason"] == "Invalid request deadline"
+
+
+@pytest.mark.asyncio
+async def test_guardian_rejects_action_binding_mismatch(guardian_socket):
+    from datetime import datetime, timedelta, timezone
+    from elara.security.guardian import SecurityGuardian
+
+    guardian = SecurityGuardian(
+        GuardianConfig(socket_path=Path(guardian_socket), token="binding-mismatch-token")
+    )
+    guardian._approvals["bound-action"] = {
+        "command": "echo safe",
+        "session_id": "s1",
+        "user_id": "u1",
+        "approved": True,
+        "binding_digest": "a" * 64,
+        "expires_at": (datetime.now(timezone.utc) + timedelta(minutes=2)).isoformat(),
+    }
+    result = await guardian._handle_check_approval(
+        "r1",
+        {"action_id": "bound-action", "command": "echo safe",
+         "session_id": "s1", "user_id": "u1", "binding_digest": "b" * 64},
+        guardian,
+    )
+    assert result["approved"] is False
+    assert result["reason"] == "Action binding mismatch"
+    assert "bound-action" in guardian._approvals
+
+
+@pytest.mark.asyncio
+async def test_guardian_consumes_action_binding_once(guardian_socket):
+    from datetime import datetime, timedelta, timezone
+    from elara.security.guardian import SecurityGuardian
+
+    guardian = SecurityGuardian(
+        GuardianConfig(socket_path=Path(guardian_socket), token="binding-replay-token")
+    )
+    guardian._approvals["one-shot"] = {
+        "command": "echo safe",
+        "session_id": "s1",
+        "user_id": "u1",
+        "approved": True,
+        "binding_digest": "c" * 64,
+        "expires_at": (datetime.now(timezone.utc) + timedelta(minutes=2)).isoformat(),
+    }
+    params = {
+        "action_id": "one-shot",
+        "command": "echo safe",
+        "session_id": "s1",
+        "user_id": "u1",
+        "binding_digest": "c" * 64,
+        "deadline": time.time() + 60,
+    }
+    first = await guardian._handle_check_approval("r1", params, guardian)
+    second = await guardian._handle_check_approval("r2", params, guardian)
+
+    assert first["approved"] is True
+    assert first["consumed"] is True
+    assert second["approved"] is False
+    assert second["reason"] == "No approval found for action"
 
 
 @pytest.mark.asyncio
@@ -238,3 +348,58 @@ async def test_guardian_attestation_validation_and_no_overwrite(guardian_socket)
             "a4", {"id": "baseline-1", "data": {"status": "tampered"}}, guardian
         )
     assert guardian._attestations["baseline-1"]["data"] == {"status": "ok"}
+
+
+
+@pytest.mark.asyncio
+async def test_guardian_requires_expiry_for_every_approval(guardian_socket):
+    from elara.security.guardian import SecurityGuardian
+
+    guardian = SecurityGuardian(
+        GuardianConfig(socket_path=Path(guardian_socket), token="approval-test-token")
+    )
+    # Approval creation is intentionally disabled on the shared client IPC
+    # channel. Reject every request before expiry validation because this
+    # channel cannot establish human intent.
+    with pytest.raises(PermissionError, match="trusted interactive approval channel"):
+        await guardian._handle_provide_approval(
+            "create",
+            {"command": "echo safe", "approved": True,
+             "session_id": "s1", "user_id": "u1"},
+            guardian,
+        )
+
+
+@pytest.mark.asyncio
+async def test_guardian_concurrent_consumption_allows_exactly_one(guardian_socket):
+    """Concurrent checks cannot both consume the same one-shot approval."""
+    from datetime import datetime, timedelta, timezone
+    from elara.security.guardian import SecurityGuardian
+
+    guardian = SecurityGuardian(
+        GuardianConfig(socket_path=Path(guardian_socket), token="binding-concurrency-token")
+    )
+    guardian._approvals["concurrent-once"] = {
+        "command": "echo safe",
+        "session_id": "s1",
+        "user_id": "u1",
+        "approved": True,
+        "binding_digest": "d" * 64,
+        "expires_at": (datetime.now(timezone.utc) + timedelta(minutes=2)).isoformat(),
+    }
+    params = {
+        "action_id": "concurrent-once",
+        "command": "echo safe",
+        "session_id": "s1",
+        "user_id": "u1",
+        "binding_digest": "d" * 64,
+        "deadline": time.time() + 60,
+    }
+
+    first, second = await asyncio.gather(
+        guardian._handle_check_approval("r1", params, guardian),
+        guardian._handle_check_approval("r2", params, guardian),
+    )
+
+    assert sum(result["approved"] is True for result in (first, second)) == 1
+    assert sum(result["approved"] is False for result in (first, second)) == 1
