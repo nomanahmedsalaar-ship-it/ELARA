@@ -71,6 +71,31 @@ if (-not (Test-Path $venvPython)) {
 if ($LASTEXITCODE -ne 0) { throw "pip upgrade failed." }
 & $venvPython -m pip install -e $InstallDir
 if ($LASTEXITCODE -ne 0) { throw "ELARA installation failed." }
+
+if ($WithVoice) {
+    & $venvPython -m pip install piper-tts
+    if ($LASTEXITCODE -ne 0) { throw "Piper TTS runtime installation failed." }
+    & $venvPython -c "import piper"
+    if ($LASTEXITCODE -ne 0) { throw "Piper TTS import verification failed." }
+
+    $modelDir = Join-Path $HOME ".elara\models\piper"
+    New-Item -ItemType Directory -Force -Path $modelDir | Out-Null
+    $modelBase = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium"
+    foreach ($model in @("en_US-lessac-medium.onnx", "en_US-lessac-medium.onnx.json")) {
+        $destination = Join-Path $modelDir $model
+        if (-not (Test-Path $destination)) {
+            Invoke-WebRequest "$modelBase/$model" -OutFile $destination
+        }
+    }
+}
+
+if ($WithVision) {
+    & $venvPython -m pip install pytesseract
+    if ($LASTEXITCODE -ne 0) { throw "Python OCR integration installation failed." }
+    if (-not (Get-Command tesseract -ErrorAction SilentlyContinue)) {
+        Write-Warning "pytesseract is installed, but the Tesseract executable is missing. Install Tesseract and add it to PATH to enable OCR."
+    }
+}
 New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
 $launcher = Join-Path $BinDir "elara.cmd"
 $elaraExe = Join-Path (Split-Path $venvPython) "elara.exe"
