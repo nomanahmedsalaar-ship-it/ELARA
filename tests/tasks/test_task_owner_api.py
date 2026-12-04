@@ -86,6 +86,13 @@ def test_schedules_are_private_and_owner_scoped(api_clients):
     )
     assert created.status_code == 201
     schedule_id = created.json()["id"]
+    created_b = client_b.post(
+        "/schedules",
+        headers=headers_b,
+        json={"name": "private-a", "cron": "* * * * *", "task_goal": "B schedule"},
+    )
+    assert created_b.status_code == 201
+    assert created_b.json()["id"] != schedule_id
 
     assert len(client_a.get("/schedules", headers=headers_a).json()) == 1
     assert client_b.get("/schedules", headers=headers_b).json() == []
