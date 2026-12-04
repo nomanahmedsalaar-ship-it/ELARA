@@ -25,6 +25,7 @@ import hashlib
 import hmac
 import json
 import logging
+import math
 
 logger = logging.getLogger(__name__)
 import os
@@ -525,7 +526,7 @@ class SecurityGuardian(GuardianIPC):
             if deadline is not None:
                 try:
                     numeric_deadline = float(deadline)
-                    if not __import__("math").isfinite(numeric_deadline):
+                    if not math.isfinite(numeric_deadline):
                         raise ValueError("deadline must be finite")
                     if now.timestamp() >= numeric_deadline:
                         return {"approved": False, "reason": "Request deadline expired"}
