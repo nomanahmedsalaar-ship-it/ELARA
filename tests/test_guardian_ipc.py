@@ -234,7 +234,8 @@ async def test_guardian_rejects_non_finite_request_deadline(guardian_socket):
     result = await guardian._handle_check_approval(
         "r1",
         {"action_id": "nan-deadline", "command": "echo safe",
-         "session_id": "s1", "user_id": "u1", "deadline": float("nan")},
+         "session_id": "s1", "user_id": "u1", "binding_digest": "a" * 64,
+         "deadline": float("nan")},
         guardian,
     )
     assert result["approved"] is False
@@ -290,6 +291,7 @@ async def test_guardian_consumes_action_binding_once(guardian_socket):
         "session_id": "s1",
         "user_id": "u1",
         "binding_digest": "c" * 64,
+        "deadline": __import__("time").time() + 60,
     }
     first = await guardian._handle_check_approval("r1", params, guardian)
     second = await guardian._handle_check_approval("r2", params, guardian)
