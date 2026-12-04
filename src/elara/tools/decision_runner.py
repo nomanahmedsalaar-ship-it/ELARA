@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from elara.security.approval_binding import ActionBinding
 from elara.tools.approval import ToolApproval
 from elara.tools.approval_manager import ApprovalManager, ApprovalRequest
 from elara.tools.base import ToolResult
@@ -49,10 +50,16 @@ class ToolDecisionRunner:
             default_factory=lambda: ToolExecutor(registry=ToolRegistry())
         ),
         approval_manager: ApprovalManager | None = None,
+        user_id: str | None = None,
+        session_id: str | None = None,
     ):
         self.validator = validator
         self.executor = executor
         self.approval_manager = approval_manager
+        # Inject these only from the authenticated session layer.
+        self.user_id = user_id
+        self.session_id = session_id
+        self._pending_binding: ActionBinding | None = None
         self._pending_request: ApprovalRequest | None = None
         self._pending_decision: ToolDecision | None = None
 
@@ -105,12 +112,34 @@ class ToolDecisionRunner:
             self.approval_manager is not None
             and self._is_controlled_tool(tool_name)
         ):
+            if not self.user_id or not self.session_id:
+                return ToolResult(
+                    success=False,
+                    output="",
+                    error="Approval unavailable: authenticated user and session identity are required",
+                )
+            try:
+                binding = ActionBinding.from_action(
+                    user_id=self.user_id,
+                    session_id=self.session_id,
+                    tool_name=tool_name,
+                    arguments=arguments,
+                )
+            except (TypeError, ValueError):
+                return ToolResult(
+                    success=False,
+                    output="",
+                    error="Approval unavailable: action arguments cannot be securely bound",
+                )
             target = self._extract_target(tool_name, arguments)
             request = self.approval_manager.create_request(
                 action=tool_name,
                 target=target,
                 description=f"Approval required for {tool_name} on {target}",
+                session_id=self.session_id,
+                user_id=self.user_id,
             )
+            self._pending_binding = binding
             self._pending_request = request
             self._pending_decision = decision
             return ToolResult(
@@ -147,10 +176,44 @@ class ToolDecisionRunner:
         request = self._pending_request
         decision = self._pending_decision
 
+        binding = self._pending_binding
+        tool_name = decision.tool_name
+        arguments = decision.arguments or {}
+        if (
+            binding is None
+            or tool_name is None
+            or not binding.matches(
+                user_id=self.user_id or "",
+                session_id=self.session_id or "",
+                tool_name=tool_name,
+                arguments=arguments,
+            )
+        ):
+            self._clear_pending()
+            return ToolResult(
+                success=False,
+                output="",
+                error="Approval rejected: the pending action identity or arguments changed",
+            )
+
         approval_decision = self.approval_manager.check_approval(
             request.request_id,
             user_response,
         )
+
+        expected_target = self._extract_target(tool_name, arguments)
+        if approval_decision.execution_decision and (
+            approval_decision.action != tool_name
+            or approval_decision.target != expected_target
+            or approval_decision.user_id != self.user_id
+            or approval_decision.session_id != self.session_id
+        ):
+            self._clear_pending()
+            return ToolResult(
+                success=False,
+                output="",
+                error="Approval rejected: approval record does not match the authenticated action context",
+            )
 
         if not approval_decision.execution_decision:
             self._clear_pending()
@@ -177,6 +240,7 @@ class ToolDecisionRunner:
     # ------------------------------------------------------------------
 
     def _clear_pending(self):
+        self._pending_binding = None
         self._pending_request = None
         self._pending_decision = None
 
