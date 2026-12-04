@@ -33,6 +33,9 @@ def test_each_account_gets_separate_worker_storage_token_and_port(tmp_path):
     assert config_a.media_dir != config_b.media_dir
     assert config_a.session_db.parent.parent == config_b.session_db.parent.parent
     assert config_a.access_token != config_b.access_token
+    assert config_a.verify_token != config_b.verify_token
+    assert len(config_a.verify_token) >= 32
+    assert len(config_b.verify_token) >= 32
     assert config_a.port != config_b.port
     assert config_a.session_db.parent.name != "account-a"
     assert len(config_a.session_db.parent.name) == 64
@@ -47,6 +50,7 @@ def test_same_account_reuses_its_worker_and_credentials(tmp_path):
 
     assert first is second
     assert first.worker.config.access_token == second.worker.config.access_token
+    assert first.worker.config.verify_token == second.worker.config.verify_token
     assert manager.account_count() == 1
 
 
