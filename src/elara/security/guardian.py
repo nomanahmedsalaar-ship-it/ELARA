@@ -486,6 +486,7 @@ class SecurityGuardian(GuardianIPC):
         command = params.get("command", "")
         session_id = params.get("session_id", "")
         user_id = params.get("user_id", "")
+        binding_digest = params.get("binding_digest", "")
         deadline = params.get("deadline", 0)
 
         if not action_id or not command or not session_id or not user_id:
@@ -504,6 +505,24 @@ class SecurityGuardian(GuardianIPC):
                 return {"approved": False, "reason": "Session mismatch"}
             if approval.get("user_id") != user_id:
                 return {"approved": False, "reason": "User mismatch"}
+
+            # The human approval must be bound to the full canonical action,
+            # not merely a display command or a truncated target string.
+            stored_binding = approval.get("binding_digest", "")
+            if (
+                not isinstance(binding_digest, str)
+                or len(binding_digest) != 64
+                or not isinstance(stored_binding, str)
+                or len(stored_binding) != 64
+            ):
+                return {"approved": False, "reason": "Action binding digest is required"}
+            try:
+                bytes.fromhex(binding_digest)
+                bytes.fromhex(stored_binding)
+            except ValueError:
+                return {"approved": False, "reason": "Invalid action binding digest"}
+            if not hmac.compare_digest(stored_binding, binding_digest):
+                return {"approved": False, "reason": "Action binding mismatch"}
 
             now = datetime.now(timezone.utc)
             expires_at = approval.get("expires_at")
