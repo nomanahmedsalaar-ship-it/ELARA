@@ -2,6 +2,7 @@ import os
 import logging
 import asyncio
 import time
+import hmac
 from collections import deque
 from datetime import datetime, timezone
 from typing import Any
@@ -179,90 +180,84 @@ _DEV_MODE = os.environ.get("ELARA_DEV_MODE", "false").lower() == "true"
 
 
 def _is_public_endpoint(path: str) -> bool:
-    """Check if path is a public endpoint that never requires auth."""
-    public_exact = ("/health", "/docs", "/openapi.json", "/redoc", "/onboarding/")
-    public_prefixes = ("/v1/auth/", "/v1/service/", "/api/help/")
-    if path in public_exact:
-        return True
-    for prefix in public_prefixes:
-        if path.startswith(prefix):
-            return True
-    return False
+    """Check the small, explicit set of endpoints that do not require auth."""
+    public_exact = (
+        "/health",
+        "/docs",
+        "/openapi.json",
+        "/redoc",
+        "/v1/auth/login",
+        "/v1/auth/register",
+        "/v1/auth/change-password",
+        "/onboarding",
+    )
+    public_prefixes = ("/api/help/", "/onboarding/")
+    return path in public_exact or any(path.startswith(prefix) for prefix in public_prefixes)
 
 
-def _is_dev_localhost(request):
-    """True if request comes from localhost and dev mode is enabled."""
+def _is_dev_localhost(request: Request) -> bool:
+    """True only for localhost requests when explicit development mode is enabled."""
     if not _DEV_MODE:
         return False
     remote = request.client.host if request.client else ""
-    return (
-        remote.startswith("127.0.0.1")
-        or remote.startswith("localhost")
-        or remote.startswith("::1")
-    )
+    return remote in {"127.0.0.1", "::1", "localhost"}
 
 
-def _auth_enabled() -> bool:
-    """Return True if auth is required. Dev mode localhost bypass only."""
-    if _is_dev_localhost(request):
-        return False
-    return True
+def _auth_enabled(request: Request) -> bool:
+    """Return True unless the explicitly enabled localhost-only dev bypass applies."""
+    return not _is_dev_localhost(request)
 
 
 @app.middleware("http")
 async def api_key_middleware(request: Request, call_next):
     path = request.url.path
 
-    # Allow public endpoints without auth (health, docs, auth, service)
-    if _is_public_endpoint(request.url.path):
+    if _is_public_endpoint(path):
         return await call_next(request)
 
-    # /v1/* and /static/* require at least one credential when ELARA_API_KEY is set
-    # Bearer tokens are accepted as an alternative to X-API-Key.
-    # When ELARA_API_KEY is unset, requests must still carry a credential
-    # (Bearer or X-API-Key) so route-level JWT gates can decide.
-    # In dev mode (ELARA_DEV_MODE=true), allow localhost to bypass auth for /v1/*
     protected_prefixes = ("/v1/", "/static/")
-    if request.url.path.startswith(protected_prefixes):
-        # Auth is always enforced now; no global disable env var
-        if not _auth_enabled():
-            return await call_next(request)
-        # Old dev-mode localhost bypass
-        if _DEV_MODE:
-            remote = request.client.host if request.client else ""
-            is_localhost = (
-                remote.startswith("127.0.0.1")
-                or remote.startswith("localhost")
-                or remote.startswith("::1")
-            )
-            if is_localhost:
-                return await call_next(request)
+    if not path.startswith(protected_prefixes):
+        return await call_next(request)
 
-        auth = request.headers.get("Authorization", "")
-        bearer = ""
-        if auth.startswith("Bearer "):
-            bearer = auth[len("Bearer "):].strip()
-        x_api_key = request.headers.get("X-API-Key", "")
-        if _API_KEY:
-            if not bearer and x_api_key != _API_KEY:
-                return JSONResponse(
-                    status_code=401,
-                    content={"error": "Unauthorized", "detail": "Invalid or missing credential"},
-                )
-        else:
-            if not bearer and not x_api_key:
-                return JSONResponse(
-                    status_code=401,
-                    content={"error": "Unauthorized", "detail": "Missing credential"},
-                )
-    return await call_next(request)
+    if not _auth_enabled(request):
+        return await call_next(request)
+
+    auth = request.headers.get("Authorization", "")
+    if auth.startswith("Bearer "):
+        # A non-empty header is not authentication: verify signature, expiry,
+        # subject, and role before allowing access to protected routes.
+        try:
+            get_current_user(request)
+        except (HTTPException, RuntimeError, ValueError):
+            return JSONResponse(
+                status_code=401,
+                content={"error": "Unauthorized", "detail": "Invalid or missing credential"},
+            )
+        return await call_next(request)
+
+    supplied_api_key = request.headers.get("X-API-Key", "")
+    if _API_KEY and supplied_api_key:
+        try:
+            matches = hmac.compare_digest(
+                supplied_api_key.encode("utf-8"),
+                _API_KEY.encode("utf-8"),
+            )
+        except (AttributeError, UnicodeError):
+            matches = False
+        if matches:
+            return await call_next(request)
+
+    return JSONResponse(
+        status_code=401,
+        content={"error": "Unauthorized", "detail": "Invalid or missing credential"},
+    )
 
 
 # ---------------------------------------------------------------------------
 # Audit Middleware — logs every request with identity, status, duration
 # Registered AFTER api_key_middleware so it runs inside (after auth decision)
 # ---------------------------------------------------------------------------
-from elara.api.auth_routes import get_current_identity
+from elara.api.auth_routes import get_current_identity, get_current_user
 
 
 @app.middleware("http")
