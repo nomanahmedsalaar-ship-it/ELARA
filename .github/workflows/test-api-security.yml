@@ -8,6 +8,7 @@ on:
     paths:
       - "src/elara/api/server.py"
       - "src/elara/api/auth_routes.py"
+      - "src/elara/api/onboarding_consolidated.py"
       - "tests/api/test_server_auth_middleware.py"
       - ".github/workflows/test-api-security.yml"
       - "pyproject.toml"
