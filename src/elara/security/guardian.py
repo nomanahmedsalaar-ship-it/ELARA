@@ -180,10 +180,19 @@ class GuardianIPC:
             resp_len = int.from_bytes(raw_len, "little")
             resp_data = await reader.readexactly(resp_len)
             resp = self._deserialize(resp_data)
-            client_nonce = resp.get("nonce", b"")
-            client_response = resp.get("hmac", b"")
+            client_nonce = resp.get("nonce", "")
+            client_response = resp.get("hmac", "")
+            try:
+                client_nonce_bytes = bytes.fromhex(client_nonce)
+                client_response_bytes = bytes.fromhex(client_response)
+            except (TypeError, ValueError):
+                client_nonce_bytes = b""
+                client_response_bytes = b""
 
-            if not self._verify_challenge(client_nonce, client_response, str(client_addr)):
+            if (
+                not hmac.compare_digest(client_nonce_bytes, nonce)
+                or not self._verify_challenge(client_nonce_bytes, client_response_bytes, "")
+            ):
                 writer.close()
                 await writer.wait_closed()
                 return
@@ -338,20 +347,20 @@ class GuardianIPC:
 
         reader, writer = await asyncio.open_unix_connection(str(self.socket_file))
 
-        # Challenge auth
-        nonce, expected = self._make_challenge(str(self.socket_file))
-        challenge = self._serialize({"nonce": nonce, "hmac": hmac.new(expected, nonce, hashlib.sha256).digest()})
-        writer.write(len(challenge).to_bytes(4, "little"))
-        writer.write(challenge)
+        # Authenticate to the daemon using its fresh nonce.
+        raw_len = await asyncio.wait_for(reader.readexactly(4), self.config.connect_timeout)
+        nonce_len = int.from_bytes(raw_len, "little")
+        if nonce_len != 32:
+            writer.close()
+            await writer.wait_closed()
+            return {"error": "Invalid authentication challenge"}
+        nonce = await asyncio.wait_for(reader.readexactly(nonce_len), self.config.connect_timeout)
+        key = self._generate_key("")
+        response = hmac.new(key, nonce, hashlib.sha256).digest()
+        challenge_response = self._serialize({"nonce": nonce.hex(), "hmac": response.hex()})
+        writer.write(len(challenge_response).to_bytes(4, "little"))
+        writer.write(challenge_response)
         await writer.drain()
-
-        # Read challenge response (4-byte length + response)
-        raw_len = await reader.readexactly(4)
-        resp_len = int.from_bytes(raw_len, "little")
-        resp_data = await reader.readexactly(resp_len)
-        resp = self._deserialize(resp_data)
-        if not self._verify_challenge(nonce, resp.get("hmac", b""), "test"):
-            return {"error": "Authentication failed"}
 
         # Send request
         writer.write(len(payload_bytes).to_bytes(4, "little"))
