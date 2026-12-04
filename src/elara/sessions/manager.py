@@ -38,11 +38,16 @@ class SessionManager:
         store: SessionStore | None = None,
         event_bus: EventBus | None = None,
         auto_summarize: bool = True,
+        restore_current: bool = True,
     ) -> None:
         self.store = store or SessionStore()
         self._event_bus = event_bus or get_event_bus()
         self.auto_summarize = auto_summarize
         self._current_session: Session | None = None
+        if restore_current:
+            recent = self.store.get_recent_active(limit=1)
+            if recent:
+                self._current_session = recent[0]
 
     # ---------------------------------------------------------------------
     # Session lifecycle
