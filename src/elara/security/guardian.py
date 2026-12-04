@@ -522,13 +522,21 @@ class SecurityGuardian(GuardianIPC):
             if approval.get("approved") is not True:
                 return {"approved": False, "reason": "Approval denied"}
 
-            # Return the bound command
+            if approval.get("approved") is not True:
+                self._approvals.pop(action_id, None)
+                return {"approved": False, "reason": "Approval denied"}
+
+            # Consume atomically: an approval authorizes exactly one check.
+            # Remove it before returning success so concurrent/replayed calls
+            # cannot reuse the same action_id.
+            consumed = self._approvals.pop(action_id)
             return {
-                "approved": approval.get("approved", False),
-                "command": approval.get("command", ""),
-                "approved_by": approval.get("approved_by", ""),
-                "approved_at": approval.get("approved_at", ""),
-                "expires_at": approval.get("expires_at", ""),
+                "approved": True,
+                "command": consumed.get("command", ""),
+                "approved_by": consumed.get("approved_by", ""),
+                "approved_at": consumed.get("approved_at", ""),
+                "expires_at": consumed.get("expires_at", ""),
+                "consumed": True,
             }
 
     async def _handle_provide_approval(self, request_id: str, params: dict[str, Any], ipc: GuardianIPC) -> dict[str, Any]:
