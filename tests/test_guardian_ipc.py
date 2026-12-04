@@ -368,3 +368,38 @@ async def test_guardian_requires_expiry_for_every_approval(guardian_socket):
              "session_id": "s1", "user_id": "u1"},
             guardian,
         )
+
+
+@pytest.mark.asyncio
+async def test_guardian_concurrent_consumption_allows_exactly_one(guardian_socket):
+    """Concurrent checks cannot both consume the same one-shot approval."""
+    from datetime import datetime, timedelta, timezone
+    from elara.security.guardian import SecurityGuardian
+
+    guardian = SecurityGuardian(
+        GuardianConfig(socket_path=Path(guardian_socket), token="binding-concurrency-token")
+    )
+    guardian._approvals["concurrent-once"] = {
+        "command": "echo safe",
+        "session_id": "s1",
+        "user_id": "u1",
+        "approved": True,
+        "binding_digest": "d" * 64,
+        "expires_at": (datetime.now(timezone.utc) + timedelta(minutes=2)).isoformat(),
+    }
+    params = {
+        "action_id": "concurrent-once",
+        "command": "echo safe",
+        "session_id": "s1",
+        "user_id": "u1",
+        "binding_digest": "d" * 64,
+        "deadline": time.time() + 60,
+    }
+
+    first, second = await asyncio.gather(
+        guardian._handle_check_approval("r1", params, guardian),
+        guardian._handle_check_approval("r2", params, guardian),
+    )
+
+    assert sum(result["approved"] is True for result in (first, second)) == 1
+    assert sum(result["approved"] is False for result in (first, second)) == 1
