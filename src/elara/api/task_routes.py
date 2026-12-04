@@ -24,7 +24,7 @@ from elara.tasks import (
 from elara.tasks.repository import TaskStore
 from elara.tasks.service import _TaskNotFoundError, _InvalidTransitionError, fail_task
 
-from elara.api.auth_routes import rate_limit, has_permission, _decode_access_token, JWTError
+from elara.api.auth_routes import rate_limit, has_permission, _decode_access_token, JWTError, get_current_user
 
 # â”€â”€ Pydantic Models â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
@@ -187,7 +187,7 @@ def register_routes(app: FastAPI, get_store: callable, get_worker: callable | No
     # â”€â”€ Task Endpoints â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     @app.post("/tasks", response_model=TaskResponse, status_code=status.HTTP_201_CREATED)
-    def create_new_task(request: TaskCreateRequest) -> TaskResponse:
+    def create_new_task(request: TaskCreateRequest, user_request: Request) -> TaskResponse:
         """Create a new background task."""
         store = get_store()
         try:
@@ -228,7 +228,7 @@ def register_routes(app: FastAPI, get_store: callable, get_worker: callable | No
         )
 
     @app.get("/tasks/{task_id}", response_model=TaskResponse)
-    def get_task_endpoint(task_id: str) -> TaskResponse:
+    def get_task_endpoint(task_id: str, user_request: Request) -> TaskResponse:
         """Get a single task by ID."""
         store = get_store()
         task = get_task(store, task_id)
@@ -237,7 +237,7 @@ def register_routes(app: FastAPI, get_store: callable, get_worker: callable | No
         return _task_to_response(task)
 
     @app.delete("/tasks/{task_id}", response_model=dict[str, Any])
-    def cancel_task_endpoint(task_id: str) -> dict[str, Any]:
+    def cancel_task_endpoint(task_id: str, user_request: Request) -> dict[str, Any]:
         """Cancel a pending or running task."""
         store = get_store()
         try:
