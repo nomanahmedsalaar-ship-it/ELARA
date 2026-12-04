@@ -94,8 +94,10 @@ def test_schedules_are_private_and_owner_scoped(api_clients):
     assert created_b.status_code == 201
     assert created_b.json()["id"] != schedule_id
 
-    assert len(client_a.get("/schedules", headers=headers_a).json()) == 1
-    assert client_b.get("/schedules", headers=headers_b).json() == []
+    schedules_a = client_a.get("/schedules", headers=headers_a).json()
+    schedules_b = client_b.get("/schedules", headers=headers_b).json()
+    assert [item["id"] for item in schedules_a] == [schedule_id]
+    assert [item["id"] for item in schedules_b] == [created_b.json()["id"]]
     assert client_b.get(
         f"/schedules/{schedule_id}", headers=headers_b
     ).status_code == 404
