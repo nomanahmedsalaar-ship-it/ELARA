@@ -186,7 +186,7 @@ find_python() {
         candidate="$ELARA_PYTHON"
         command -v "$candidate" >/dev/null 2>&1 || die "Configured Python executable not found: $candidate"
         "$candidate" -c 'import sys; raise SystemExit(0 if (3, 14) <= sys.version_info < (3, 15) else 1)' \
-            || die "Python $PYTHON_MIN_VERSION+ required; found: $("$candidate" --version 2>&1)"
+            || die "Python $PYTHON_MIN_VERSION.x required; found: $("$candidate" --version 2>&1)"
         PYTHON="$candidate"
     else
         for candidate in python3.14 python3.13 python3.12 python3.11 python3.10 python3 python; do
@@ -197,7 +197,7 @@ find_python() {
             fi
         done
     fi
-    [[ -n "${PYTHON:-}" ]] || die "Python $PYTHON_MIN_VERSION+ not found. Install Python first."
+    [[ -n "${PYTHON:-}" ]] || die "Python $PYTHON_MIN_VERSION.x not found. Install Python $PYTHON_MIN_VERSION first."
     ok "Using Python: $("$PYTHON" --version 2>&1)"
 }
 
