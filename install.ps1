@@ -73,9 +73,10 @@ if ($LASTEXITCODE -ne 0) { throw "pip upgrade failed." }
 if ($LASTEXITCODE -ne 0) { throw "ELARA installation failed." }
 New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
 $launcher = Join-Path $BinDir "elara.cmd"
+$elaraExe = Join-Path (Split-Path $venvPython) "elara.exe"
 @"
 @echo off
-"%~dp0..\ELARA\.venv\Scripts\elara.exe" %*
+"$elaraExe" %*
 "@ | Set-Content -Encoding ASCII $launcher
 & $venvPython -c "import elara"
 if ($LASTEXITCODE -ne 0) { throw "ELARA import verification failed." }
