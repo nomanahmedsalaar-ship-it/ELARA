@@ -92,3 +92,20 @@ def test_runner_rejects_missing_tool_name():
     assert result is not None
     assert result.success is False
     assert result.error == "Tool decision requires a tool name"
+
+
+def test_runner_blocks_controlled_tool_when_approval_manager_is_missing():
+    runner = make_runner()
+    runner._is_controlled_tool = lambda _tool_name: True
+
+    result = runner.run(
+        ToolDecision(
+            action="tool",
+            tool_name="calculator",
+            arguments={"expression": "8 * 5"},
+        )
+    )
+
+    assert result is not None
+    assert result.success is False
+    assert "no trusted approval manager is configured" in result.error
