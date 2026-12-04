@@ -80,6 +80,24 @@ def test_admin_registration_forbidden_without_auth(api_client):
 
 
 # ---------------------------------------------------------------------------
+# A2b — editor role cannot be self-assigned during public registration
+# ---------------------------------------------------------------------------
+
+def test_editor_registration_forbidden_without_auth(api_client):
+    response = api_client.post(
+        "/v1/auth/register",
+        json={
+            "email": "self-promoted-editor@example.com",
+            "password": "Str0ng!Passw0rd",
+            "role": "editor",
+        },
+    )
+    assert response.status_code == 403
+    assert "Elevated-role registration requires existing admin authorization" in response.json()["detail"]
+    assert "self-promoted-editor@example.com" not in _users
+
+
+# ---------------------------------------------------------------------------
 # A3 — admin creation requires an existing admin (registered admin may)
 # ---------------------------------------------------------------------------
 
