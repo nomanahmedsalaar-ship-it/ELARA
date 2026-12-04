@@ -272,6 +272,46 @@ class TestApprovalBridge:
         assert "no" in msg.lower()
 
 
+class TestWebhookVerifyToken:
+    def test_verify_token_uses_configured_secret(self):
+        from types import SimpleNamespace
+        from elara.channels.whatsapp import webhook
+
+        previous = webhook._settings
+        try:
+            webhook._settings = SimpleNamespace(verify_token="secret-token")
+            request = SimpleNamespace(headers={"X-Verify-Token": "secret-token"})
+            assert webhook.require_verify_token(request) is True
+        finally:
+            webhook._settings = previous
+
+    def test_verify_token_rejects_missing_or_wrong_secret(self):
+        from types import SimpleNamespace
+        from elara.channels.whatsapp import webhook
+
+        previous = webhook._settings
+        try:
+            webhook._settings = SimpleNamespace(verify_token="secret-token")
+            assert webhook.require_verify_token(SimpleNamespace(headers={})) is False
+            assert webhook.require_verify_token(
+                SimpleNamespace(headers={"X-Verify-Token": "wrong-token"})
+            ) is False
+        finally:
+            webhook._settings = previous
+
+    def test_verify_token_fails_closed_without_settings(self):
+        from types import SimpleNamespace
+        from elara.channels.whatsapp import webhook
+
+        previous = webhook._settings
+        try:
+            webhook._settings = None
+            assert webhook.require_verify_token(
+                SimpleNamespace(headers={"X-Verify-Token": "secret-token"})
+            ) is False
+        finally:
+            webhook._settings = previous
+
 class TestWebhookSenderAllowlist:
     def test_empty_allowlist_preserves_open_mode(self):
         from elara.channels.whatsapp.webhook import is_sender_allowed
