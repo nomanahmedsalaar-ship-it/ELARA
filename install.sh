@@ -289,9 +289,9 @@ install_optional_components() {
     
     if [[ "$WITH_VOICE" == true ]]; then
         log "Downloading Piper TTS voice models..."
-        local model_dir="$HOME/.local/share/elara/models/piper"
+        local model_dir="$HOME/.elara/models/piper"
         mkdir -p "$model_dir"
-        local base_url="https://github.com/rhasspy/piper/releases/download/v1.2.0"
+        local base_url="https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium"
         for model in "en_US-lessac-medium.onnx" "en_US-lessac-medium.onnx.json"; do
             local dest="$model_dir/$model"
             [[ -f "$dest" ]] || curl -fsSL "$base_url/$model" -o "$dest"
