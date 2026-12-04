@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import hashlib
+import hmac
 import os
 import tempfile
 import uuid
@@ -37,11 +39,14 @@ async def _read_message(reader: asyncio.StreamReader) -> dict:
 
 
 async def _send_challenge(ipc: GuardianIPC, reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
-    # Read the daemon's fresh nonce, then answer using the framed hex protocol.
+    # Perform the real daemon challenge-response using the configured shared token.
     raw_len = int.from_bytes(await reader.readexactly(4), "little")
     nonce = await reader.readexactly(raw_len)
-    ipc._verify_challenge = lambda received, response, peer: True  # noqa: ARG005
-    payload = json.dumps({"nonce": nonce.hex(), "hmac": ("00" * 32)}).encode("utf-8")
+    key = ipc._generate_key("")
+    digest = hmac.new(key, nonce, hashlib.sha256).digest()
+    payload = json.dumps(
+        {"nonce": nonce.hex(), "hmac": digest.hex()}
+    ).encode("utf-8")
     writer.write(len(payload).to_bytes(4, "little"))
     writer.write(payload)
     await writer.drain()
@@ -101,8 +106,7 @@ async def test_unknown_method_returns_structured_error(guardian_socket):
     try:
         reader, writer = await asyncio.open_unix_connection(guardian_socket)
         try:
-            await _send_challenge(ipc, writer, str(guardian_socket))
-            await _consume_challenge(reader)  # consume daemon's challenge nonce
+            await _send_challenge(ipc, reader, writer)
 
             request_id = str(uuid.uuid4())
             msg = {
