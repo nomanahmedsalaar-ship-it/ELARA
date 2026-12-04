@@ -14,7 +14,7 @@ def _validate_provider_availability(provider: str, settings: ElaraSettings) -> b
     if provider == "magnitude":
         return bool(settings.magnitude_url)
     if provider == "ollama":
-        return bool(settings.default_model)
+        return True  # Ollama can be configured after first-run installation.
     if provider == "gemini":
         return bool(settings.gemini_api_key)
     return False
@@ -30,10 +30,9 @@ def create_provider_router(settings: ElaraSettings) -> AIProviderRouter:
     if settings.magnitude_url:
         providers["magnitude"] = MagnitudeProvider(settings)
 
-    # Register Ollama only when a model is configured; an unconfigured
-    # provider should not be selected and fail later during a conversation.
-    if settings.default_model:
-        providers["ollama"] = OllamaProvider(settings)
+    # Keep Ollama available as the local first-run default. A missing model
+    # produces a clear provider error when the user actually sends a prompt.
+    providers["ollama"] = OllamaProvider(settings)
 
     if settings.gemini_api_key:
         providers["gemini"] = GeminiProvider(settings)
@@ -48,13 +47,7 @@ def create_provider_router(settings: ElaraSettings) -> AIProviderRouter:
     else:
         default = next(
             (name for name in ("freellm", "magnitude", "ollama", "gemini") if name in providers),
-            "",
-        )
-
-    if not default:
-        raise ValueError(
-            "No AI provider is configured. Configure FreeLLMAPI, Magnitude, "
-            "Ollama with a model, or Gemini with an API key."
+            "ollama",
         )
 
     task_providers = {
@@ -64,8 +57,8 @@ def create_provider_router(settings: ElaraSettings) -> AIProviderRouter:
         "agent_task": default,
         "voice_chat": "gemini" if "gemini" in providers else default,
     }
-    # When a task is routed to a non-default provider, recover through the
-    # configured default provider if the preferred provider is unavailable.
+    # If a task prefers a non-default provider, retry through the default
+    # provider after a transient outage or provider-side error.
     fallback_providers = {
         task: default
         for task, selected in task_providers.items()
