@@ -92,7 +92,15 @@ if ($WithVoice) {
 if ($WithVision) {
     & $venvPython -m pip install pytesseract
     if ($LASTEXITCODE -ne 0) { throw "Python OCR integration installation failed." }
-    if (-not (Get-Command tesseract -ErrorAction SilentlyContinue)) {
+    $tesseract = Get-Command tesseract -ErrorAction SilentlyContinue
+    if (-not $tesseract) {
+        $defaultTesseract = Join-Path $env:ProgramFiles "Tesseract-OCR\tesseract.exe"
+        if (Test-Path $defaultTesseract) {
+            $env:Path += ";" + (Split-Path $defaultTesseract)
+            $tesseract = Get-Command tesseract -ErrorAction SilentlyContinue
+        }
+    }
+    if (-not $tesseract) {
         Write-Warning "pytesseract is installed, but the Tesseract executable is missing. Install Tesseract and add it to PATH to enable OCR."
     }
 }
