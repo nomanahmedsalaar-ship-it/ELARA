@@ -160,3 +160,28 @@ def test_pending_approval_is_bound_to_complete_arguments():
 
     assert result.success is False
     assert "arguments changed" in result.error
+
+
+def test_text_response_cannot_authorize_controlled_action():
+    from elara.tools.approval_manager import ApprovalManager
+
+    registry = ToolRegistry()
+    registry.register(CalculatorTool())
+    runner = ToolDecisionRunner(
+        validator=ToolDecisionValidator(registry),
+        executor=ToolExecutor(registry),
+        approval_manager=ApprovalManager(),
+        user_id="authenticated-user",
+        session_id="session-123",
+    )
+    runner._is_controlled_tool = lambda _name: True
+    pending = runner.run(
+        ToolDecision(action="tool", tool_name="calculator", arguments={"expression": "1+1"})
+    )
+    assert pending is not None
+    assert "APPROVAL_REQUIRED" in pending.error
+
+    result = runner.provide_approval("yes")
+
+    assert result.success is False
+    assert "trusted Guardian human approval channel" in result.error
