@@ -520,9 +520,6 @@ class SecurityGuardian(GuardianIPC):
                 except (TypeError, ValueError):
                     return {"approved": False, "reason": "Invalid request deadline"}
             if approval.get("approved") is not True:
-                return {"approved": False, "reason": "Approval denied"}
-
-            if approval.get("approved") is not True:
                 self._approvals.pop(action_id, None)
                 return {"approved": False, "reason": "Approval denied"}
 
@@ -553,13 +550,14 @@ class SecurityGuardian(GuardianIPC):
             raise ValueError("Approval decision must be a boolean")
         if not session_id or not user_id:
             raise ValueError("Session and user are required for approval")
-        if expires_at:
-            try:
-                expiry = datetime.fromisoformat(str(expires_at).replace("Z", "+00:00"))
-            except (TypeError, ValueError) as exc:
-                raise ValueError("Approval expiry must be an ISO-8601 timestamp") from exc
-            if expiry.tzinfo is None or expiry <= datetime.now(timezone.utc):
-                raise ValueError("Approval expiry must be a future timezone-aware timestamp")
+        if not isinstance(expires_at, str) or not expires_at.strip():
+            raise ValueError("Approval expiry is required")
+        try:
+            expiry = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Approval expiry must be an ISO-8601 timestamp") from exc
+        if expiry.tzinfo is None or expiry <= datetime.now(timezone.utc):
+            raise ValueError("Approval expiry must be a future timezone-aware timestamp")
 
         action_id = f"cmd:{uuid.uuid4().hex}"
         approval = {
