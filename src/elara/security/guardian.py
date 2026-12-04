@@ -283,11 +283,18 @@ class GuardianIPC:
     async def start(self):
         """Start the daemon server."""
         if self.socket_file.exists():
-            self.socket_file.unlink()  # Remove stale socket
+            if not self.socket_file.is_socket():
+                raise RuntimeError(
+                    f"Refusing to replace non-socket Guardian path: {self.socket_file}"
+                )
+            self.socket_file.unlink()  # Remove stale socket only.
         self._running = True
         self._server = await asyncio.start_unix_server(
             self._handle_client, path=str(self.socket_file), backlog=64
         )
+        # The socket may expose privileged approval and audit operations.
+        # Restrict it to the current OS user even when the process umask is permissive.
+        self.socket_file.chmod(0o600)
 
     async def stop(self):
         """Stop the daemon server."""
