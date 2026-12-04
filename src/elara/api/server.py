@@ -191,7 +191,7 @@ def _is_public_endpoint(path: str) -> bool:
         "/v1/auth/change-password",
         "/onboarding",
     )
-    public_prefixes = ("/api/help/", "/onboarding/")
+    public_prefixes = ("/api/help/",)
     return path in public_exact or any(path.startswith(prefix) for prefix in public_prefixes)
 
 
@@ -215,8 +215,9 @@ async def api_key_middleware(request: Request, call_next):
     if _is_public_endpoint(path):
         return await call_next(request)
 
-    protected_prefixes = ("/v1/", "/static/")
-    if not path.startswith(protected_prefixes):
+    # CORS preflight requests carry no application credentials. All actual
+    # HTTP routes are protected by default, not just selected URL prefixes.
+    if request.method == "OPTIONS":
         return await call_next(request)
 
     if not _auth_enabled(request):
