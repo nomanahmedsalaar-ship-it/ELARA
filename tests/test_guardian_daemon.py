@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import stat
 from pathlib import Path
 
@@ -54,3 +53,34 @@ async def test_guardian_stop_removes_its_socket(tmp_path: Path) -> None:
 
     await guardian.stop()
     assert not socket_path.exists()
+
+
+@pytest.mark.asyncio
+async def test_second_guardian_cannot_unlink_active_daemon(tmp_path: Path) -> None:
+    socket_path = tmp_path / "run" / "guardian.sock"
+    first = SecurityGuardian(
+        GuardianConfig(socket_path=socket_path, token="first-daemon-token")
+    )
+    second = SecurityGuardian(
+        GuardianConfig(socket_path=socket_path, token="second-daemon-token")
+    )
+
+    await first.start()
+    try:
+        with pytest.raises(RuntimeError, match="already listening"):
+            await second.start()
+        assert socket_path.is_socket()
+    finally:
+        await second.stop()
+        assert socket_path.is_socket()
+        await first.stop()
+
+    assert not socket_path.exists()
+
+
+def test_guardian_command_is_available_from_cli(tmp_path: Path) -> None:
+    from elara.cli.main import create_parser
+
+    parsed = create_parser().parse_args(["guardian", "--socket", str(tmp_path / "guardian.sock")])
+    assert parsed.command == "guardian"
+    assert parsed.socket == str(tmp_path / "guardian.sock")
