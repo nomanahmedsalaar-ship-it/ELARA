@@ -11,6 +11,7 @@ on:
     paths:
       - 'install.sh'
       - 'install.ps1'
+      - '.github/workflows/test-installer.yml'
   workflow_dispatch:
     inputs:
       test_uninstall:
@@ -51,7 +52,14 @@ jobs:
           export PATH="$ELARA_BIN_DIR:$PATH"
           source "$ELARA_INSTALL_DIR/.venv/bin/activate"
           elara --help
+          set +e
           elara status
+          status_code=$?
+          set -e
+          if [ "$status_code" -ne 2 ]; then
+            echo "Expected fresh-install status exit code 2, got $status_code"
+            exit 1
+          fi
           python -c "import elara; print('Import OK')"
 
       - name: Test uninstall
@@ -94,7 +102,14 @@ jobs:
           export PATH="$ELARA_BIN_DIR:$PATH"
           source "$ELARA_INSTALL_DIR/.venv/bin/activate"
           elara --help
+          set +e
           elara status
+          status_code=$?
+          set -e
+          if [ "$status_code" -ne 2 ]; then
+            echo "Expected fresh-install status exit code 2, got $status_code"
+            exit 1
+          fi
           python -c "import elara; print('Import OK')"
 
       - name: Test uninstall
@@ -147,8 +162,11 @@ jobs:
         run: |
           $env:Path += ";$env:ELARA_BIN_DIR"
           & "$env:ELARA_BIN_DIR\elara.cmd" --help
+          if ($LASTEXITCODE -ne 0) { throw "ELARA help failed with exit code $LASTEXITCODE" }
           & "$env:ELARA_BIN_DIR\elara.cmd" status
+          if ($LASTEXITCODE -ne 2) { throw "Expected fresh-install status exit code 2, got $LASTEXITCODE" }
           & "$env:ELARA_INSTALL_DIR\.venv\Scripts\python.exe" -c "import elara; print('Import OK')"
+          if ($LASTEXITCODE -ne 0) { throw "ELARA import failed with exit code $LASTEXITCODE" }
 
       - name: Test uninstall
         if: ${{ github.event.inputs.test_uninstall == 'true' || github.event_name != 'workflow_dispatch' }}
