@@ -54,7 +54,7 @@ def list_tasks(
     """List tasks with optional filters."""
     if limit < 1:
         limit = 100
-    return store.list(status, priority_min, priority_max, limit)
+    return store.list(status, priority_min, priority_max, limit, owner_id=owner_id)
 
 
 def update_task(store: TaskStore, task: Task) -> Task:
