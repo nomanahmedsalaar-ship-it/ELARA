@@ -20,6 +20,7 @@ from elara.cli.commands import (
     admin_cmd,
     config_cmd,
     doctor_cmd,
+    guardian_cmd,
     onboard_cmd,
     repair_cmd,
     rollback_cmd,
@@ -35,6 +36,17 @@ from elara.cli.formatters import console, print_error, print_info, print_json, p
 # Command registry for dynamic discovery
 # Each entry: (command_name, module, help_text, subcommands_dict, examples_list)
 COMMAND_REGISTRY: dict[str, dict[str, Any]] = {
+    "guardian": {
+        "module": guardian_cmd,
+        "help": "Run the independent security Guardian daemon",
+        "description": "Start the fail-closed security decision daemon in the foreground. Stop it with Ctrl+C or SIGTERM.",
+        "subcommands": {},
+        "examples": [
+            "elara guardian",
+            "ELARA_SECURITY_SOCKET=/custom/path.sock elara guardian",
+        ],
+        "arguments": [],
+    },
     "status": {
         "module": status_cmd,
         "help": "Show server and service status",
@@ -469,7 +481,9 @@ def main(args: list[str] | None = None) -> int:
 
     try:
         # Route to command handler
-        if parsed.command == "status":
+        if parsed.command == "guardian":
+            return guardian_cmd.run(parsed)
+        elif parsed.command == "status":
             return status_cmd.run(parsed)
         elif parsed.command == "doctor":
             return doctor_cmd.run(parsed)

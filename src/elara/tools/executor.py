@@ -69,8 +69,15 @@ class ToolExecutor:
                     or "Tool execution blocked by safety policy",
                 )
 
+        # TerminalTool performs its own final approval-object check before
+        # execution. Pass the already-validated approval through explicitly;
+        # otherwise a valid approval is lost between the executor and tool.
+        execution_arguments = dict(arguments)
+        if tool.name == "terminal":
+            execution_arguments["approval"] = approval
+
         try:
-            return tool.execute(**arguments)
+            return tool.execute(**execution_arguments)
         except Exception as exc:
             return ToolResult(
                 success=False,

@@ -96,3 +96,65 @@ def test_executor_rejects_unknown_argument():
 
     assert result.success is False
     assert result.error == "Unknown argument: unknown"
+
+
+def test_executor_passes_validated_approval_to_terminal_tool():
+    from types import SimpleNamespace
+
+    from elara.tools.approval import ToolApproval
+    from elara.tools.schema import ToolParameter, ToolSchema
+
+    class TerminalStub(Tool):
+        name = "terminal"
+        description = "Test terminal approval forwarding"
+
+        @property
+        def schema(self):
+            return ToolSchema(
+                name=self.name,
+                description=self.description,
+                parameters=(
+                    ToolParameter(
+                        name="command",
+                        type="string",
+                        description="Command",
+                        required=True,
+                    ),
+                ),
+            )
+
+        def execute(self, command="", approval=None, **kwargs):
+            assert approval is not None
+            return ToolResult(success=True, output=command)
+
+    class AllowValidatedApproval:
+        READ_ONLY_TOOLS = frozenset()
+        CONTROLLED_WRITE_TOOLS = frozenset()
+        RESTRICTED_TOOLS = frozenset({"terminal"})
+
+        def validate(self, tool, arguments, approval=None):
+            assert approval is not None
+            assert approval.is_deterministically_approved
+            return True, None
+
+    registry = ToolRegistry()
+    registry.register(TerminalStub())
+    executor = ToolExecutor(registry, safety_policy=AllowValidatedApproval())
+    decision = SimpleNamespace(
+        execution_decision=True,
+        request_id="request-1",
+        target="echo safe",
+        expiry_status="active",
+        consumed_status="not_consumed",
+        reason="",
+    )
+    approval = ToolApproval("terminal", approval_decision=decision)
+
+    result = executor.execute(
+        "terminal",
+        {"command": "echo safe"},
+        approval=approval,
+    )
+
+    assert result.success is True
+    assert result.output == "echo safe"

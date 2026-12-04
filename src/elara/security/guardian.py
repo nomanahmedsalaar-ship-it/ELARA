@@ -25,11 +25,13 @@ import hashlib
 import hmac
 import json
 import logging
+import math
 
 logger = logging.getLogger(__name__)
 import os
 import secrets
 import socket
+import stat
 import sys
 import threading
 import uuid
@@ -54,6 +56,7 @@ class GuardianConfig:
         connect_timeout: float = 10.0,
         request_timeout: float = 30.0,
         daemon_name: str = "security-guardian",
+        token_file: Optional[Path] = None,
     ):
         if socket_path is None:
             raw_path = os.environ.get("ELARA_SECURITY_SOCKET", "~/.elara/run/security-guardian.sock")
@@ -69,14 +72,56 @@ class GuardianConfig:
         else:
             socket_path = Path(socket_path)
         self.socket_path = socket_path
-        self.token = token or os.environ.get("ELARA_GUARDIAN_TOKEN", "")
-        if not self.token:
-            # Generate a secure token if not provided
-            self.token = secrets.token_hex(32)
+        self.token_file = Path(token_file) if token_file else Path(
+            os.environ.get(
+                "ELARA_GUARDIAN_TOKEN_FILE",
+                str(self.socket_path.with_suffix(".token")),
+            )
+        ).expanduser()
+        configured_token = token or os.environ.get("ELARA_GUARDIAN_TOKEN")
+        self.token = configured_token if configured_token else self._load_or_create_token()
         self.max_pending = max_pending
         self.connect_timeout = connect_timeout
         self.request_timeout = request_timeout
         self.daemon_name = daemon_name
+
+    def _load_or_create_token(self) -> str:
+        """Load a persistent per-user daemon token, creating it securely once."""
+        self.token_file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        try:
+            fd = os.open(self.token_file, flags)
+        except FileNotFoundError:
+            token = secrets.token_hex(32)
+            create_flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+            try:
+                fd = os.open(self.token_file, create_flags, 0o600)
+            except FileExistsError:
+                fd = os.open(self.token_file, flags)
+            else:
+                with os.fdopen(fd, "w", encoding="ascii") as stream:
+                    stream.write(token + "\n")
+                fd = os.open(self.token_file, flags)
+
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            os.close(fd)
+            raise RuntimeError("Guardian token path must be a regular file")
+        if hasattr(os, "getuid") and info.st_uid != os.getuid():
+            os.close(fd)
+            raise RuntimeError("Guardian token file is not owned by the current user")
+        if stat.S_IMODE(info.st_mode) & 0o077:
+            os.close(fd)
+            raise RuntimeError("Guardian token file permissions must be 0600")
+        with os.fdopen(fd, "r", encoding="ascii") as stream:
+            value = stream.read(256).strip()
+        if len(value) != 64:
+            raise RuntimeError("Guardian token file must contain a 64-character hex token")
+        try:
+            bytes.fromhex(value)
+        except ValueError as exc:
+            raise RuntimeError("Guardian token file contains invalid hex") from exc
+        return value
 
     def socket_file(self) -> Path:
         """Resolve the socket file (creating parent dirs)."""
@@ -134,6 +179,7 @@ class GuardianIPC:
         self.socket_file = config.socket_file()
         self._server: Optional[asyncio.AbstractServer] = None
         self._running = False
+        self._owns_socket = False
         self._lock = threading.Lock()
 
     def _generate_key(self, peer: str = "") -> bytes:
@@ -287,7 +333,18 @@ class GuardianIPC:
                 raise RuntimeError(
                     f"Refusing to replace non-socket Guardian path: {self.socket_file}"
                 )
-            self.socket_file.unlink()  # Remove stale socket only.
+            probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                probe.settimeout(0.25)
+                probe.connect(str(self.socket_file))
+            except (ConnectionRefusedError, FileNotFoundError):
+                self.socket_file.unlink()  # Remove a stale socket only.
+            else:
+                raise RuntimeError(
+                    f"Security Guardian is already listening at {self.socket_file}"
+                )
+            finally:
+                probe.close()
         self._running = True
         self._server = await asyncio.start_unix_server(
             self._handle_client, path=str(self.socket_file), backlog=64
@@ -295,6 +352,7 @@ class GuardianIPC:
         # The socket may expose privileged approval and audit operations.
         # Restrict it to the current OS user even when the process umask is permissive.
         self.socket_file.chmod(0o600)
+        self._owns_socket = True
 
     async def stop(self):
         """Stop the daemon server."""
@@ -302,6 +360,15 @@ class GuardianIPC:
         if self._server:
             self._server.close()
             await self._server.wait_closed()
+            self._server = None
+        if self._owns_socket:
+            try:
+                if self.socket_file.is_socket():
+                    self.socket_file.unlink()
+            except FileNotFoundError:
+                pass
+            finally:
+                self._owns_socket = False
 
     async def _send_jsonrpc_error(
         self, writer: asyncio.StreamWriter, request_id: str, code: int, message: str
@@ -419,6 +486,7 @@ class SecurityGuardian(GuardianIPC):
         command = params.get("command", "")
         session_id = params.get("session_id", "")
         user_id = params.get("user_id", "")
+        binding_digest = params.get("binding_digest", "")
         deadline = params.get("deadline", 0)
 
         if not action_id or not command or not session_id or not user_id:
@@ -438,70 +506,80 @@ class SecurityGuardian(GuardianIPC):
             if approval.get("user_id") != user_id:
                 return {"approved": False, "reason": "User mismatch"}
 
+            # The human approval must be bound to the full canonical action,
+            # not merely a display command or a truncated target string.
+            stored_binding = approval.get("binding_digest", "")
+            if (
+                not isinstance(binding_digest, str)
+                or len(binding_digest) != 64
+                or not isinstance(stored_binding, str)
+                or len(stored_binding) != 64
+            ):
+                return {"approved": False, "reason": "Action binding digest is required"}
+            try:
+                bytes.fromhex(binding_digest)
+                bytes.fromhex(stored_binding)
+            except ValueError:
+                return {"approved": False, "reason": "Invalid action binding digest"}
+            if not hmac.compare_digest(stored_binding, binding_digest):
+                return {"approved": False, "reason": "Action binding mismatch"}
+
             now = datetime.now(timezone.utc)
-            expires_at = approval.get("expires_at", "")
-            if expires_at:
+            expires_at = approval.get("expires_at")
+            # Approval records without an explicit, timezone-aware expiry are
+            # never valid. Also cap the lifetime so a malformed/internal record
+            # cannot accidentally create a long-lived authorization.
+            if not isinstance(expires_at, str) or not expires_at:
+                return {"approved": False, "reason": "Approval expiry is required"}
+            try:
+                expiry = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+                if expiry.tzinfo is None or expiry.utcoffset() is None:
+                    return {"approved": False, "reason": "Approval expiry must include a timezone"}
+                remaining = (expiry - now).total_seconds()
+                if remaining <= 0:
+                    return {"approved": False, "reason": "Approval expired or invalid"}
+                if remaining > 300:
+                    return {"approved": False, "reason": "Approval expiry exceeds the 5-minute limit"}
+            except (TypeError, ValueError, OverflowError):
+                return {"approved": False, "reason": "Invalid approval expiry"}
+            if deadline is not None:
                 try:
-                    expiry = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
-                    if expiry.tzinfo is None or now >= expiry:
-                        return {"approved": False, "reason": "Approval expired or invalid"}
-                except (TypeError, ValueError):
-                    return {"approved": False, "reason": "Invalid approval expiry"}
-            if deadline:
-                try:
-                    if now.timestamp() >= float(deadline):
+                    numeric_deadline = float(deadline)
+                    if not math.isfinite(numeric_deadline):
+                        raise ValueError("deadline must be finite")
+                    if now.timestamp() >= numeric_deadline:
                         return {"approved": False, "reason": "Request deadline expired"}
-                except (TypeError, ValueError):
+                except (TypeError, ValueError, OverflowError):
                     return {"approved": False, "reason": "Invalid request deadline"}
             if approval.get("approved") is not True:
+                self._approvals.pop(action_id, None)
                 return {"approved": False, "reason": "Approval denied"}
 
-            # Return the bound command
+            # Consume atomically: an approval authorizes exactly one check.
+            # Remove it before returning success so concurrent/replayed calls
+            # cannot reuse the same action_id.
+            consumed = self._approvals.pop(action_id)
             return {
-                "approved": approval.get("approved", False),
-                "command": approval.get("command", ""),
-                "approved_by": approval.get("approved_by", ""),
-                "approved_at": approval.get("approved_at", ""),
-                "expires_at": approval.get("expires_at", ""),
+                "approved": True,
+                "command": consumed.get("command", ""),
+                "approved_by": consumed.get("approved_by", ""),
+                "approved_at": consumed.get("approved_at", ""),
+                "expires_at": consumed.get("expires_at", ""),
+                "consumed": True,
             }
 
     async def _handle_provide_approval(self, request_id: str, params: dict[str, Any], ipc: GuardianIPC) -> dict[str, Any]:
-        """Provide an approval decision through the daemon."""
-        command = params.get("command", "")
-        approved = params.get("approved", False)
-        session_id = params.get("session_id", "")
-        user_id = params.get("user_id", "")
-        expires_at = params.get("expires_at", "")
+        """Reject approval creation over the shared client-authenticated IPC channel.
 
-        if not isinstance(command, str) or not command.strip():
-            raise ValueError("A non-empty command is required for approval")
-        if not isinstance(approved, bool):
-            raise ValueError("Approval decision must be a boolean")
-        if not session_id or not user_id:
-            raise ValueError("Session and user are required for approval")
-        if expires_at:
-            try:
-                expiry = datetime.fromisoformat(str(expires_at).replace("Z", "+00:00"))
-            except (TypeError, ValueError) as exc:
-                raise ValueError("Approval expiry must be an ISO-8601 timestamp") from exc
-            if expiry.tzinfo is None or expiry <= datetime.now(timezone.utc):
-                raise ValueError("Approval expiry must be a future timezone-aware timestamp")
-
-        action_id = f"cmd:{uuid.uuid4().hex}"
-        approval = {
-            "action_id": action_id,
-            "command": command,
-            "approved": approved,
-            "session_id": session_id,
-            "user_id": user_id,
-            "approved_by": user_id,
-            "approved_at": datetime.now(timezone.utc).isoformat(),
-            "expires_at": expires_at,
-        }
-        with self._lock:
-            self._approvals[action_id] = approval
-
-        return {"action_id": action_id, "approved": approved}
+        The daemon's ordinary HMAC token authenticates ELARA clients; it does
+        not prove that a human explicitly approved a sensitive action. Until
+        a separately authenticated interactive approval channel exists, this
+        RPC must remain disabled rather than letting any client mint approvals.
+        """
+        raise PermissionError(
+            "Approval creation is disabled on the shared client IPC channel; "
+            "a trusted interactive approval channel is not configured"
+        )
 
     async def _handle_get_decision(self, request_id: str, params: dict[str, Any], ipc: GuardianIPC) -> dict[str, Any]:
         """Get the recorded decision for an action."""
