@@ -1,4 +1,4 @@
-﻿"""Task API — REST endpoints for task management."""
+"""Task API — REST endpoints for task management."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from elara.tasks import (
 from elara.tasks.repository import TaskStore
 from elara.tasks.service import _TaskNotFoundError, _InvalidTransitionError, fail_task
 
-from elara.api.auth_routes import rate_limit, has_permission, _decode_access_token, JWTError
+from elara.api.auth_routes import rate_limit, has_permission, _decode_access_token, get_current_user, JWTError
 
 # â”€â”€ Pydantic Models â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
@@ -187,15 +187,19 @@ def register_routes(app: FastAPI, get_store: callable, get_worker: callable | No
     # â”€â”€ Task Endpoints â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     @app.post("/tasks", response_model=TaskResponse, status_code=status.HTTP_201_CREATED)
-    def create_new_task(request: TaskCreateRequest) -> TaskResponse:
-        """Create a new background task."""
+    def create_new_task(request: TaskCreateRequest, user_request: Request) -> TaskResponse:
+        """Create a task owned by the authenticated account."""
         store = get_store()
+        owner_id = str(get_current_user(user_request)["sub"])
         try:
+            metadata = dict(request.metadata or {})
+            metadata.pop("owner_id", None)
             task = create_task(
                 store,
                 goal=request.goal.strip(),
                 priority=priority_to_int(request.priority),
-                metadata=request.metadata,
+                metadata=metadata,
+                owner_id=owner_id,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -203,43 +207,48 @@ def register_routes(app: FastAPI, get_store: callable, get_worker: callable | No
 
     @app.get("/tasks", response_model=TaskListResponse)
     def list_tasks_endpoint(
+        user_request: Request,
         status_filter: TaskStatus | None = Query(default=None, alias="status"),
         priority: TaskPriority | None = Query(default=None),
         page: int = Query(default=1, ge=1),
         page_size: int = Query(default=50, ge=1, le=200),
     ) -> TaskListResponse:
-        """List tasks with optional filters."""
+        """List only tasks owned by the authenticated account."""
         store = get_store()
-        tasks = list_tasks(
-            store,
+        owner_id = str(get_current_user(user_request)["sub"])
+        tasks = store.list_for_owner(
+            owner_id=owner_id,
             status=status_filter,
             priority_min=0 if priority is None else priority_to_int(priority),
             priority_max=2 if priority is None else priority_to_int(priority),
             limit=page_size,
+            offset=(page - 1) * page_size,
         )
-        start = (page - 1) * page_size
-        end = start + page_size
-        paginated = tasks[start:end]
+        total = store.count_for_owner(owner_id, status_filter)
         return TaskListResponse(
-            tasks=[_task_to_response(t) for t in paginated],
-            total=len(tasks),
+            tasks=[_task_to_response(t) for t in tasks],
+            total=total,
             page=page,
             page_size=page_size,
         )
 
     @app.get("/tasks/{task_id}", response_model=TaskResponse)
-    def get_task_endpoint(task_id: str) -> TaskResponse:
-        """Get a single task by ID."""
+    def get_task_endpoint(task_id: str, user_request: Request) -> TaskResponse:
+        """Get a task only when it belongs to the authenticated account."""
         store = get_store()
-        task = get_task(store, task_id)
+        owner_id = str(get_current_user(user_request)["sub"])
+        task = store.get_for_owner(task_id, owner_id)
         if task is None:
             raise HTTPException(status_code=404, detail="Task not found")
         return _task_to_response(task)
 
     @app.delete("/tasks/{task_id}", response_model=dict[str, Any])
-    def cancel_task_endpoint(task_id: str) -> dict[str, Any]:
-        """Cancel a pending or running task."""
+    def cancel_task_endpoint(task_id: str, user_request: Request) -> dict[str, Any]:
+        """Cancel only a task owned by the authenticated account."""
         store = get_store()
+        owner_id = str(get_current_user(user_request)["sub"])
+        if store.get_for_owner(task_id, owner_id) is None:
+            raise HTTPException(status_code=404, detail="Task not found")
         try:
             task = cancel_task(store, task_id)
         except _InvalidTransitionError:
@@ -322,7 +331,7 @@ def register_routes(app: FastAPI, get_store: callable, get_worker: callable | No
             )
 
         # --- 4. Validate task state -------------------------------------------
-        task = get_task(store, task_id)
+        task = store.get_for_owner(task_id, str(session_user_id))
         if task is None:
             raise HTTPException(status_code=404, detail="Task not found")
 
@@ -391,9 +400,10 @@ def register_routes(app: FastAPI, get_store: callable, get_worker: callable | No
     # â”€â”€ Schedule Endpoints â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     @app.post("/schedules", response_model=ScheduleResponse, status_code=status.HTTP_201_CREATED)
-    def create_schedule_endpoint(request: ScheduleCreateRequest) -> ScheduleResponse:
-        """Create a new scheduled task."""
+    def create_schedule_endpoint(request: ScheduleCreateRequest, user_request: Request) -> ScheduleResponse:
+        """Create a schedule owned by the authenticated account."""
         store = get_store()
+        owner_id = str(get_current_user(user_request)["sub"])
         try:
             schedule_id = _generate_schedule_id(request.name)
             store.create_schedule(
@@ -403,6 +413,7 @@ def register_routes(app: FastAPI, get_store: callable, get_worker: callable | No
                 cron_expression=request.cron.strip(),
                 proactive=request.proactive,
                 chat_id=request.chat_id,
+                owner_id=owner_id,
             )
             sched = store.get_schedule(schedule_id)
             if sched is None:
@@ -412,26 +423,31 @@ def register_routes(app: FastAPI, get_store: callable, get_worker: callable | No
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.get("/schedules", response_model=list[ScheduleResponse])
-    def list_schedules_endpoint(enabled_only: bool = Query(default=True)) -> list[ScheduleResponse]:
-        """List all schedules."""
+    def list_schedules_endpoint(
+        user_request: Request, enabled_only: bool = Query(default=True)
+    ) -> list[ScheduleResponse]:
+        """List schedules owned by the authenticated account."""
         store = get_store()
-        schedules = store.list_schedules(enabled_only=enabled_only)
+        owner_id = str(get_current_user(user_request)["sub"])
+        schedules = store.list_schedules_for_owner(owner_id, enabled_only=enabled_only)
         return [_schedule_to_response(s) for s in schedules]
 
     @app.get("/schedules/{schedule_id}", response_model=ScheduleResponse)
-    def get_schedule_endpoint(schedule_id: str) -> ScheduleResponse:
-        """Get a single schedule by ID."""
+    def get_schedule_endpoint(schedule_id: str, user_request: Request) -> ScheduleResponse:
+        """Get a schedule only when owned by the authenticated account."""
         store = get_store()
-        sched = store.get_schedule(schedule_id)
+        owner_id = str(get_current_user(user_request)["sub"])
+        sched = store.get_schedule_for_owner(schedule_id, owner_id)
         if sched is None:
             raise HTTPException(status_code=404, detail="Schedule not found")
         return _schedule_to_response(sched)
 
     @app.delete("/schedules/{schedule_id}", response_model=dict[str, Any])
-    def delete_schedule_endpoint(schedule_id: str) -> dict[str, Any]:
-        """Delete a schedule."""
+    def delete_schedule_endpoint(schedule_id: str, user_request: Request) -> dict[str, Any]:
+        """Delete only a schedule owned by the authenticated account."""
         store = get_store()
-        deleted = store.delete_schedule(schedule_id)
+        owner_id = str(get_current_user(user_request)["sub"])
+        deleted = store.delete_schedule_for_owner(schedule_id, owner_id)
         if not deleted:
             raise HTTPException(status_code=404, detail="Schedule not found")
         return {"id": schedule_id, "message": "Schedule deleted"}
@@ -440,11 +456,14 @@ def register_routes(app: FastAPI, get_store: callable, get_worker: callable | No
     def update_schedule_endpoint(
         schedule_id: str,
         request: ScheduleUpdateRequest,
+        user_request: Request,
     ) -> ScheduleResponse:
-        """Update a schedule."""
+        """Update only a schedule owned by the authenticated account."""
         store = get_store()
-        sched = store.update_schedule(
+        owner_id = str(get_current_user(user_request)["sub"])
+        sched = store.update_schedule_for_owner(
             schedule_id=schedule_id,
+            owner_id=owner_id,
             name=request.name,
             task_template=request.task_goal.strip() if request.task_goal else None,
             cron_expression=request.cron.strip() if request.cron else None,
@@ -477,15 +496,16 @@ def register_routes(app: FastAPI, get_store: callable, get_worker: callable | No
         return [TaskTemplateResponse(**t) for t in _task_templates.values()]
 
     @app.post("/v1/tasks/{task_id}/dependencies", response_model=TaskDependencyResponse, status_code=status.HTTP_201_CREATED)
-    def set_task_dependencies(task_id: str, depends_on: list[str]) -> TaskDependencyResponse:
+    def set_task_dependencies(task_id: str, depends_on: list[str], user_request: Request) -> TaskDependencyResponse:
         """Set dependencies for a task."""
         store = get_store()
-        task = get_task(store, task_id)
+        owner_id = str(get_current_user(user_request)["sub"])
+        task = store.get_for_owner(task_id, owner_id)
         if task is None:
             raise HTTPException(status_code=404, detail="Task not found")
         # Validate all dependency IDs exist
         for dep_id in depends_on:
-            dep = get_task(store, dep_id)
+            dep = store.get_for_owner(dep_id, owner_id)
             if dep is None:
                 raise HTTPException(
                     status_code=400, detail=f"Dependency task not found: {dep_id}"
@@ -498,10 +518,11 @@ def register_routes(app: FastAPI, get_store: callable, get_worker: callable | No
         return TaskDependencyResponse(task_id=task_id, depends_on=depends_on)
 
     @app.get("/v1/tasks/{task_id}/dependencies", response_model=TaskDependencyResponse)
-    def get_task_dependencies(task_id: str) -> TaskDependencyResponse:
-        """Return dependencies for a task."""
+    def get_task_dependencies(task_id: str, user_request: Request) -> TaskDependencyResponse:
+        """Return dependencies for an owned task only."""
         store = get_store()
-        task = get_task(store, task_id)
+        owner_id = str(get_current_user(user_request)["sub"])
+        task = store.get_for_owner(task_id, owner_id)
         if task is None:
             raise HTTPException(status_code=404, detail="Task not found")
         meta = task.metadata or {}
