@@ -37,7 +37,10 @@ import io
 import json
 import os
 import platform
-import resource
+try:
+    import resource
+except ImportError:  # Windows does not provide the resource module.
+    resource = None  # type: ignore[assignment]
 import shutil
 import stat
 import subprocess
@@ -539,6 +542,9 @@ class SeccompBpfSandbox:
     # ------------------------------------------------------------------
     def _apply_resource_limits(self) -> None:
         """Apply resource limits via the resource module."""
+        if resource is None:
+            return
+
         limits = self.rules.get("resource_limits", {})
         cpu_seconds = int(limits.get("cpu_seconds", 30))
         mem_bytes = int(limits.get("memory_bytes", 256 * 1024 * 1024))
