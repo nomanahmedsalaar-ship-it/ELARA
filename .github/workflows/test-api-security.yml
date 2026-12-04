@@ -8,7 +8,15 @@ on:
     paths:
       - "src/elara/api/server.py"
       - "src/elara/api/auth_routes.py"
+      - "src/elara/tools/executor.py"
+      - "src/elara/tools/safety_policy.py"
+      - "tests/test_tool_executor.py"
+      - "tests/test_safety_policy.py"
       - "src/elara/api/onboarding_consolidated.py"
+      - "src/elara/tools/executor.py"
+      - "src/elara/tools/safety_policy.py"
+      - "tests/test_tool_executor.py"
+      - "tests/test_safety_policy.py"
       - "tests/api/test_server_auth_middleware.py"
       - ".github/workflows/test-api-security.yml"
       - "pyproject.toml"
@@ -48,4 +56,8 @@ jobs:
         env:
           PYTHONPATH: src
           ELARA_JWT_SECRET: unit-test-jwt-secret-never-use-in-production
-        run: python -m pytest -q tests/api/test_server_auth_middleware.py
+        run: >-
+          python -m pytest -q
+          tests/api/test_server_auth_middleware.py
+          tests/test_tool_executor.py
+          tests/test_safety_policy.py
