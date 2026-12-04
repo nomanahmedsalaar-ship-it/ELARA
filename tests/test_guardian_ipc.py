@@ -124,3 +124,18 @@ async def test_unknown_method_returns_structured_error(guardian_socket):
             await writer.wait_closed()
     finally:
         await ipc.stop()
+
+
+@pytest.mark.asyncio
+async def test_client_call_completes_real_challenge_response(guardian_socket):
+    """The production client and daemon must complete the actual HMAC handshake."""
+    from elara.security.guardian import SecurityGuardian
+
+    config = GuardianConfig(socket_path=Path(guardian_socket), token="shared-test-token")
+    guardian = SecurityGuardian(config)
+    await guardian.start()
+    try:
+        result = await guardian.call("health")
+        assert result.get("status") == "ok"
+    finally:
+        await guardian.stop()
