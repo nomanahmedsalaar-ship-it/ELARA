@@ -505,19 +505,31 @@ class SecurityGuardian(GuardianIPC):
                 return {"approved": False, "reason": "User mismatch"}
 
             now = datetime.now(timezone.utc)
-            expires_at = approval.get("expires_at", "")
-            if expires_at:
+            expires_at = approval.get("expires_at")
+            # Approval records without an explicit, timezone-aware expiry are
+            # never valid. Also cap the lifetime so a malformed/internal record
+            # cannot accidentally create a long-lived authorization.
+            if not isinstance(expires_at, str) or not expires_at:
+                return {"approved": False, "reason": "Approval expiry is required"}
+            try:
+                expiry = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+                if expiry.tzinfo is None or expiry.utcoffset() is None:
+                    return {"approved": False, "reason": "Approval expiry must include a timezone"}
+                remaining = (expiry - now).total_seconds()
+                if remaining <= 0:
+                    return {"approved": False, "reason": "Approval expired or invalid"}
+                if remaining > 300:
+                    return {"approved": False, "reason": "Approval expiry exceeds the 5-minute limit"}
+            except (TypeError, ValueError, OverflowError):
+                return {"approved": False, "reason": "Invalid approval expiry"}
+            if deadline is not None:
                 try:
-                    expiry = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
-                    if expiry.tzinfo is None or now >= expiry:
-                        return {"approved": False, "reason": "Approval expired or invalid"}
-                except (TypeError, ValueError):
-                    return {"approved": False, "reason": "Invalid approval expiry"}
-            if deadline:
-                try:
-                    if now.timestamp() >= float(deadline):
+                    numeric_deadline = float(deadline)
+                    if not __import__("math").isfinite(numeric_deadline):
+                        raise ValueError("deadline must be finite")
+                    if now.timestamp() >= numeric_deadline:
                         return {"approved": False, "reason": "Request deadline expired"}
-                except (TypeError, ValueError):
+                except (TypeError, ValueError, OverflowError):
                     return {"approved": False, "reason": "Invalid request deadline"}
             if approval.get("approved") is not True:
                 self._approvals.pop(action_id, None)
