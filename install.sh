@@ -7,7 +7,13 @@
 
 set -euo pipefail
 
-trap 'status=$?; printf "[ERROR] Installer failed at line %s (exit %s). Re-run with --verbose for diagnostics.\\n" "$LINENO" "$status" >&2; exit "$status"' ERR
+on_error() {
+    local status="$1"
+    local line="$2"
+    printf "[ERROR] Installer failed at line %s (exit %s). Re-run with --verbose for diagnostics.\\n" "$line" "$status" >&2
+    exit "$status"
+}
+trap 'on_error "$?" "${BASH_LINENO[0]}"' ERR
 
 # ============================================================================
 # CONFIGURATION
