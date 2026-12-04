@@ -7,6 +7,8 @@
 
 set -euo pipefail
 
+trap 'status=$?; printf "[ERROR] Installer failed at line %s (exit %s). Re-run with --verbose for diagnostics.\\n" "$LINENO" "$status" >&2; exit "$status"' ERR
+
 # ============================================================================
 # CONFIGURATION
 # ============================================================================
@@ -173,22 +175,24 @@ detect_package_manager() {
 # PYTHON DETECTION
 # ============================================================================
 find_python() {
+    local candidate
     if [[ -n "${ELARA_PYTHON:-}" ]]; then
-        PYTHON="$ELARA_PYTHON"
+        candidate="$ELARA_PYTHON"
+        command -v "$candidate" >/dev/null 2>&1 || die "Configured Python executable not found: $candidate"
+        "$candidate" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 14) else 1)' \
+            || die "Python $PYTHON_MIN_VERSION+ required; found: $("$candidate" --version 2>&1)"
+        PYTHON="$candidate"
     else
-        for cmd in python3.14 python3.13 python3.12 python3.11 python3 python; do
-            if command -v "$cmd" >/dev/null; then
-                local version
-                version=$("$cmd" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')
-                if [[ "$(echo "$version >= $PYTHON_MIN_VERSION" | bc -l 2>/dev/null || python3 -c "import sys; print(int(sys.version_info >= (3, 14)))")" -eq 1 ]]; then
-                    PYTHON="$cmd"
-                    break
-                fi
+        for candidate in python3.14 python3.13 python3.12 python3.11 python3.10 python3 python; do
+            if command -v "$candidate" >/dev/null 2>&1 && \
+                "$candidate" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 14) else 1)' 2>/dev/null; then
+                PYTHON="$candidate"
+                break
             fi
         done
     fi
     [[ -n "${PYTHON:-}" ]] || die "Python $PYTHON_MIN_VERSION+ not found. Install Python first."
-    ok "Using Python: $($PYTHON --version)"
+    ok "Using Python: $("$PYTHON" --version 2>&1)"
 }
 
 # ============================================================================
@@ -205,33 +209,34 @@ install_system_deps() {
     case "$PM" in
         apt)
             sudo apt-get update -qq
-            sudo apt-get install -y -qq git python3 python3-venv python3-pip build-essential \
-                libssl-dev libffi-dev python3-dev pkg-config \
-                $( [[ "$WITH_VISION" == true ]] && echo "tesseract-ocr" ) \
-                $( [[ "$WITH_VOICE" == true ]] && echo "libasound2-dev" )
+            local packages=(git python3 python3-venv python3-pip build-essential libssl-dev libffi-dev python3-dev pkg-config)
+            [[ "$WITH_VISION" == true ]] && packages+=(tesseract-ocr)
+            [[ "$WITH_VOICE" == true ]] && packages+=(libasound2-dev)
+            sudo apt-get install -y -qq "${packages[@]}"
             ;;
         dnf)
-            sudo dnf install -y git python3 python3-venv python3-pip gcc gcc-c++ make \
-                openssl-devel libffi-devel python3-devel pkgconfig \
-                $( [[ "$WITH_VISION" == true ]] && echo "tesseract" ) \
-                $( [[ "$WITH_VOICE" == true ]] && echo "alsa-lib-devel" )
+            local packages=(git python3 python3-pip gcc gcc-c++ make openssl-devel libffi-devel python3-devel pkgconfig)
+            [[ "$WITH_VISION" == true ]] && packages+=(tesseract)
+            [[ "$WITH_VOICE" == true ]] && packages+=(alsa-lib-devel)
+            sudo dnf install -y "${packages[@]}"
             ;;
         pacman)
-            sudo pacman -S --noconfirm --needed git python python-pip base-devel \
-                openssl libffi pkgconf \
-                $( [[ "$WITH_VISION" == true ]] && echo "tesseract" ) \
-                $( [[ "$WITH_VOICE" == true ]] && echo "alsa-lib" )
+            local packages=(git python python-pip base-devel openssl libffi pkgconf)
+            [[ "$WITH_VISION" == true ]] && packages+=(tesseract)
+            [[ "$WITH_VOICE" == true ]] && packages+=(alsa-lib)
+            sudo pacman -S --noconfirm --needed "${packages[@]}"
             ;;
         brew)
-            brew install git python \
-                $( [[ "$WITH_VISION" == true ]] && echo "tesseract" ) \
-                $( [[ "$WITH_VOICE" == true ]] && echo "portaudio" )
+            local packages=(git python)
+            [[ "$WITH_VISION" == true ]] && packages+=(tesseract)
+            [[ "$WITH_VOICE" == true ]] && packages+=(portaudio)
+            brew install "${packages[@]}"
             ;;
         apk)
-            apk add --no-cache git python3 py3-pip build-base \
-                openssl-dev libffi-dev python3-dev pkgconfig \
-                $( [[ "$WITH_VISION" == true ]] && echo "tesseract-ocr" ) \
-                $( [[ "$WITH_VOICE" == true ]] && echo "alsa-lib-dev" )
+            local packages=(git python3 py3-pip build-base openssl-dev libffi-dev python3-dev pkgconfig)
+            [[ "$WITH_VISION" == true ]] && packages+=(tesseract-ocr)
+            [[ "$WITH_VOICE" == true ]] && packages+=(alsa-lib-dev)
+            apk add --no-cache "${packages[@]}"
             ;;
         *)
             warn "Unknown package manager. Please install manually: git, python3, python3-venv, build tools"
