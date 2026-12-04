@@ -30,6 +30,7 @@ logger = logging.getLogger(__name__)
 import os
 import secrets
 import socket
+import stat
 import sys
 import threading
 import uuid
@@ -54,6 +55,7 @@ class GuardianConfig:
         connect_timeout: float = 10.0,
         request_timeout: float = 30.0,
         daemon_name: str = "security-guardian",
+        token_file: Optional[Path] = None,
     ):
         if socket_path is None:
             raw_path = os.environ.get("ELARA_SECURITY_SOCKET", "~/.elara/run/security-guardian.sock")
@@ -69,14 +71,56 @@ class GuardianConfig:
         else:
             socket_path = Path(socket_path)
         self.socket_path = socket_path
-        self.token = token or os.environ.get("ELARA_GUARDIAN_TOKEN", "")
-        if not self.token:
-            # Generate a secure token if not provided
-            self.token = secrets.token_hex(32)
+        self.token_file = Path(token_file) if token_file else Path(
+            os.environ.get(
+                "ELARA_GUARDIAN_TOKEN_FILE",
+                str(self.socket_path.with_suffix(".token")),
+            )
+        ).expanduser()
+        configured_token = token or os.environ.get("ELARA_GUARDIAN_TOKEN")
+        self.token = configured_token if configured_token else self._load_or_create_token()
         self.max_pending = max_pending
         self.connect_timeout = connect_timeout
         self.request_timeout = request_timeout
         self.daemon_name = daemon_name
+
+    def _load_or_create_token(self) -> str:
+        """Load a persistent per-user daemon token, creating it securely once."""
+        self.token_file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        try:
+            fd = os.open(self.token_file, flags)
+        except FileNotFoundError:
+            token = secrets.token_hex(32)
+            create_flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+            try:
+                fd = os.open(self.token_file, create_flags, 0o600)
+            except FileExistsError:
+                fd = os.open(self.token_file, flags)
+            else:
+                with os.fdopen(fd, "w", encoding="ascii") as stream:
+                    stream.write(token + "\n")
+                fd = os.open(self.token_file, flags)
+
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            os.close(fd)
+            raise RuntimeError("Guardian token path must be a regular file")
+        if hasattr(os, "getuid") and info.st_uid != os.getuid():
+            os.close(fd)
+            raise RuntimeError("Guardian token file is not owned by the current user")
+        if stat.S_IMODE(info.st_mode) & 0o077:
+            os.close(fd)
+            raise RuntimeError("Guardian token file permissions must be 0600")
+        with os.fdopen(fd, "r", encoding="ascii") as stream:
+            value = stream.read(256).strip()
+        if len(value) != 64:
+            raise RuntimeError("Guardian token file must contain a 64-character hex token")
+        try:
+            bytes.fromhex(value)
+        except ValueError as exc:
+            raise RuntimeError("Guardian token file contains invalid hex") from exc
+        return value
 
     def socket_file(self) -> Path:
         """Resolve the socket file (creating parent dirs)."""
@@ -302,6 +346,12 @@ class GuardianIPC:
         if self._server:
             self._server.close()
             await self._server.wait_closed()
+            self._server = None
+        try:
+            if self.socket_file.is_socket():
+                self.socket_file.unlink()
+        except FileNotFoundError:
+            pass
 
     async def _send_jsonrpc_error(
         self, writer: asyncio.StreamWriter, request_id: str, code: int, message: str
