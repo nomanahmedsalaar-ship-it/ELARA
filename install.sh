@@ -432,7 +432,9 @@ main() {
     find_python
     
     log "Installing ELARA ($REPO_BRANCH) to $INSTALL_DIR"
-    [[ "$ASSUME_YES" != true ]] && confirm "Proceed with installation?" || exit 0
+    if [[ "$ASSUME_YES" != true ]]; then
+        confirm "Proceed with installation?" || exit 0
+    fi
     
     install_system_deps
     clone_repo
