@@ -168,6 +168,21 @@ class ToolDecisionRunner:
         Guardian approval adapter is connected to this runner.
         """
         del user_response  # Never treat client-provided text as authorization.
+        decision = self._pending_decision
+        binding = self._pending_binding
+        if decision is not None and binding is not None and decision.tool_name is not None:
+            if not binding.matches(
+                user_id=self.user_id or "",
+                session_id=self.session_id or "",
+                tool_name=decision.tool_name,
+                arguments=decision.arguments or {},
+            ):
+                self._clear_pending()
+                return ToolResult(
+                    success=False,
+                    output="",
+                    error="Approval rejected: the pending action identity or arguments changed",
+                )
         return ToolResult(
             success=False,
             output="",
