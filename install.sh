@@ -299,6 +299,11 @@ install_optional_components() {
     fi
     
     if [[ "$WITH_VOICE" == true ]]; then
+        log "Installing Piper TTS runtime..."
+        pip install piper-tts --quiet
+        python -c "import piper" || die "Piper TTS runtime installation failed"
+        ok "Piper TTS runtime installed"
+
         log "Downloading Piper TTS voice models..."
         local model_dir="$HOME/.elara/models/piper"
         mkdir -p "$model_dir"
