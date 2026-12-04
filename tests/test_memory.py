@@ -111,3 +111,31 @@ def test_working_memory_clear_persists(tmp_path):
     memory.clear()
 
     assert WorkingMemory(file_path=path).get_entries() == []
+
+
+def test_memory_store_merges_updates_from_stale_instances(tmp_path):
+    path = tmp_path / "shared-memories.json"
+    first_process = MemoryStore(path)
+    second_process = MemoryStore(path)
+
+    first_process.save(Memory(content="Saved by process one"))
+    second_process.save(Memory(content="Saved by process two"))
+
+    assert [item.content for item in first_process.all()] == [
+        "Saved by process one",
+        "Saved by process two",
+    ]
+
+
+def test_working_memory_merges_updates_from_stale_instances(tmp_path):
+    path = tmp_path / "shared-working.json"
+    first_process = WorkingMemory(file_path=path)
+    second_process = WorkingMemory(file_path=path)
+
+    first_process.add("user", "Saved by process one")
+    second_process.add("assistant", "Saved by process two")
+
+    assert [item.content for item in first_process.get_entries()] == [
+        "Saved by process one",
+        "Saved by process two",
+    ]
