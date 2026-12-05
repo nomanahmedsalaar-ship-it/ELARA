@@ -468,9 +468,17 @@ async def on_message(client: NewClient, event: MessageEv):
         except Exception as te:
             logger.debug("Typing indicator failed: %s", te)
 
-        # Forward to FastAPI webhook
-        await forward_to_webhook(payload, client)
-        
+        # Forward to FastAPI webhook. Voice-note media is transient: remove
+        # the local audio file once transcription/response processing finishes.
+        try:
+            await forward_to_webhook(payload, client)
+        finally:
+            if msg_type == "audio" and is_voice_note and payload.get("mediaPath"):
+                try:
+                    Path(payload["mediaPath"]).unlink(missing_ok=True)
+                except OSError:
+                    logger.warning("Could not remove temporary WhatsApp voice-note media")
+
     except Exception as e:
         logger.error("Message handler error: %s", e)
 
