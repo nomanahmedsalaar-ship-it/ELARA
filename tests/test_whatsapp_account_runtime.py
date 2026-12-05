@@ -365,6 +365,7 @@ async def test_account_service_provisions_isolated_worker_and_runtime(tmp_path):
                          media_dir=tmp_path / "shared" / "media"),
         make_core,
         worker_manager=manager,
+        opt_in_store=__import__("elara.channels.whatsapp.account_runtime", fromlist=["WhatsAppAccountOptInStore"]).WhatsAppAccountOptInStore(tmp_path),
     )
 
     assert await service.start_for_user("member-a") is True
@@ -392,6 +393,7 @@ async def test_account_service_stop_revokes_webhook_route_before_worker(tmp_path
         WhatsAppSettings(session_db=tmp_path / "session.db"),
         lambda _owner: _Core(),
         worker_manager=manager,
+        opt_in_store=__import__("elara.channels.whatsapp.account_runtime", fromlist=["WhatsAppAccountOptInStore"]).WhatsAppAccountOptInStore(tmp_path),
     )
     await service.start_for_user("member-a")
     token = service.runtime_for_user("member-a").settings.verify_token
@@ -416,6 +418,7 @@ async def test_account_service_rolls_back_worker_if_core_creation_fails(tmp_path
         WhatsAppSettings(session_db=tmp_path / "session.db"),
         fail_core,
         worker_manager=manager,
+        opt_in_store=__import__("elara.channels.whatsapp.account_runtime", fromlist=["WhatsAppAccountOptInStore"]).WhatsAppAccountOptInStore(tmp_path),
     )
     with pytest.raises(RuntimeError, match="provider unavailable"):
         await service.start_for_user("member-a")
