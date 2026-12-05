@@ -325,6 +325,51 @@ from elara.api.skill_routes import register_routes as register_skill_routes  # n
 from elara.api.onboarding_consolidated import register_onboarding_routes  # noqa: E402
 from elara.api.help_routes import register_help_routes  # noqa: E402
 
+
+# Central family provider: only administrators may change shared credentials.
+from elara.providers.account_config import CentralProviderConfigStore  # noqa: E402
+
+_central_provider_store = CentralProviderConfigStore()
+
+
+class CentralProviderRequest(BaseModel):
+    provider: str = Field(min_length=1, max_length=32)
+    config: dict[str, Any]
+
+
+@app.get("/v1/admin/provider")
+def list_central_provider(request: Request) -> dict[str, Any]:
+    claims = get_current_user(request)
+    if claims.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Administrator role required")
+    return {"providers": _central_provider_store.list_providers()}
+
+
+@app.put("/v1/admin/provider")
+def set_central_provider(request: Request, body: CentralProviderRequest) -> dict[str, str]:
+    claims = get_current_user(request)
+    if claims.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Administrator role required")
+    try:
+        _central_provider_store.set_provider(body.provider, body.config)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    get_user_core.cache_clear()
+    return {"message": "Central provider configuration saved"}
+
+
+@app.delete("/v1/admin/provider/{provider}")
+def delete_central_provider(request: Request, provider: str) -> dict[str, Any]:
+    claims = get_current_user(request)
+    if claims.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Administrator role required")
+    try:
+        deleted = _central_provider_store.delete_provider(provider)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    get_user_core.cache_clear()
+    return {"deleted": deleted}
+
 register_auth_routes(app)  # noqa: E402
 register_google_auth_routes(app)  # noqa: E402
 from elara.api.central_provider_routes import register_routes as register_central_provider_routes  # noqa: E402
@@ -456,16 +501,25 @@ def status() -> dict[str, object]:
     }
 
 
+@lru_cache(maxsize=256)
+def get_user_core(user_id: str) -> ElaraCore:
+    """Return one isolated Core per authenticated user, using central provider config."""
+    if not user_id or not user_id.strip():
+        raise ValueError("Authenticated user identity is required")
+    return _central_provider_store.create_user_core(
+        user_id,
+        ElaraSettings.from_environment(),
+    )
+
+
 @app.post("/chat", response_model=ChatResponse)
 def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
     try:
-        authenticated_user_id = None
-        if http_request is not None and http_request.headers.get("Authorization", "").startswith("Bearer "):
-            authenticated_user_id = str(get_current_user(http_request)["sub"])
+        claims = get_current_user(http_request)
+        authenticated_user_id = str(claims["sub"])
         process_kwargs = {"task_type": request.task_type.strip().lower()}
-        if authenticated_user_id is not None:
-            process_kwargs["authenticated_user_id"] = authenticated_user_id
-        response = get_core().process(request.message.strip(), **process_kwargs)
+        process_kwargs["authenticated_user_id"] = authenticated_user_id
+        response = get_user_core(authenticated_user_id).process(request.message.strip(), **process_kwargs)
     except Exception as exc:
         return ChatResponse(
             content=f"LLM temporarily unavailable: {exc}",
