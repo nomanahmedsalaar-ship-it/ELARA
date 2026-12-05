@@ -299,6 +299,7 @@ async def api_key_middleware(request: Request, call_next):
 # ---------------------------------------------------------------------------
 from elara.api.auth_routes import (
     _decode_access_token,
+    validate_active_user_claims,
     get_current_identity,
     get_current_user,
 )
@@ -593,7 +594,7 @@ def _websocket_identity(websocket: WebSocket) -> dict[str, Any] | None:
         return None
 
     try:
-        claims = _decode_access_token(token)
+        claims = validate_active_user_claims(_decode_access_token(token))
     except (HTTPException, RuntimeError, ValueError):
         return None
 
