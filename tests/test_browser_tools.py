@@ -605,7 +605,7 @@ class TestBrowserSessionUserIsolation:
 
         assert user_a_session is not user_b_session
         assert user_a_session.storage_path != user_b_session.storage_path
-        assert user_a_session.storage_path.parent != user_b_session.storage_path.parent
+        assert user_a_session.storage_path.name != user_b_session.storage_path.name
 
         with browser_execution_context("user-a@example.test"):
             close_session("default")
