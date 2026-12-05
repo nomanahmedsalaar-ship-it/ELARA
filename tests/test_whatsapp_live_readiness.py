@@ -286,9 +286,6 @@ class TestConfigFiles:
             assert d.stat().st_size > 1000, f"Doc too small: {d}"
 
 
-if __name__ == "__main__":
-    pytest.main([__file__, "-v", "--tb=short"])
-
 class TestWhatsAppHealthConnectionState:
     """Worker health distinguishes QR readiness from a live WhatsApp connection."""
 
@@ -315,3 +312,7 @@ class TestWhatsAppHealthConnectionState:
         assert payload["connection_state"] == expected
         assert payload["connected"] is connected
         assert payload["qr_ready"] is qr
+
+
+if __name__ == "__main__":
+    pytest.main([__file__, "-v", "--tb=short"])
