@@ -218,3 +218,75 @@ def test_worker_bearer_token_comparison_is_exact_and_unicode_safe(supplied, expe
     from elara.channels.whatsapp.worker import constant_time_token_matches
 
     assert constant_time_token_matches(supplied, expected) is matches
+
+
+
+@pytest.mark.asyncio
+async def test_supervisor_restarts_worker_after_terminal_whatsapp_disconnect(tmp_path, monkeypatch):
+    from elara.channels.whatsapp.worker import WorkerSupervisor
+
+    supervisor = WorkerSupervisor(_settings(tmp_path))
+    supervisor._running = True
+    supervisor._health_check_interval = 0
+    health = {
+        "healthy": True,
+        "worker_info": {"status": "running", "connection_state": "disconnected"},
+    }
+    starts = []
+    stops = []
+
+    async def health_check():
+        return health
+
+    def start():
+        starts.append(True)
+        supervisor._running = False
+        return True
+
+    monkeypatch.setattr(supervisor.worker, "health_check", health_check)
+    monkeypatch.setattr(supervisor.worker, "should_restart", lambda: True)
+    monkeypatch.setattr(supervisor.worker, "stop", lambda: stops.append(True) or True)
+    monkeypatch.setattr(supervisor.worker, "start", start)
+
+    async def no_wait(_seconds):
+        return None
+
+    monkeypatch.setattr("elara.channels.whatsapp.worker.asyncio.sleep", no_wait)
+    await supervisor._monitor_loop()
+
+    assert starts == [True]
+    assert stops == [True]
+    assert health["healthy"] is False
+    assert health["reason"] == "whatsapp_disconnected"
+
+
+@pytest.mark.asyncio
+async def test_supervisor_does_not_restart_during_whatsapp_reconnect_grace(tmp_path, monkeypatch):
+    from elara.channels.whatsapp.worker import WorkerSupervisor
+
+    supervisor = WorkerSupervisor(_settings(tmp_path))
+    supervisor._running = True
+    supervisor._health_check_interval = 0
+    starts = []
+    stops = []
+
+    async def health_check():
+        supervisor._running = False
+        return {
+            "healthy": True,
+            "worker_info": {"status": "running", "connection_state": "reconnecting"},
+        }
+
+    monkeypatch.setattr(supervisor.worker, "health_check", health_check)
+    monkeypatch.setattr(supervisor.worker, "start", lambda: starts.append(True) or True)
+    monkeypatch.setattr(supervisor.worker, "stop", lambda: stops.append(True) or True)
+
+    async def no_wait(_seconds):
+        return None
+
+    monkeypatch.setattr("elara.channels.whatsapp.worker.asyncio.sleep", no_wait)
+    await supervisor._monitor_loop()
+
+    assert starts == []
+    assert stops == []
+    assert supervisor._last_health["healthy"] is True
