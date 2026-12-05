@@ -18,6 +18,8 @@ on:
       - "ui/scripts/api.js"
       - "ui/scripts/main.js"
       - "src/elara/api/server.py"
+      - "src/elara/api/account_backup_routes.py"
+      - "tests/api/test_account_backup_routes.py"
       - "src/elara/security/account_backup.py"
       - "tests/security/test_account_backup.py"
       - "src/elara/security/account_backup.py"
@@ -76,6 +78,8 @@ on:
       - main
     paths:
       - "src/elara/api/server.py"
+      - "src/elara/api/account_backup_routes.py"
+      - "tests/api/test_account_backup_routes.py"
       - "src/elara/pc_server.py"
       - "src/elara/network.py"
       - "tests/test_network_discovery.py"
@@ -177,3 +181,4 @@ jobs:
           tests/test_tool_executor.py
           tests/test_safety_policy.py
           tests/security/test_account_backup.py
+          tests/api/test_account_backup_routes.py
