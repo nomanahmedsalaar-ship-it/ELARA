@@ -635,7 +635,9 @@ def register_routes(app: FastAPI) -> None:
         auth_header = request.headers.get("Authorization", "")
         if auth_header.startswith("Bearer "):
             try:
-                claims = _decode_access_token(auth_header[len("Bearer "):].strip())
+                claims = validate_active_user_claims(
+                    _decode_access_token(auth_header[len("Bearer "):].strip())
+                )
                 admin_authorized = claims.get("role") == "admin"
             except HTTPException:
                 admin_authorized = False
