@@ -174,3 +174,28 @@ def test_forced_password_change_on_login(api_client):
     detail = response.json()["detail"]
     assert "Password change required" in detail
     assert "change-password" in detail
+
+def test_verified_google_account_bootstrap_is_atomic_and_persistent(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    first = auth_routes._get_or_create_google_user(
+        "first-google@example.com", "First Google"
+    )
+    second = auth_routes._get_or_create_google_user(
+        "second-google@example.com", "Second Google"
+    )
+
+    assert first["role"] == "admin"
+    assert second["role"] == "reader"
+
+    connection = auth_routes._connect_users_db()
+    try:
+        rows = connection.execute(
+            "SELECT email, role FROM users ORDER BY email"
+        ).fetchall()
+    finally:
+        connection.close()
+    assert [(row["email"], row["role"]) for row in rows] == [
+        ("first-google@example.com", "admin"),
+        ("second-google@example.com", "reader"),
+    ]
+
