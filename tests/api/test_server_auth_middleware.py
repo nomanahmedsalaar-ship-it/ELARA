@@ -254,3 +254,56 @@ async def test_disabled_onboarding_returns_404_before_client_check(monkeypatch: 
     with pytest.raises(HTTPException) as denied:
         await gated(make_request("/onboarding/", host="203.0.113.10"))
     assert denied.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_live_voice_uses_central_provider_settings_for_authenticated_user(monkeypatch):
+    from types import SimpleNamespace
+
+    seen = {}
+
+    class ProviderStore:
+        def build_user_settings(self, user_id, base_settings):
+            seen["user_id"] = user_id
+            seen["base_settings"] = base_settings
+            return SimpleNamespace(gemini_api_key="", gemini_live_model="gemini-live")
+
+    class FakeWebSocket:
+        async def accept(self):
+            seen["accepted"] = True
+
+        async def send_json(self, payload):
+            seen["payload"] = payload
+
+        async def close(self, code, reason=None):
+            seen["closed"] = (code, reason)
+
+    monkeypatch.setattr(
+        server,
+        "_websocket_identity",
+        lambda _websocket: {"sub": "member@example.test", "role": "reader"},
+    )
+    monkeypatch.setattr(server, "_central_provider_store", ProviderStore())
+
+    websocket = FakeWebSocket()
+    await server.live(websocket)
+
+    assert seen["accepted"] is True
+    assert seen["user_id"] == "member@example.test"
+    assert seen["payload"]["code"] == "GEMINI_NOT_CONFIGURED"
+    assert seen["closed"][0] == 1011
+
+
+@pytest.mark.asyncio
+async def test_live_voice_rejects_missing_websocket_identity(monkeypatch):
+    class FakeWebSocket:
+        def __init__(self):
+            self.closed = None
+
+        async def close(self, code, reason=None):
+            self.closed = (code, reason)
+
+    monkeypatch.setattr(server, "_websocket_identity", lambda _websocket: None)
+    websocket = FakeWebSocket()
+    await server.live(websocket)
+    assert websocket.closed == (4401, "Authentication required")
