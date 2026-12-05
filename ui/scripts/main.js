@@ -622,6 +622,91 @@
         }
       } catch (_) {}
       this.renderVersion();
+      const adminNav = $("#adminUsersNavItem");
+      if (adminNav) adminNav.hidden = true;
+      try {
+        const auth = await ELARA.authCheck();
+        if (adminNav) adminNav.hidden = auth?.role !== "admin";
+      } catch (_) {}
+      this.bindAdminApprovalControls();
+    },
+    bindAdminApprovalControls() {
+      $(".setting-category").forEach(button => {
+        if (button.dataset.bound) return;
+        button.dataset.bound = "1";
+        button.addEventListener("click", () => {
+          const category = button.getAttribute("data-category") || "";
+          const target = "settings-" + category;
+          $(".setting-category").forEach(item => item.classList.toggle("active", item === button));
+          $(".settings-panel").forEach(panel => {
+            panel.classList.toggle("active", panel.id === target);
+            panel.hidden = panel.id !== target;
+          });
+          if (category === "admin-users") this.loadPendingUsers();
+        });
+      });
+      const refresh = $("#btnRefreshPendingUsers");
+      if (refresh && !refresh.dataset.bound) {
+        refresh.dataset.bound = "1";
+        refresh.addEventListener("click", () => this.loadPendingUsers());
+      }
+    },
+    async loadPendingUsers() {
+      const list = $("#pendingUsersList");
+      const status = $("#pendingUsersStatus");
+      const refresh = $("#btnRefreshPendingUsers");
+      if (!list) return;
+      if (refresh) refresh.disabled = true;
+      if (status) status.textContent = "Loading pending accounts…";
+      list.replaceChildren();
+      try {
+        const data = await ELARA.listPendingUsers();
+        const users = Array.isArray(data?.users) ? data.users : [];
+        if (!users.length) {
+          if (status) status.textContent = "No accounts are waiting for approval.";
+          return;
+        }
+        if (status) status.textContent = users.length + " account(s) waiting";
+        users.forEach(user => {
+          const row = document.createElement("div");
+          row.className = "setting-group";
+          row.style.display = "flex";
+          row.style.alignItems = "center";
+          row.style.justifyContent = "space-between";
+          row.style.gap = "12px";
+          row.style.flexWrap = "wrap";
+          const details = document.createElement("div");
+          const email = document.createElement("strong");
+          email.textContent = user.email || "Unknown email";
+          const name = document.createElement("div");
+          name.className = "setting-help";
+          name.textContent = user.name || "Google account";
+          details.append(email, name);
+          const approve = document.createElement("button");
+          approve.type = "button";
+          approve.className = "btn btn-primary";
+          approve.textContent = "Approve";
+          approve.addEventListener("click", async () => {
+            approve.disabled = true;
+            try {
+              await ELARA.approveUser(user.email);
+              Toast.show("Account approved: " + user.email, "success");
+              await this.loadPendingUsers();
+            } catch (err) {
+              approve.disabled = false;
+              Toast.show("Approval failed: " + err.message, "error");
+            }
+          });
+          row.append(details, approve);
+          list.append(row);
+        });
+      } catch (err) {
+        if (status) status.textContent = err.status === 403
+          ? "Admin permission is required."
+          : "Could not load pending accounts: " + err.message;
+      } finally {
+        if (refresh) refresh.disabled = false;
+      }
     },
     renderConnection() {
       const hs = $("#systemStatus");
