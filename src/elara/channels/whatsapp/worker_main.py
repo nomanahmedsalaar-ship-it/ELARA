@@ -39,6 +39,7 @@ from aiohttp import web
 from neonize.client import NewClient
 from neonize.events import ConnectedEv, MessageEv, PairStatusEv, DisconnectedEv
 from neonize.utils.message import extract_text, get_message_type
+from elara.channels.whatsapp.worker import constant_time_token_matches
 
 # Configure logging
 log_level = os.getenv("NEONIZE_LOG_LEVEL", "INFO")
@@ -77,7 +78,7 @@ def require_auth(request: web.Request) -> bool:
     if not auth.startswith("Bearer "):
         return False
     token = auth[7:].strip()
-    return token == ACCESS_TOKEN
+    return constant_time_token_matches(token, ACCESS_TOKEN)
 
 
 async def auth_middleware(app, handler):
