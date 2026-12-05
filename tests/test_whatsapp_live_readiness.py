@@ -213,7 +213,7 @@ class TestCoreUnaffected:
         from elara.api.server import app
 
         # App should import and have health endpoint
-        routes = [r.path for r in app.router.routes]
+        routes = [route.path for route in app.router.routes if hasattr(route, "path")]
         assert "/health" in routes
         assert "/status" in routes
 
