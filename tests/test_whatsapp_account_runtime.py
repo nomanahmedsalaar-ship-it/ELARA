@@ -837,3 +837,43 @@ async def test_webhook_idempotency_is_scoped_to_chat(tmp_path):
     assert other_chat == first
     assert len(core.calls) == 2
 
+@pytest.mark.asyncio
+async def test_voice_webhook_result_survives_runtime_restart_in_private_sidecar(tmp_path):
+    import base64
+    from types import SimpleNamespace
+    from elara.channels.whatsapp.webhook import _load_persisted_webhook_result, _save_persisted_webhook_result
+
+    media_dir = tmp_path / "account-private-media"
+    audio = b"fake-mp3-audio-bytes"
+    result = {
+        "status": "processed",
+        "response_chunks": ["ELARA: voice answer"],
+        "voice_reply": True,
+        "response_audio": base64.b64encode(audio).decode("ascii"),
+        "response_audio_format": "mp3",
+    }
+    first_runtime = SimpleNamespace(settings=SimpleNamespace(media_dir=media_dir))
+    event_key = "voice-chat:voice-message-id"
+    _save_persisted_webhook_result(first_runtime, event_key, result)
+
+    second_runtime = SimpleNamespace(settings=SimpleNamespace(media_dir=media_dir))
+    restored = _load_persisted_webhook_result(second_runtime, event_key)
+
+    assert restored == result
+    files = list(media_dir.glob("webhook-voice-*.mp3"))
+    assert len(files) == 1
+    assert files[0].read_bytes() == audio
+    assert files[0].stat().st_mode & 0o777 == 0o600
+
+@pytest.mark.asyncio
+async def test_voice_webhook_cache_does_not_cross_account_directories(tmp_path):
+    import base64
+    from types import SimpleNamespace
+    from elara.channels.whatsapp.webhook import _load_persisted_webhook_result, _save_persisted_webhook_result
+
+    result = {"voice_reply": True, "response_audio": base64.b64encode(b"private-audio").decode("ascii")}
+    runtime_a = SimpleNamespace(settings=SimpleNamespace(media_dir=tmp_path / "account-a"))
+    runtime_b = SimpleNamespace(settings=SimpleNamespace(media_dir=tmp_path / "account-b"))
+    _save_persisted_webhook_result(runtime_a, "same-chat:same-message", result)
+
+    assert _load_persisted_webhook_result(runtime_b, "same-chat:same-message") is None
