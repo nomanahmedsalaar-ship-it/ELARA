@@ -144,7 +144,6 @@ jobs:
           node --check ui/scripts/app.js
           node --check ui/scripts/main.js
           node --check ui/scripts/auth.js
-          node --check ui/scripts/main.js
       - name: Run API authentication security regressions
         env:
           PYTHONPATH: src
