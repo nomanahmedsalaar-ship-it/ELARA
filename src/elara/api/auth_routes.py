@@ -96,6 +96,10 @@ def _connect_users_db() -> sqlite3.Connection:
             migrated_from_default INTEGER NOT NULL DEFAULT 0
         )"""
     )
+    columns = {row["name"] for row in connection.execute("PRAGMA table_info(users)").fetchall()}
+    if "account_status" not in columns:
+        connection.execute("ALTER TABLE users ADD COLUMN account_status TEXT NOT NULL DEFAULT 'approved'")
+        connection.commit()
     connection.commit()
     try:
         os.chmod(path, 0o600)
@@ -124,6 +128,7 @@ def _ensure_users_loaded() -> None:
                 "created_at": row["created_at"],
                 "password_change_required": bool(row["password_change_required"]),
                 "migrated_from_default": bool(row["migrated_from_default"]),
+                "account_status": row["account_status"],
             })
         _users_loaded = True
 
@@ -172,14 +177,15 @@ def _get_or_create_google_user(email: str, name: str = "") -> dict[str, Any]:
                 "role": "admin" if count == 0 else "reader",
                 "name": name.strip() or normalized_email.split("@")[0],
                 "created_at": datetime.now(timezone.utc).isoformat(),
+                "account_status": "approved" if count == 0 else "pending",
             }
             connection.execute(
                 """INSERT INTO users
                    (email, password, role, name, created_at,
-                    password_change_required, migrated_from_default)
-                   VALUES (?, ?, ?, ?, ?, 0, 0)""",
+                    password_change_required, migrated_from_default, account_status)
+                   VALUES (?, ?, ?, ?, ?, 0, 0, ?)""",
                 (user["email"], user["password"], user["role"],
-                 user["name"], user["created_at"]),
+                 user["name"], user["created_at"], user["account_status"]),
             )
             connection.commit()
     except Exception:
