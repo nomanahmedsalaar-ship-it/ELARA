@@ -607,8 +607,9 @@
   const PanelSettings = {
     async load() {
       this.renderConnection();
+      let auth = null;
       try {
-        const auth = await ELARA.authCheck();
+        auth = await ELARA.authCheck();
         if (auth?.email) {
           const displayName = auth.name || auth.email;
           const userNameEl = $("#userName");
@@ -624,11 +625,7 @@
       } catch (_) {}
       this.renderVersion();
       const adminNav = $("#adminUsersNavItem");
-      if (adminNav) adminNav.hidden = true;
-      try {
-        const auth = await ELARA.authCheck();
-        if (adminNav) adminNav.hidden = auth?.role !== "admin";
-      } catch (_) {}
+      if (adminNav) adminNav.hidden = auth?.role !== "admin";
       this.bindAdminApprovalControls();
     },
     bindAdminApprovalControls() {
