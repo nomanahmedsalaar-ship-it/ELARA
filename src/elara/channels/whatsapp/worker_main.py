@@ -415,6 +415,8 @@ async def on_message(client: NewClient, event: MessageEv):
             try:
                 media_data = client.download_media(msg)
                 if media_data:
+                    if not isinstance(media_data, (bytes, bytearray)) or not media_data:
+                        raise ValueError("WhatsApp media download returned invalid data")
                     # Save to media dir
                     media_dir = Path(os.getenv("NEONIZE_MEDIA_DIR", "~/.elara/whatsapp/media")).expanduser()
                     media_dir.mkdir(parents=True, exist_ok=True)
@@ -436,8 +438,10 @@ async def on_message(client: NewClient, event: MessageEv):
                     
                     payload["mediaPath"] = str(filepath)
                     payload["mediaUrl"] = f"file://{filepath}"
-            except Exception as e:
-                logger.error("Media download failed: %s", e)
+            except Exception:
+                logger.exception("WhatsApp media download failed")
+                if msg_type == "audio" and is_voice_note:
+                    payload["mediaDownloadError"] = True
         
         # Send typing indicator BEFORE the AI call so user sees it immediately
         try:
