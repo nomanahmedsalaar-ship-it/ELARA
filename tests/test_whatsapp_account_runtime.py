@@ -219,6 +219,94 @@ def test_token_routed_account_webhook_uses_matching_account():
     assert core.calls[0]["message"] == "account message"
     assert runtime.get_history("account-chat")[-1] == ("assistant", "isolated reply")
 
+def test_voice_note_is_transcribed_and_gets_synthesized_voice_reply(tmp_path):
+    import asyncio
+    import base64
+    from elara.channels.whatsapp.webhook import process_account_message
+
+    class _FakeSTT:
+        def transcribe_file(self, path, language=None):
+            assert path == str(tmp_path / "incoming.ogg")
+            assert language is None
+            return "Assalam o alaikum, kya haal hai?"
+
+    class _FakeVoiceEngine:
+        stt = _FakeSTT()
+
+        def synthesize_speech(self, text, output_path=None, language=None):
+            assert text == "Wa alaikum assalam, main theek hoon."
+            assert language == "ur"
+            return b"fake-mp3-audio"
+
+    core = _ProcessingCore("Wa alaikum assalam, main theek hoon.")
+    runtime = WhatsAppAccountRuntimeRegistry().register(
+        "voice-account",
+        core,
+        SimpleNamespace(
+            verify_token="voice-secret",
+            session_ttl_hours=24,
+            allowed_jids=[],
+            reply_prefix="ELARA: ",
+            max_message_length=4096,
+            chunk_delay_ms=300,
+            voice_enabled=True,
+        ),
+    )
+    runtime.voice_engine = _FakeVoiceEngine()
+
+    result = asyncio.run(process_account_message(runtime, {
+        "chatId": "voice-chat",
+        "senderId": "voice-sender",
+        "type": "audio",
+        "text": "",
+        "mediaPath": str(tmp_path / "incoming.ogg"),
+    }))
+
+    assert result["status"] == "processed"
+    assert result["voice_reply"] is True
+    assert base64.b64decode(result["response_audio"]) == b"fake-mp3-audio"
+    assert core.calls[0]["message"] == "Assalam o alaikum, kya haal hai?"
+
+
+def test_voice_note_transcription_failure_does_not_send_placeholder_to_ai(tmp_path):
+    import asyncio
+    from elara.channels.whatsapp.webhook import process_account_message
+
+    class _BrokenSTT:
+        def transcribe_file(self, path, language=None):
+            raise RuntimeError("model unavailable")
+
+    class _FakeVoiceEngine:
+        stt = _BrokenSTT()
+
+    core = _ProcessingCore("should not run")
+    runtime = WhatsAppAccountRuntimeRegistry().register(
+        "voice-account-fail",
+        core,
+        SimpleNamespace(
+            verify_token="voice-secret-fail",
+            session_ttl_hours=24,
+            allowed_jids=[],
+            reply_prefix="ELARA: ",
+            max_message_length=4096,
+            chunk_delay_ms=300,
+            voice_enabled=True,
+        ),
+    )
+    runtime.voice_engine = _FakeVoiceEngine()
+
+    result = asyncio.run(process_account_message(runtime, {
+        "chatId": "voice-chat",
+        "senderId": "voice-sender",
+        "type": "audio",
+        "text": "",
+        "mediaPath": str(tmp_path / "incoming.ogg"),
+    }))
+
+    assert result["error"] == "voice_transcription_failed"
+    assert core.calls == []
+
+
 class _FakeWorkerManager:
     def __init__(self):
         from pathlib import Path
