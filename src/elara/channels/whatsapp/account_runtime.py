@@ -28,6 +28,8 @@ class WhatsAppAccountRuntime:
     approvals: ApprovalBridge
     _history: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
     _history_lock: threading.RLock = field(default_factory=threading.RLock)
+    voice_engine: Any = None
+    _voice_lock: threading.RLock = field(default_factory=threading.RLock)
 
     def get_history(self, chat_id: str) -> list[tuple[str, str]]:
         with self._history_lock:
