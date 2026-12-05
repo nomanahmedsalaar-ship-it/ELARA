@@ -887,15 +887,23 @@
       try {
         const data = await ELARA_API.whatsappAccountStatus();
         const running = !!(data.running && data.worker?.running);
-        const connected = !!(data.connected || data.health?.worker_info?.connected);
+        const connected = !!(data.connected || data.worker_health?.connected || data.health?.worker_info?.connected);
+        const connectionState = data.connection_state || (connected ? "connected" : running ? "connecting" : "disconnected");
+        const statusText = {
+          connected: "Connected to WhatsApp",
+          waiting_for_qr: "QR code ready — scan with WhatsApp",
+          connecting: "Connecting to WhatsApp…",
+          worker_unreachable: "WhatsApp worker is not responding",
+          disconnected: "Not connected"
+        }[connectionState] || "WhatsApp status unavailable";
 
-        this.setWhatsAppStatus(connected ? "Connected to WhatsApp" : running ? "Waiting for QR scan" : "Not connected", connected ? "ok" : "");
+        this.setWhatsAppStatus(statusText, connected ? "ok" : connectionState === "worker_unreachable" ? "err" : "");
         if (start) start.disabled = running;
         if (refresh) refresh.disabled = !running || connected;
         if (stop) stop.disabled = !running;
-        if (running && !connected) {
+        if (running && !connected && data.qr_ready) {
           try { this.showWhatsAppQR(await ELARA_API.whatsappAccountQR()); }
-          catch (_) { /* QR is generated asynchronously by the worker */ }
+          catch (_) { /* QR may expire or rotate; the next poll retries */ }
         } else {
           this.hideWhatsAppQR();
         }
