@@ -102,8 +102,21 @@ async def lifespan(app: FastAPI):
 
     # Restore only accounts that explicitly enabled WhatsApp before shutdown.
     # A missing provider configuration must not prevent the API from starting.
+    from elara.api import auth_routes as _auth_api
+    def _whatsapp_owner_exists(owner_id: str) -> bool:
+        connection = _auth_api._connect_users_db()
+        try:
+            return connection.execute(
+                "SELECT 1 FROM users WHERE email = ? COLLATE NOCASE",
+                (owner_id,),
+            ).fetchone() is not None
+        finally:
+            connection.close()
+
     try:
-        recovery = await whatsapp_account_service.restore_opted_in_accounts()
+        recovery = await whatsapp_account_service.restore_opted_in_accounts(
+            owner_validator=_whatsapp_owner_exists,
+        )
         if recovery["failed"]:
             logging.getLogger(__name__).warning(
                 "WhatsApp startup recovery completed with %s account(s) not restored",
