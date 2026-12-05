@@ -19,6 +19,9 @@ from elara.tools.browser import (
     BrowserExecTool,
     BrowserVaultTool,
     BrowserSessionTool,
+    browser_execution_context,
+    get_or_create_session,
+    close_session,
 )
 from elara.tools.registry import ToolRegistry
 
@@ -569,7 +572,8 @@ class TestBrowserToolsRegistry:
 class TestBrowserSessionPathSafety:
     def test_rejects_path_traversal_session_id(self) -> None:
         tool = BrowserSessionTool()
-        result = tool.execute(action="create", session_id="../outside")
+        with browser_execution_context("user-a"):
+            result = tool.execute(action="create", session_id="../outside")
         assert result.success is False
         assert "Invalid browser session ID" in (result.error or "")
 
@@ -582,3 +586,36 @@ class TestBrowserSessionPathSafety:
         )
         assert result.success is False
         assert "inside .elara_browser_sessions" in (result.error or "")
+
+
+class TestBrowserSessionUserIsolation:
+    def test_same_session_id_is_isolated_between_users(self, tmp_path, monkeypatch) -> None:
+        import elara.tools.browser as browser
+
+        monkeypatch.setattr(
+            browser,
+            "_BROWSER_STORAGE_ROOT",
+            tmp_path / ".elara_browser_sessions",
+        )
+        with browser_execution_context("user-a@example.test"):
+            user_a_session = get_or_create_session("default")
+        with browser_execution_context("user-b@example.test"):
+            user_b_session = get_or_create_session("default")
+
+        assert user_a_session is not user_b_session
+        assert user_a_session.storage_path != user_b_session.storage_path
+        assert user_a_session.storage_path.parent != user_b_session.storage_path.parent
+
+        with browser_execution_context("user-a@example.test"):
+            close_session("default")
+            assert (user_a_session.storage_path, user_a_session.session_id) == (
+                user_a_session.storage_path,
+                "default",
+            )
+        with browser_execution_context("user-b@example.test"):
+            assert get_or_create_session("default") is user_b_session
+            close_session("default")
+
+    def test_browser_session_requires_authenticated_identity(self) -> None:
+        with pytest.raises(ValueError, match="Authenticated user identity is required"):
+            get_or_create_session("default")
