@@ -678,12 +678,47 @@ def _delivery_indices(key: str) -> set[int]:
             return set(record[1]) if record else set()
 
 
+def _delivery_pending_marker(index: int) -> int:
+    return -(abs(index) + 2)
+
+
+def _mark_delivery_pending(key: str, index: int) -> None:
+    """Persist an in-flight send before calling WhatsApp.
+
+    If the call outcome is ambiguous, retries skip this item rather than
+    risk sending a duplicate. The record expires with the normal delivery TTL.
+    """
+    marker = _delivery_pending_marker(index)
+    now = time.time()
+    with _delivery_progress_lock:
+        record = _delivery_progress.get(key)
+        indices = set(record[1]) if record else set()
+        indices.add(marker)
+        _delivery_progress[key] = (time.monotonic(), indices)
+        try:
+            with _open_delivery_db() as connection:
+                connection.execute(
+                    """
+                    INSERT INTO whatsapp_delivery_progress(event_hash, updated_at, delivered_indices)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(event_hash) DO UPDATE SET
+                        updated_at = excluded.updated_at,
+                        delivered_indices = excluded.delivered_indices
+                    """,
+                    (_delivery_digest(key), now, json.dumps(sorted(indices))),
+                )
+                _prune_delivery_db(connection, now)
+        except (OSError, sqlite3.Error):
+            logger.exception("Could not persist WhatsApp pending-send marker; duplicate protection is degraded")
+
+
 def _mark_delivery_index(key: str, index: int) -> None:
     now = time.time()
     with _delivery_progress_lock:
         # Keep a memory fallback, but SQLite is the durable source of truth.
         record = _delivery_progress.get(key)
         indices = set(record[1]) if record else set()
+        indices.discard(_delivery_pending_marker(index))
         indices.add(index)
         _delivery_progress[key] = (time.monotonic(), indices)
         while len(_delivery_progress) > _DELIVERY_PROGRESS_MAX_ENTRIES:
@@ -751,8 +786,10 @@ async def _forward_to_webhook_once(payload: dict, client=None):
                 ):
                     delivery_key = _delivery_key(payload)
                     delivered = _delivery_indices(delivery_key) if delivery_key else set()
-                    if -1 in delivered:
+                    if -1 in delivered or _delivery_pending_marker(-1) in delivered:
                         return
+                    if delivery_key:
+                        _mark_delivery_pending(delivery_key, -1)
                     if _send_voice_note(
                         client,
                         payload.get("chatId", ""),
@@ -778,6 +815,8 @@ async def _forward_to_webhook_once(payload: dict, client=None):
                         if index in delivered_indices:
                             continue
                         try:
+                            if delivery_key:
+                                _mark_delivery_pending(delivery_key, index)
                             sent_res = client.send_message(chat_id, reply)
                             if delivery_key:
                                 _mark_delivery_index(delivery_key, index)
