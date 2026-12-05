@@ -115,7 +115,9 @@ _rate_limiter = ConnectionRateLimiter(
 # ---------------------------------------------------------------------------
 
 visual_bridge: VisualEventBridge | None = None
-voice_controller: VoiceController | None = None
+voice_controller: VoiceController | None = None  # legacy compatibility; routes never use this singleton
+_voice_controllers: dict[str, VoiceController] = {}
+_voice_controllers_lock = __import__("threading").RLock()
 hologram: HologramChoreography | None = None
 
 router = APIRouter(prefix="/v1/visuals", tags=["visuals"])
@@ -129,10 +131,16 @@ def _get_bridge() -> VisualEventBridge:
     return visual_bridge
 
 
-def _get_voice() -> VoiceController:
-    if voice_controller is None:
-        raise RuntimeError("VoiceController not initialised. Call lifespan first.")
-    return voice_controller
+def _get_voice(owner_id: str) -> VoiceController:
+    """Return a voice controller isolated to one authenticated account."""
+    if not owner_id or not owner_id.strip():
+        raise ValueError("Authenticated user identity is required for voice")
+    with _voice_controllers_lock:
+        controller = _voice_controllers.get(owner_id)
+        if controller is None:
+            controller = VoiceController()
+            _voice_controllers[owner_id] = controller
+        return controller
 
 
 # -- Voice auth helpers ---------------------------------------------------
@@ -158,7 +166,7 @@ def _require_voice_token(request: Request) -> str:
     return token
 
 
-def _voice_auth_required(request: Request) -> None:
+def _voice_auth_required(request: Request) -> dict[str, Any]:
     """Validate the Bearer JWT and require editor/admin role.
 
     Calls _require_voice_token, decodes via _decode_access_token, then checks
@@ -176,11 +184,17 @@ def _voice_auth_required(request: Request) -> None:
             detail="Invalid token",
         )
     role = claims.get("role")
+    if not claims.get("sub"):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authenticated account identity is required",
+        )
     if not role or not has_permission(role, "editor"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Voice editor role required",
         )
+    return claims
 
 
 # -- REST endpoints ---------------------------------------------------------
@@ -271,10 +285,10 @@ def hologram_dismiss() -> dict[str, Any]:
     }
 
 
-@router.post("/voice/speak", dependencies=[Depends(_voice_auth_required)])
-def voice_speak(payload: dict[str, Any]) -> dict[str, Any]:
-    """Speak (or queue) text through the voice pipeline - interruptible."""
-    controller = _get_voice()
+@router.post("/voice/speak")
+def voice_speak(payload: dict[str, Any], claims: dict[str, Any] = Depends(_voice_auth_required)) -> dict[str, Any]:
+    """Speak (or queue) text through the caller's private voice pipeline."""
+    controller = _get_voice(str(claims["sub"]))
     text = str(payload.get("text", "")).strip()
     language = payload.get("language", "auto")
     if not text:
@@ -283,18 +297,18 @@ def voice_speak(payload: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "job": job.to_dict(), "status": controller.status.to_dict()}
 
 
-@router.post("/voice/interrupt", dependencies=[Depends(_voice_auth_required)])
-def voice_interrupt() -> dict[str, Any]:
-    """Barge-in: cancel the in-flight utterance."""
-    controller = _get_voice()
+@router.post("/voice/interrupt")
+def voice_interrupt(claims: dict[str, Any] = Depends(_voice_auth_required)) -> dict[str, Any]:
+    """Barge-in: cancel only the caller's in-flight utterance."""
+    controller = _get_voice(str(claims["sub"]))
     ok = controller.interrupt()
     return {"ok": ok, "status": controller.status.to_dict()}
 
 
-@router.post("/voice/language", dependencies=[Depends(_voice_auth_required)])
-def voice_language(payload: dict[str, Any]) -> dict[str, Any]:
-    """Switch the active voice language: en | ur | auto."""
-    controller = _get_voice()
+@router.post("/voice/language")
+def voice_language(payload: dict[str, Any], claims: dict[str, Any] = Depends(_voice_auth_required)) -> dict[str, Any]:
+    """Switch only the caller's active voice language: en | ur | auto."""
+    controller = _get_voice(str(claims["sub"]))
     language = payload.get("language", "auto")
     mode = payload.get("mode", "auto")
     lang = controller.set_language(language=language, mode=mode)
@@ -310,11 +324,12 @@ def voice_language(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-@router.get("/voice/status", dependencies=[Depends(_voice_auth_required)])
-def voice_status() -> dict[str, Any]:
+@router.get("/voice/status")
+def voice_status(claims: dict[str, Any] = Depends(_voice_auth_required)) -> dict[str, Any]:
+    controller = _get_voice(str(claims["sub"]))
     return {
-        "status": _get_voice().status.to_dict(),
-        "providers": _get_voice().providers(),
+        "status": controller.status.to_dict(),
+        "providers": controller.providers(),
     }
 
 
@@ -353,9 +368,13 @@ def register_routes(app: FastAPI, agents: list[dict[str, Any]] | None = None) ->
     visual_bridge = VisualEventBridge(town=town)
     app.state.visual_bridge = visual_bridge
 
-    # 2. Voice pipeline: free-first, pluggable providers
-    voice_controller = VoiceController()
-    app.state.voice_controller = voice_controller
+    # 2. Voice pipelines: lazily created per authenticated account.
+    # Reset the registry on app reinitialization; no account shares a controller.
+    global _voice_controllers
+    with _voice_controllers_lock:
+        _voice_controllers = {}
+    voice_controller = None
+    app.state.voice_controllers = _voice_controllers
 
     # 3. Hologram choreography
     hologram = HologramChoreography()
@@ -419,6 +438,10 @@ def register_routes(app: FastAPI, agents: list[dict[str, Any]] | None = None) ->
             await websocket.close(code=4401)
             return
         role = claims.get("role")
+        owner_id = claims.get("sub")
+        if not owner_id:
+            await websocket.close(code=4401)
+            return
         if not role or not has_permission(role, "editor"):
             await websocket.close(code=4403)
             return
@@ -428,6 +451,7 @@ def register_routes(app: FastAPI, agents: list[dict[str, Any]] | None = None) ->
         if not _rate_limiter.is_allowed(websocket):
             await websocket.close(code=4401)
             return
+        controller = _get_voice(str(owner_id))
         await websocket.accept()
         clients.add(websocket)
         try:
@@ -458,16 +482,16 @@ def register_routes(app: FastAPI, agents: list[dict[str, Any]] | None = None) ->
                     break
                 if not isinstance(msg, dict):
                     continue
-                if msg.get("type") == "voice_text" and voice_controller is not None:
+                if msg.get("type") == "voice_text":
                     text = str(msg.get("text", "")).strip()
                     if text:
-                        voice_controller.speak(text, language="auto")
+                        controller.speak(text, language="auto")
                 elif msg.get("type") == "voice_switch":
-                    voice_controller.set_language(
+                    controller.set_language(
                         msg.get("language", "auto"), msg.get("mode", "auto")
                     )
                 elif msg.get("type") == "voice_interrupt":
-                    voice_controller.interrupt()
+                    controller.interrupt()
 
         pump_task = asyncio.create_task(_pump())
         try:
