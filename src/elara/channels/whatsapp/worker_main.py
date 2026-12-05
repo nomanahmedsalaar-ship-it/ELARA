@@ -17,8 +17,11 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
+import json
 import logging
 import os
+import sqlite3
 import signal
 import subprocess
 import sys
@@ -596,30 +599,107 @@ def _delivery_key(payload: dict) -> str | None:
     return f"{chat_id}:{message_id}" if message_id and chat_id else None
 
 
+def _delivery_db_path() -> Path:
+    """Return the worker-local database path for minimal delivery metadata."""
+    media_dir = Path(
+        os.getenv("NEONIZE_MEDIA_DIR", "~/.elara/whatsapp/media")
+    ).expanduser()
+    media_dir.mkdir(parents=True, exist_ok=True)
+    return media_dir / "delivery_progress.sqlite3"
+
+
+def _delivery_digest(key: str) -> str:
+    """Hash chat/message identifiers before persisting them."""
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()
+
+
+def _open_delivery_db():
+    connection = sqlite3.connect(_delivery_db_path(), timeout=5)
+    connection.execute("PRAGMA busy_timeout = 5000")
+    connection.execute("PRAGMA journal_mode = WAL")
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS whatsapp_delivery_progress (
+            event_hash TEXT PRIMARY KEY,
+            updated_at REAL NOT NULL,
+            delivered_indices TEXT NOT NULL
+        )
+        """
+    )
+    return connection
+
+
+def _prune_delivery_db(connection, now: float) -> None:
+    connection.execute(
+        "DELETE FROM whatsapp_delivery_progress WHERE updated_at < ?",
+        (now - _DELIVERY_PROGRESS_TTL_SECONDS,),
+    )
+    connection.execute(
+        """
+        DELETE FROM whatsapp_delivery_progress
+        WHERE event_hash IN (
+            SELECT event_hash FROM whatsapp_delivery_progress
+            ORDER BY updated_at DESC
+            LIMIT -1 OFFSET ?
+        )
+        """,
+        (_DELIVERY_PROGRESS_MAX_ENTRIES,),
+    )
+
+
 def _delivery_indices(key: str) -> set[int]:
     """Return a snapshot of chunks already acknowledged by WhatsApp."""
-    now = time.monotonic()
+    now = time.time()
+    digest = _delivery_digest(key)
     with _delivery_progress_lock:
-        for old_key, (created, _indices) in list(_delivery_progress.items()):
-            if now - created > _DELIVERY_PROGRESS_TTL_SECONDS:
-                _delivery_progress.pop(old_key, None)
-        record = _delivery_progress.get(key)
-        if record is None:
-            return set()
-        _delivery_progress[key] = (now, record[1])
-        return set(record[1])
+        try:
+            with _open_delivery_db() as connection:
+                _prune_delivery_db(connection, now)
+                row = connection.execute(
+                    "SELECT delivered_indices FROM whatsapp_delivery_progress WHERE event_hash = ?",
+                    (digest,),
+                ).fetchone()
+            if row is None:
+                _delivery_progress.pop(key, None)
+                return set()
+            indices = {int(item) for item in json.loads(row[0])}
+            _delivery_progress[key] = (time.monotonic(), indices)
+            return indices
+        except (OSError, sqlite3.Error, ValueError, TypeError, json.JSONDecodeError):
+            logger.exception("Persistent WhatsApp delivery progress unavailable; using memory fallback")
+            record = _delivery_progress.get(key)
+            return set(record[1]) if record else set()
 
 
 def _mark_delivery_index(key: str, index: int) -> None:
-    now = time.monotonic()
+    now = time.time()
     with _delivery_progress_lock:
+        # Keep a memory fallback, but SQLite is the durable source of truth.
         record = _delivery_progress.get(key)
         indices = set(record[1]) if record else set()
         indices.add(index)
-        _delivery_progress[key] = (now, indices)
+        _delivery_progress[key] = (time.monotonic(), indices)
         while len(_delivery_progress) > _DELIVERY_PROGRESS_MAX_ENTRIES:
             oldest = min(_delivery_progress, key=lambda item: _delivery_progress[item][0])
             _delivery_progress.pop(oldest, None)
+        try:
+            digest = _delivery_digest(key)
+            with _open_delivery_db() as connection:
+                connection.execute(
+                    """
+                    INSERT INTO whatsapp_delivery_progress(event_hash, updated_at, delivered_indices)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(event_hash) DO UPDATE SET
+                        updated_at = excluded.updated_at,
+                        delivered_indices = excluded.delivered_indices
+                    """,
+                    (digest, now, json.dumps(sorted(indices))),
+                )
+                _prune_delivery_db(connection, now)
+        except (OSError, sqlite3.Error):
+            logger.exception("Could not persist WhatsApp delivery progress; retry protection is memory-only")
+
+
 
 
 async def _forward_to_webhook_once(payload: dict, client=None):
@@ -727,10 +807,14 @@ async def forward_to_webhook(payload: dict, client=None):
             lock = asyncio.Lock()
             _delivery_async_locks[key] = lock
         while len(_delivery_async_locks) > _DELIVERY_PROGRESS_MAX_ENTRIES:
-            oldest = next(iter(_delivery_async_locks))
-            if oldest == key:
+            removable = next(
+                (candidate for candidate, candidate_lock in _delivery_async_locks.items()
+                 if candidate != key and not candidate_lock.locked()),
+                None,
+            )
+            if removable is None:
                 break
-            _delivery_async_locks.pop(oldest, None)
+            _delivery_async_locks.pop(removable, None)
     async with lock:
         return await _forward_to_webhook_once(payload, client)
 
