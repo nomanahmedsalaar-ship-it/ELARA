@@ -125,3 +125,61 @@ def test_status_reports_worker_unreachable_after_restart_race(monkeypatch):
 
     assert result["connection_state"] == "worker_unreachable"
     assert result["worker_reachable"] is False
+def test_qr_refresh_refuses_connected_worker_without_clearing_qr(monkeypatch):
+    supervisor = _Supervisor()
+    _patch_identity(monkeypatch, _Service(supervisor))
+    calls = []
+
+    async def worker_request(_supervisor, method, path):
+        calls.append((method, path))
+        return 200, {"connected": True, "qr_ready": False}
+
+    monkeypatch.setattr(routes, "_worker_request", worker_request)
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(routes.refresh_account_qr(_request()))
+
+    assert error.value.status_code == 409
+    assert calls == [("GET", "/health")]
+
+
+def test_qr_refresh_invalidates_old_qr_before_requesting_new_pair(monkeypatch):
+    supervisor = _Supervisor()
+    _patch_identity(monkeypatch, _Service(supervisor))
+    calls = []
+
+    async def worker_request(_supervisor, method, path):
+        calls.append((method, path))
+        if path == "/health":
+            return 200, {"connected": False, "qr_ready": True}
+        if path == "/onboarding/clear_qr":
+            return 200, {"state": "ok"}
+        return 200, {"status": "pairing_queued"}
+
+    monkeypatch.setattr(routes, "_worker_request", worker_request)
+    result = asyncio.run(routes.refresh_account_qr(_request()))
+
+    assert result["refreshing"] is True
+    assert calls == [
+        ("GET", "/health"),
+        ("POST", "/onboarding/clear_qr"),
+        ("POST", "/pair"),
+    ]
+
+
+def test_qr_refresh_does_not_start_pairing_if_old_qr_cannot_be_cleared(monkeypatch):
+    supervisor = _Supervisor()
+    _patch_identity(monkeypatch, _Service(supervisor))
+    calls = []
+
+    async def worker_request(_supervisor, method, path):
+        calls.append((method, path))
+        if path == "/health":
+            return 200, {"connected": False, "qr_ready": True}
+        return 500, {"error": "clear failed"}
+
+    monkeypatch.setattr(routes, "_worker_request", worker_request)
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(routes.refresh_account_qr(_request()))
+
+    assert error.value.status_code == 502
+    assert calls == [("GET", "/health"), ("POST", "/onboarding/clear_qr")]
