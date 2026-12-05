@@ -149,6 +149,7 @@ class WhatsAppAccountOptInStore:
         self._sqlite3 = sqlite3
         self._lock = threading.RLock()
         with self._connect() as db:
+            db.execute("PRAGMA journal_mode=WAL")
             db.execute(
                 """CREATE TABLE IF NOT EXISTS whatsapp_opt_ins (
                     owner_id TEXT PRIMARY KEY,
@@ -166,7 +167,6 @@ class WhatsAppAccountOptInStore:
     def _connect(self):
         db = self._sqlite3.connect(self.path, timeout=10)
         try:
-            db.execute("PRAGMA journal_mode=WAL")
             yield db
             db.commit()
         except Exception:
