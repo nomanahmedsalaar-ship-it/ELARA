@@ -113,3 +113,63 @@ async def test_stop_all_revokes_all_verify_tokens(tmp_path):
     assert all(manager.resolve_verify_token(token) is None for token in tokens)
     assert manager.account_count() == 0
 
+
+
+@pytest.mark.asyncio
+async def test_supervisor_reports_recovery_after_worker_becomes_healthy(tmp_path, monkeypatch):
+    from elara.channels.whatsapp.worker import WorkerSupervisor
+
+    supervisor = WorkerSupervisor(_settings(tmp_path))
+    supervisor._running = True
+    supervisor._health_check_interval = 0
+    states = iter([
+        {"healthy": False, "reason": "connection_refused"},
+        {"healthy": True, "worker_info": {"status": "connected"}},
+    ])
+    notifications = []
+
+    async def health_check():
+        health = next(states)
+        if health["healthy"]:
+            supervisor._running = False
+        return health
+
+    monkeypatch.setattr(supervisor.worker, "health_check", health_check)
+    monkeypatch.setattr(supervisor.worker, "should_restart", lambda: False)
+    supervisor.add_callback("on_health_change", notifications.append)
+
+    await supervisor._monitor_loop()
+
+    assert notifications == [{"healthy": False, "reason": "connection_refused"},
+                             {"healthy": True, "worker_info": {"status": "connected"}}]
+
+
+@pytest.mark.asyncio
+async def test_supervisor_records_failed_worker_restart(tmp_path, monkeypatch):
+    from elara.channels.whatsapp.worker import WorkerSupervisor
+
+    supervisor = WorkerSupervisor(_settings(tmp_path))
+    supervisor._running = True
+    supervisor._health_check_interval = 0
+    notifications = []
+
+    async def health_check():
+        return {"healthy": False, "reason": "process_dead"}
+
+    monkeypatch.setattr(supervisor.worker, "health_check", health_check)
+    monkeypatch.setattr(supervisor.worker, "should_restart", lambda: True)
+    monkeypatch.setattr(supervisor.worker, "stop", lambda: True)
+    monkeypatch.setattr(supervisor.worker, "start", lambda: False)
+    async def no_wait(_seconds):
+        supervisor._running = False
+    monkeypatch.setattr("elara.channels.whatsapp.worker.asyncio.sleep", no_wait)
+    supervisor.add_callback("on_health_change", notifications.append)
+
+    await supervisor._monitor_loop()
+
+    assert supervisor.status["health"] == {
+        "healthy": False,
+        "reason": "restart_failed",
+        "pid": None,
+    }
+    assert notifications == [{"healthy": False, "reason": "restart_failed", "pid": None}]
