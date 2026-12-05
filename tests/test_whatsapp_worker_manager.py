@@ -135,7 +135,12 @@ async def test_supervisor_reports_recovery_after_worker_becomes_healthy(tmp_path
         return health
 
     monkeypatch.setattr(supervisor.worker, "health_check", health_check)
-    monkeypatch.setattr(supervisor.worker, "should_restart", lambda: False)
+    monkeypatch.setattr(supervisor.worker, "should_restart", lambda: True)
+    monkeypatch.setattr(supervisor.worker, "stop", lambda: True)
+    monkeypatch.setattr(supervisor.worker, "start", lambda: True)
+    async def no_wait(_seconds):
+        return None
+    monkeypatch.setattr("elara.channels.whatsapp.worker.asyncio.sleep", no_wait)
     supervisor.add_callback("on_health_change", notifications.append)
 
     await supervisor._monitor_loop()
