@@ -113,10 +113,11 @@ def test_create_account_core_uses_account_settings_and_distinct_factory(tmp_path
     store = _store(tmp_path)
     store.set_provider("a@example.com", "gemini", {"api_key": "account-a-key"})
     captured = {}
+    expected_core = object()
 
     def fake_core_factory(**kwargs):
         captured.update(kwargs)
-        return kwargs
+        return expected_core
 
     result = store.create_account_core(
         "a@example.com",
@@ -124,7 +125,7 @@ def test_create_account_core_uses_account_settings_and_distinct_factory(tmp_path
         core_factory=fake_core_factory,
     )
 
-    assert result is captured
+    assert result is expected_core
     assert captured["settings"].gemini_api_key == "account-a-key"
     assert captured["settings"].memory_path.endswith("memories.json")
     assert captured["provider_router"].default_provider == "gemini"
