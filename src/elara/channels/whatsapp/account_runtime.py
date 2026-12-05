@@ -119,3 +119,80 @@ class WhatsAppAccountRuntimeRegistry:
     def account_count(self) -> int:
         with self._lock:
             return len(self._runtimes)
+
+class WhatsAppAccountService:
+    """Provision and tear down a worker and isolated runtime as one account unit.
+
+    This service is the integration boundary used by authenticated API routes.
+    It deliberately does not accept an owner ID from WhatsApp webhook payloads;
+    the owner is supplied by the verified API session during provisioning.
+    """
+
+    def __init__(self, base_settings, core_factory, *, worker_manager=None, registry=None):
+        import asyncio
+        from elara.channels.whatsapp.worker import WhatsAppWorkerManager
+
+        self.base_settings = base_settings
+        self.core_factory = core_factory
+        self.worker_manager = worker_manager or WhatsAppWorkerManager(base_settings)
+        self.registry = registry or WhatsAppAccountRuntimeRegistry()
+        self._lifecycle_lock = asyncio.Lock()
+
+    async def start_for_user(self, owner_id: str) -> bool:
+        """Create the account's Core/runtime, then start its dedicated worker."""
+        # Validate identity before touching worker resources.
+        self.registry.owner_key(owner_id)
+        async with self._lifecycle_lock:
+            existing = self.registry.get_for_owner(owner_id)
+            if existing is not None:
+                return await self.worker_manager.start_for_user(owner_id)
+
+            supervisor = self.worker_manager.get_or_create(owner_id)
+            worker_config = supervisor.worker.config
+            from dataclasses import replace
+
+            account_settings = replace(
+                self.base_settings,
+                enabled=True,
+                worker_host=worker_config.host,
+                worker_port=worker_config.port,
+                verify_token=worker_config.verify_token,
+                access_token=worker_config.access_token,
+                session_db=worker_config.session_db,
+                media_dir=worker_config.media_dir,
+            )
+            try:
+                core = self.core_factory(owner_id)
+                self.registry.register(owner_id, core, account_settings)
+                started = await self.worker_manager.start_for_user(owner_id)
+                if not started:
+                    self.registry.unregister(owner_id)
+                    await self.worker_manager.stop_for_user(owner_id)
+                    return False
+                return True
+            except Exception:
+                self.registry.unregister(owner_id)
+                await self.worker_manager.stop_for_user(owner_id)
+                raise
+
+    async def stop_for_user(self, owner_id: str) -> bool:
+        """Remove webhook token routing before stopping the account's worker."""
+        self.registry.unregister(owner_id)
+        async with self._lifecycle_lock:
+            return await self.worker_manager.stop_for_user(owner_id)
+
+    def status_for_user(self, owner_id: str) -> dict:
+        """Expose only the status of the authenticated account's worker."""
+        self.registry.owner_key(owner_id)
+        return self.worker_manager.status_for_user(owner_id)
+
+    def runtime_for_user(self, owner_id: str) -> WhatsAppAccountRuntime | None:
+        """Return the private runtime for trusted server-side API handlers."""
+        return self.registry.get_for_owner(owner_id)
+
+    async def stop_all(self) -> None:
+        """Revoke every webhook mapping and stop all account workers."""
+        self.registry.clear()
+        async with self._lifecycle_lock:
+            await self.worker_manager.stop_all()
+
