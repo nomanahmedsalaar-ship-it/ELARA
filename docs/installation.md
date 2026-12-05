@@ -27,7 +27,7 @@ curl -fsSL https://raw.githubusercontent.com/nomanahmedsalaar-ship-it/ELARA/secu
 
 The voice option installs the speech dependencies used by WhatsApp voice notes (Faster-Whisper for transcription, Edge TTS for speech synthesis, and a bundled FFmpeg runtime) and also installs the Piper runtime and downloads its configured offline voice model. The first Faster-Whisper use downloads its selected model, so allow time and disk space for that initial setup. The vision option installs the Python OCR integration and requires the Tesseract system executable.
 
-For WhatsApp voice-note replies, install ELARA with `--with-voice`. Incoming voice notes are transcribed, sent through the member's isolated ELARA Core, and answered as WhatsApp push-to-talk voice notes when TTS is available. Ordinary text messages continue to receive text replies.
+For WhatsApp voice-note replies, install ELARA with `--with-voice`. Incoming voice notes are transcribed, sent through the member's isolated ELARA Core, and answered as WhatsApp push-to-talk voice notes when TTS is available. Ordinary text messages continue to receive text replies. Incoming WhatsApp voice-note media is limited to 15 MiB per message; oversized or unavailable voice notes are rejected with a retry/text fallback message, and temporary voice-note files are removed after processing.
 
 Default paths:
 - Application and virtual environment: ~/.local/share/elara
