@@ -119,8 +119,13 @@ def test_chat_returns_response(monkeypatch) -> None:
 
     monkeypatch.setattr(
         server,
-        "get_core",
-        lambda: FakeCore(),
+        "get_current_user",
+        lambda request: {"sub": "member@example.com", "role": "reader"},
+    )
+    monkeypatch.setattr(
+        server,
+        "get_user_core",
+        lambda user_id: FakeCore(),
     )
 
     response = server.chat(
@@ -266,3 +271,43 @@ def test_visual_ready_returns_engine_when_registered(monkeypatch) -> None:
     assert result["engine"]["name"] == "three"
     assert result["engine"]["version"] == "15.0.3"
 
+
+
+def test_user_core_uses_central_provider_and_is_cached_per_identity(monkeypatch):
+    created = []
+
+    class FakeStore:
+        def create_user_core(self, user_id, settings):
+            created.append((user_id, settings))
+            return object()
+
+    monkeypatch.setattr(server, "_central_provider_store", FakeStore())
+    monkeypatch.setattr(
+        server.ElaraSettings,
+        "from_environment",
+        classmethod(lambda cls: ElaraSettings()),
+    )
+    server.get_user_core.cache_clear()
+
+    first = server.get_user_core("member-a@example.com")
+    first_again = server.get_user_core("member-a@example.com")
+    second = server.get_user_core("member-b@example.com")
+
+    assert first is first_again
+    assert first is not second
+    assert [item[0] for item in created] == [
+        "member-a@example.com",
+        "member-b@example.com",
+    ]
+    server.get_user_core.cache_clear()
+
+
+def test_user_core_rejects_empty_identity():
+    server.get_user_core.cache_clear()
+    try:
+        server.get_user_core("")
+        assert False, "empty identity must be rejected"
+    except ValueError as exc:
+        assert "Authenticated user identity" in str(exc)
+    finally:
+        server.get_user_core.cache_clear()
