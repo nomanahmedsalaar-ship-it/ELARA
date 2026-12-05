@@ -119,7 +119,9 @@ visual_bridge: VisualEventBridge | None = None
 voice_controller: VoiceController | None = None  # legacy compatibility; routes never use this singleton
 _voice_controllers: dict[str, VoiceController] = {}
 _voice_controllers_lock = threading.RLock()
-hologram: HologramChoreography | None = None
+hologram: HologramChoreography | None = None  # legacy compatibility; authenticated routes use per-account state
+_holograms: dict[str, HologramChoreography] = {}
+_holograms_lock = threading.RLock()
 
 router = APIRouter(prefix="/v1/visuals", tags=["visuals"])
 
@@ -130,6 +132,18 @@ def _get_bridge() -> VisualEventBridge:
     if visual_bridge is None:
         raise RuntimeError("VisualEventBridge not initialised. Call lifespan first.")
     return visual_bridge
+
+
+def _get_hologram(owner_id: str) -> HologramChoreography:
+    """Return a hologram choreography isolated to one authenticated account."""
+    if not owner_id or not owner_id.strip():
+        raise ValueError("Authenticated user identity is required for hologram")
+    with _holograms_lock:
+        choreography = _holograms.get(owner_id)
+        if choreography is None:
+            choreography = HologramChoreography()
+            _holograms[owner_id] = choreography
+        return choreography
 
 
 def _get_voice(owner_id: str) -> VoiceController:
@@ -232,16 +246,8 @@ def visual_event_log(limit: int = 50) -> dict[str, Any]:
 
 
 @router.get("/hologram/state")
-def hologram_state() -> dict[str, Any]:
-    if hologram is None:
-        return {
-            "state": HologramState.ABSENT.value,
-            "phase": "absent",
-            "elapsed": 0.0,
-            "progress": 0.0,
-            "ambient": 0.0,
-        }
-    snap = hologram.snapshot()
+def hologram_state(claims: dict[str, Any] = Depends(_voice_auth_required)) -> dict[str, Any]:
+    snap = _get_hologram(str(claims["sub"])).snapshot()
     return {
         "state": snap.state.value,
         "phase": snap.phase.value,
@@ -251,37 +257,28 @@ def hologram_state() -> dict[str, Any]:
     }
 
 
-@router.post("/hologram/arrive", dependencies=[Depends(_voice_auth_required)])
-def hologram_arrive() -> dict[str, Any]:
-    """Commit an owner-presence arrival, triggered by a real owner signal.
-
-    Example real triggers: the runtime started; the owner signs in through
-    the UI; the desktop session becomes available. The hologram sequence
-    advances only after this request is committed.
-    """
-    global hologram
-    if hologram is None:
-        hologram = HologramChoreography()
-    hologram.arrive()
+@router.post("/hologram/arrive")
+def hologram_arrive(claims: dict[str, Any] = Depends(_voice_auth_required)) -> dict[str, Any]:
+    """Commit an arrival only to the authenticated owner's hologram."""
+    choreography = _get_hologram(str(claims["sub"]))
+    choreography.arrive()
     return {
         "arrived": True,
-        "state": hologram.sequence.state.value,
-        "phase": hologram.sequence.phase.value,
+        "state": choreography.sequence.state.value,
+        "phase": choreography.sequence.phase.value,
         "at": datetime.now(timezone.utc).isoformat(),
     }
 
 
-@router.post("/hologram/dismiss", dependencies=[Depends(_voice_auth_required)])
-def hologram_dismiss() -> dict[str, Any]:
-    """Deliberately dismiss the hologram (owner leaves, session ends)."""
-    global hologram
-    if hologram is None:
-        hologram = HologramChoreography()
-    hologram.dismiss()
+@router.post("/hologram/dismiss")
+def hologram_dismiss(claims: dict[str, Any] = Depends(_voice_auth_required)) -> dict[str, Any]:
+    """Dismiss only the authenticated owner's hologram."""
+    choreography = _get_hologram(str(claims["sub"]))
+    choreography.dismiss()
     return {
         "dismissed": True,
-        "state": hologram.sequence.state.value,
-        "phase": hologram.sequence.phase.value,
+        "state": choreography.sequence.state.value,
+        "phase": choreography.sequence.phase.value,
         "at": datetime.now(timezone.utc).isoformat(),
     }
 
@@ -374,8 +371,12 @@ def register_routes(app: FastAPI, agents: list[dict[str, Any]] | None = None) ->
     global _voice_controllers
     with _voice_controllers_lock:
         _voice_controllers = {}
+    with _holograms_lock:
+        _holograms.clear()
     voice_controller = None
+    hologram = None
     app.state.voice_controllers = _voice_controllers
+    app.state.holograms = _holograms
 
     # 3. Hologram choreography
     hologram = HologramChoreography()
@@ -462,9 +463,7 @@ def register_routes(app: FastAPI, agents: list[dict[str, Any]] | None = None) ->
                 {
                     "type": "town_snapshot",
                     "data": snap.to_dict(),
-                    "hologram": (
-                        hologram.snapshot().to_dict() if hologram else {}
-                    ),
+                    "hologram": _get_hologram(str(owner_id)).snapshot().to_dict(),
                 }
             )
             await websocket.send_json({"type": "ready"})
