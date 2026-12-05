@@ -66,7 +66,7 @@
         return;
       } catch (_) { api.setAccessToken(null); }
     }
-    resolveReady(false);
+    // Keep the dashboard locked until Google + OTP verification succeeds.
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init, { once: true });
