@@ -127,6 +127,12 @@ Each signed-in member can create an encrypted backup of their own account data t
 
 Use a unique passphrase of at least 12 characters and keep it somewhere safe; ELARA cannot recover it. Restore is restricted to the currently authenticated account, rejects backups encrypted for another account, and never overwrites an existing account data directory. Restore into a fresh account workspace or after an administrator has safely prepared an empty one. The current backup scope is the account's hashed `ELARA_DATA_DIR/users/<account-hash>` directory. It intentionally excludes the central provider vault, account database, global WhatsApp opt-in registry, and shared system data. This is local encrypted archive groundwork; Google Drive upload/sync is not implemented yet.
 
+## Safe account deletion preparation
+
+Administrators can inspect a metadata-only deletion preview with `GET /v1/admin/users/deletion-preview?email=member@example.com`. It reports the account status, personal-data file count/size, and whether its WhatsApp runtime or auto-start opt-in is active; it does not expose chat or file contents.
+
+To block an account before any irreversible action, use `POST /v1/admin/users/prepare-deletion` with `{"email":"member@example.com"}`. This marks the account `deletion_pending`, revokes existing sessions, and attempts to stop its WhatsApp worker and disable auto-start. The personal data is deliberately preserved. A cleanup failure leaves the account blocked and reports that WhatsApp cleanup needs retry. **This is preparation only: no account files or database records are purged by this endpoint.** Irreversible deletion requires a separate explicit confirmation workflow and is not yet available.
+
 ## Home Wi-Fi / LAN access
 
 The ELARA server binds to all network interfaces by default so other devices on the same trusted home network can open the dashboard. Find the server computer's private IPv4 address (for example, with `ip -4 addr` on Linux), then open `http://SERVER-LAN-IP:8000/ui/` from a phone, tablet, or computer connected to the same Wi-Fi. On startup, ELARA also attempts to detect the primary private IPv4 address and prints the dashboard URL in the server log; if the computer has multiple network adapters, confirm that the printed address belongs to the intended Wi-Fi network.
