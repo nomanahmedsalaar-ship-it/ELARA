@@ -987,7 +987,9 @@ async def process_account_message(runtime, payload: dict) -> dict:
         result = await _process_account_message_once(runtime, payload)
         if len(repr(result)) <= 256 * 1024:
             runtime._message_results[event_key] = (time.monotonic(), dict(result))
-            _save_persisted_webhook_result(runtime, event_key, result)
+        # The persistence helper stores bounded voice audio in a sidecar, so
+        # call it even when the base64 response itself exceeds the JSON limit.
+        _save_persisted_webhook_result(runtime, event_key, result)
         cutoff = time.monotonic() - 300
         for key, (created, _value) in list(runtime._message_results.items()):
             if created < cutoff:
