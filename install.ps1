@@ -28,7 +28,7 @@ param(
 $ErrorActionPreference = "Stop"
 $Owner = "nomanahmedsalaar-ship-it"
 $Repo = "ELARA"
-$Branch = "security/p0-milestone"
+$Branch = "implementation/m1-security-hardening"
 if ($Help) { Get-Help $MyInvocation.MyCommand.Path -Detailed; exit 0 }
 if ($Uninstall) {
     if (-not $Yes) {
