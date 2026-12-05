@@ -20,6 +20,7 @@ class ToolExecutor:
         tool_name: str,
         arguments: dict[str, Any] | None = None,
         approval: ToolApproval | None = None,
+        user_id: str | None = None,
     ) -> ToolResult:
         tool = self.registry.get(tool_name)
 
@@ -55,6 +56,10 @@ class ToolExecutor:
             )
 
         try:
+            if tool_name.startswith("browser_"):
+                from elara.tools.browser import browser_execution_context
+                with browser_execution_context(user_id):
+                    return tool.execute(**arguments)
             return tool.execute(**arguments)
         except Exception as exc:
             return ToolResult(
