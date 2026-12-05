@@ -837,7 +837,8 @@ async def test_webhook_idempotency_is_scoped_to_chat(tmp_path):
     other_chat = await process_account_message(runtime, {**base, "chatId": "chat-two"})
 
     assert replay == first
-    assert other_chat == first
+    assert other_chat["response"] == first["response"]
+    assert other_chat["session_id"] != first["session_id"]
     assert len(core.calls) == 2
 
 @pytest.mark.asyncio
