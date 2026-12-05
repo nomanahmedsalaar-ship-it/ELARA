@@ -8,6 +8,8 @@ on:
       - main
     paths:
       - "src/elara/api/server.py"
+      - "src/elara/api/whatsapp_account_routes.py"
+      - "tests/api/test_whatsapp_account_routes.py"
       - "src/elara/api/central_provider_routes.py"
       - "tests/test_central_provider_routes.py"
       - "src/elara/api/auth_routes.py"
@@ -46,6 +48,8 @@ on:
       - main
     paths:
       - "src/elara/api/server.py"
+      - "src/elara/api/whatsapp_account_routes.py"
+      - "tests/api/test_whatsapp_account_routes.py"
       - "src/elara/api/auth_routes.py"
       - "src/elara/api/task_routes.py"
       - "src/elara/channels/whatsapp/webhook.py"
@@ -92,6 +96,7 @@ jobs:
         run: >-
           python -m pytest -q
           tests/api/test_server_auth_middleware.py
+          tests/api/test_whatsapp_account_routes.py
           tests/test_central_provider_routes.py
           tests/api/test_auth_routes.py
           tests/api/test_memory_user_isolation.py
