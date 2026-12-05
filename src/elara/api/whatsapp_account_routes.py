@@ -112,6 +112,13 @@ async def account_qr(request: Request) -> dict[str, Any]:
     supervisor = service.worker_manager.get_or_create(owner_id)
     if not supervisor.worker.is_running:
         raise HTTPException(status_code=409, detail="Start WhatsApp pairing before requesting a QR code")
+    health_status, health = await _worker_request(supervisor, "GET", "/health")
+    if health_status != 200:
+        raise HTTPException(status_code=503, detail="WhatsApp worker is not ready")
+    if health.get("connected"):
+        raise HTTPException(status_code=409, detail="WhatsApp is already connected; no pairing QR is available")
+    if not health.get("qr_ready"):
+        raise HTTPException(status_code=404, detail="QR code is not ready yet; retry shortly")
     status, payload = await _worker_request(supervisor, "GET", "/qr")
     if status != 200 or not payload.get("qr"):
         raise HTTPException(status_code=404, detail="QR code is not ready yet; retry shortly")
