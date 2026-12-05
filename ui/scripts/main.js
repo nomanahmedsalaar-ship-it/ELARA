@@ -629,14 +629,14 @@
       this.bindAdminApprovalControls();
     },
     bindAdminApprovalControls() {
-      $(".setting-category").forEach(button => {
+      $$(".setting-category").forEach(button => {
         if (button.dataset.bound) return;
         button.dataset.bound = "1";
         button.addEventListener("click", () => {
           const category = button.getAttribute("data-category") || "";
           const target = "settings-" + category;
-          $(".setting-category").forEach(item => item.classList.toggle("active", item === button));
-          $(".settings-panel").forEach(panel => {
+          $$(".setting-category").forEach(item => item.classList.toggle("active", item === button));
+          $$(".settings-panel").forEach(panel => {
             panel.classList.toggle("active", panel.id === target);
             panel.hidden = panel.id !== target;
           });
