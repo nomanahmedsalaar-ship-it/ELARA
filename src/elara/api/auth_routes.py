@@ -152,6 +152,45 @@ def _persist_user(user: dict[str, Any]) -> None:
     finally:
         connection.close()
 
+def _get_or_create_google_user(email: str, name: str = "") -> dict[str, Any]:
+    """Create a verified Google account; atomically bootstrap the first admin."""
+    normalized_email = email.strip().lower()
+    connection = _connect_users_db()
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+        row = connection.execute(
+            "SELECT * FROM users WHERE email = ? COLLATE NOCASE",
+            (normalized_email,),
+        ).fetchone()
+        if row is not None:
+            user = dict(row)
+        else:
+            count = connection.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+            user = {
+                "email": normalized_email,
+                "password": _hash_password(secrets.token_urlsafe(48)),
+                "role": "admin" if count == 0 else "reader",
+                "name": name.strip() or normalized_email.split("@")[0],
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            }
+            connection.execute(
+                """INSERT INTO users
+                   (email, password, role, name, created_at,
+                    password_change_required, migrated_from_default)
+                   VALUES (?, ?, ?, ?, ?, 0, 0)""",
+                (user["email"], user["password"], user["role"],
+                 user["name"], user["created_at"]),
+            )
+            connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+    with _users_lock:
+        _users[normalized_email] = user
+    return user
+
 
 # ---------------------------------------------------------------------------
 # Rate limiting — per-session + per-IP (sliding-window)
