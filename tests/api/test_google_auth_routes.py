@@ -142,7 +142,11 @@ def test_admin_can_disable_and_reenable_account_and_old_access_is_blocked(monkey
         json={"email": "member@example.com"},
     )
     assert enabled.status_code == 200
-    assert auth.validate_active_user_claims(auth._decode_access_token(member_token))["role"] == "reader"
+    with pytest.raises(HTTPException) as revoked:
+        auth.validate_active_user_claims(auth._decode_access_token(member_token))
+    assert revoked.value.status_code == 401
+    fresh_token = auth._create_access_token("member@example.com", "reader")
+    assert auth.validate_active_user_claims(auth._decode_access_token(fresh_token))["role"] == "reader"
 
 
 def test_admin_cannot_disable_self_or_last_admin(monkeypatch, tmp_path):
