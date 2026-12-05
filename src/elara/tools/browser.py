@@ -162,7 +162,7 @@ class BrowserSession:
 
 
 # Global session registry
-_sessions: dict[str, BrowserSession] = {}
+_sessions: dict[tuple[str, str], BrowserSession] = {}
 
 
 def get_or_create_session(
@@ -1653,7 +1653,7 @@ class BrowserSessionTool(Tool):
                         "storage_path": str(session.storage_path),
                     })
                 # Also check for saved sessions on disk
-                scan_root = storage or owner_root
+                scan_root = _resolve_storage_path(storage, owner_root)
                 if scan_root.exists():
                     for f in scan_root.glob("*.json"):
                         sid = f.stem
@@ -1661,12 +1661,13 @@ class BrowserSessionTool(Tool):
                             sessions_info.append({
                                 "session_id": sid,
                                 "initialized": False,
-                                "storage_path": str(storage),
+                                "storage_path": str(scan_root),
                                 "saved": True,
                             })
                 return ToolResult(success=True, output=json.dumps(sessions_info, indent=2))
 
             elif action == "save":
+                session_id = _validate_session_id(session_id)
                 owner_key, _ = _browser_owner()
                 session_key = (owner_key, session_id)
                 if session_key in _sessions:
@@ -1681,6 +1682,7 @@ class BrowserSessionTool(Tool):
                 return ToolResult(success=True, output=f"Loaded session: {session_id} (state restored: {loaded})")
 
             elif action == "close":
+                session_id = _validate_session_id(session_id)
                 owner_key, _ = _browser_owner()
                 session_key = (owner_key, session_id)
                 if session_key in _sessions:
@@ -1724,6 +1726,7 @@ __all__ = [
     "BrowserVaultTool",
     "BrowserSessionTool",
     "BrowserSession",
+    "browser_execution_context",
     "get_or_create_session",
     "close_session",
     "close_all_sessions",
