@@ -812,7 +812,7 @@ async def _forward_to_webhook_once(payload: dict, client=None):
                     delivery_key = _delivery_key(payload)
                     delivered_indices = _delivery_indices(delivery_key) if delivery_key else set()
                     for index, reply in enumerate(response_chunks):
-                        if index in delivered_indices:
+                        if index in delivered_indices or _delivery_pending_marker(index) in delivered_indices:
                             continue
                         try:
                             if delivery_key:
