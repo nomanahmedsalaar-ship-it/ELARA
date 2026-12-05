@@ -488,6 +488,40 @@ def has_permission(role: str | None, required: str) -> bool:
 # ---------------------------------------------------------------------------
 
 
+def validate_active_user_claims(claims: dict[str, Any]) -> dict[str, Any]:
+    """Resolve current persisted account status/role for HTTP and WebSocket sessions."""
+    email = str(claims.get("sub", "")).strip().lower()
+    if not email:
+        raise HTTPException(status_code=401, detail="Invalid token: missing subject")
+    connection = _connect_users_db()
+    try:
+        row = connection.execute(
+            "SELECT role, account_status FROM users WHERE email=? COLLATE NOCASE",
+            (email,),
+        ).fetchone()
+    finally:
+        connection.close()
+    if row is None:
+        _ensure_users_loaded()
+        with _users_lock:
+            user = _users.get(email)
+        if user is None:
+            raise HTTPException(status_code=401, detail="Account no longer exists")
+        role = user.get("role", claims.get("role", ""))
+        account_status = user.get("account_status", "approved")
+    else:
+        role = row["role"]
+        account_status = row["account_status"]
+    if account_status != "approved":
+        raise HTTPException(status_code=403, detail="This ELARA account is not active")
+    if not role:
+        raise HTTPException(status_code=401, detail="Account role is unavailable")
+    active_claims = dict(claims)
+    active_claims["sub"] = email
+    active_claims["role"] = role
+    return active_claims
+
+
 def get_current_user(request: Request) -> dict[str, Any]:
     """Extract and decode the Bearer JWT; return the claims dict.
 
@@ -503,7 +537,7 @@ def get_current_user(request: Request) -> dict[str, Any]:
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Missing authorization token",
         )
-    claims = _decode_access_token(token)
+    claims = validate_active_user_claims(_decode_access_token(token))
     if not claims.get("sub"):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -656,6 +690,8 @@ def register_routes(app: FastAPI) -> None:
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid email or password",
             )
+        if user.get("account_status", "approved") != "approved":
+            raise HTTPException(status_code=403, detail="This ELARA account is not active")
         # Migrated from the old default admin: force a password change before login
         import logging
         logger.debug("login guard: user=%r flags=%r", user.get("email"), user.get("password_change_required"))
@@ -690,7 +726,7 @@ def register_routes(app: FastAPI) -> None:
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Missing authorization token",
             )
-        claims = _decode_access_token(token)
+        claims = validate_active_user_claims(_decode_access_token(token))
         email = claims.get("sub", "")
         _ensure_users_loaded()
         with _users_lock:
