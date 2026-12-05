@@ -702,7 +702,12 @@ async def process_account_message(runtime, payload: dict) -> dict:
 
     session_id, user_id = runtime.sessions.get_or_create(chat_id, sender_id or "")
 
-    is_voice_note = msg_type == "audio" and bool(media_path) and bool(getattr(runtime.settings, "voice_enabled", False))
+    is_voice_note = (
+        msg_type == "audio"
+        and bool(media_path)
+        and bool(getattr(runtime.settings, "voice_enabled", False))
+        and bool(payload.get("isVoiceNote", True))
+    )
     if msg_type == "text":
         prompt = text
     elif msg_type == "audio" and media_path:
