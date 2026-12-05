@@ -735,7 +735,7 @@ async def process_account_message(runtime, payload: dict) -> dict:
         }
     if msg_type == "text":
         prompt = text
-    elif msg_type == "audio" and media_path:
+    elif msg_type == "audio" and media_path and is_voice_note:
         try:
             prompt = await _transcribe_account_voice(runtime, media_path)
         except Exception:
@@ -748,7 +748,7 @@ async def process_account_message(runtime, payload: dict) -> dict:
     else:
         prompt = text
 
-    approval = runtime.approvals.check_reply(text, session_id, user_id)
+    approval = runtime.approvals.check_reply(prompt, session_id, user_id)
     if approval.matched:
         if approval.decision:
             if approval.decision.execution_decision:
@@ -772,7 +772,7 @@ async def process_account_message(runtime, payload: dict) -> dict:
         response_text = response.content if hasattr(response, "content") else str(response)
 
         try:
-            runtime.core.auto_remember(text, response_text)
+            runtime.core.auto_remember(prompt, response_text)
         except Exception as mem_err:
             logger.debug("Account auto-remember skipped: %s", mem_err)
 
