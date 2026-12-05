@@ -1,0 +1,124 @@
+"""Encrypted, account-scoped AI provider configuration storage.
+
+Provider credentials are stored in a separate CredentialVault for each
+authenticated account. Account identifiers are hashed before filesystem use.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import threading
+from pathlib import Path
+from typing import Any
+
+from elara.security.keyring import create_keyring_manager
+from elara.security.vault import CredentialVault
+
+SUPPORTED_PROVIDERS = frozenset({"gemini", "freellm", "magnitude", "ollama"})
+_VAULT_SITE = "elara://provider-config"
+
+
+class AccountProviderConfigStore:
+    """Persist provider settings without sharing one account's secrets with another."""
+
+    def __init__(
+        self,
+        data_dir: str | Path | None = None,
+        *,
+        vault_factory=None,
+    ) -> None:
+        root = Path(
+            data_dir
+            if data_dir is not None
+            else os.environ.get("ELARA_DATA_DIR", "data")
+        ).expanduser()
+        self._root = root / "users"
+        self._vault_factory = vault_factory or self._create_vault
+        self._vaults: dict[str, CredentialVault] = {}
+        self._lock = threading.RLock()
+
+    @staticmethod
+    def _account_key(owner_id: str) -> str:
+        owner = str(owner_id or "").strip().lower()
+        if not owner:
+            raise ValueError("Authenticated account ID is required")
+        return hashlib.sha256(owner.encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def _validate(provider: str, config: dict[str, Any]) -> dict[str, Any]:
+        name = str(provider or "").strip().lower()
+        if name not in SUPPORTED_PROVIDERS:
+            raise ValueError("Unsupported AI provider")
+        if not isinstance(config, dict):
+            raise ValueError("Provider configuration must be an object")
+
+        clean = {str(k): v for k, v in config.items()}
+        if name == "gemini" and not str(clean.get("api_key", "")).strip():
+            raise ValueError("Gemini API key is required")
+        if name == "freellm":
+            if not str(clean.get("base_url", "")).strip() or not str(clean.get("model", "")).strip():
+                raise ValueError("FreeLLM base_url and model are required")
+        if name == "magnitude" and not str(clean.get("url", "")).strip():
+            raise ValueError("Magnitude URL is required")
+        if name == "ollama" and not str(clean.get("url", "http://127.0.0.1:11434")).strip():
+            raise ValueError("Ollama URL is required")
+        return clean
+
+    def _create_vault(self, path: Path) -> CredentialVault:
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        try:
+            path.parent.chmod(0o700)
+        except OSError:
+            pass
+        return CredentialVault(
+            vault_path=path,
+            keyring_manager=create_keyring_manager(),
+        )
+
+    def _vault_for(self, owner_id: str) -> CredentialVault:
+        account_key = self._account_key(owner_id)
+        with self._lock:
+            vault = self._vaults.get(account_key)
+            if vault is None:
+                path = self._root / account_key / "providers.vault"
+                vault = self._vault_factory(path)
+                self._vaults[account_key] = vault
+            return vault
+
+    def set_provider(self, owner_id: str, provider: str, config: dict[str, Any]) -> None:
+        name = str(provider or "").strip().lower()
+        clean = self._validate(name, config)
+        encoded = json.dumps(clean, separators=(",", ":"), sort_keys=True)
+        self._vault_for(owner_id).store_credential(
+            site=_VAULT_SITE,
+            username=name,
+            password=encoded,
+            metadata={"provider": name},
+        )
+
+    def get_provider(self, owner_id: str, provider: str) -> dict[str, Any] | None:
+        name = str(provider or "").strip().lower()
+        if name not in SUPPORTED_PROVIDERS:
+            raise ValueError("Unsupported AI provider")
+        encoded = self._vault_for(owner_id).retrieve_credential(_VAULT_SITE, name)
+        if encoded is None:
+            return None
+        try:
+            decoded = json.loads(encoded)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Stored provider configuration is invalid") from exc
+        return self._validate(name, decoded)
+
+    def delete_provider(self, owner_id: str, provider: str) -> bool:
+        name = str(provider or "").strip().lower()
+        if name not in SUPPORTED_PROVIDERS:
+            raise ValueError("Unsupported AI provider")
+        return self._vault_for(owner_id).delete_credential(_VAULT_SITE, name)
+
+    def list_providers(self, owner_id: str) -> list[str]:
+        return sorted(
+            item["username"]
+            for item in self._vault_for(owner_id).list_credentials()
+            if item["site"] == _VAULT_SITE and item["username"] in SUPPORTED_PROVIDERS
+        )
