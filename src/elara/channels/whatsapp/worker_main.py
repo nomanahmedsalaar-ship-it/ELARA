@@ -461,6 +461,12 @@ def _send_voice_note(client, chat_id: str, audio_base64: str, audio_format: str 
             voice_path = target.name
 
         ffmpeg = shutil.which("ffmpeg")
+        if not ffmpeg:
+            try:
+                import imageio_ffmpeg
+                ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+            except ImportError:
+                ffmpeg = None
         if ffmpeg:
             subprocess.run(
                 [
