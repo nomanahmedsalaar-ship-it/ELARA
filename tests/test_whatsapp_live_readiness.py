@@ -11,6 +11,7 @@ Covers:
 from __future__ import annotations
 
 import os
+import json
 import signal
 import subprocess
 import sys
@@ -287,3 +288,30 @@ class TestConfigFiles:
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v", "--tb=short"])
+
+class TestWhatsAppHealthConnectionState:
+    """Worker health distinguishes QR readiness from a live WhatsApp connection."""
+
+    @pytest.mark.parametrize(
+        ("connected", "qr", "expected"),
+        [
+            (False, False, "connecting"),
+            (False, True, "waiting_for_qr"),
+            (True, False, "connected"),
+            (True, True, "connected"),
+        ],
+    )
+    def test_health_reports_connection_and_qr_state(self, monkeypatch, connected, qr, expected):
+        import asyncio
+        import elara.channels.whatsapp.worker_main as worker_main
+
+        monkeypatch.setattr(worker_main, "_client", object())
+        monkeypatch.setattr(worker_main, "_is_connected", connected)
+        monkeypatch.setattr(worker_main, "_latest_qr", "qr-data" if qr else None)
+
+        response = asyncio.run(worker_main.health_handler(None))
+        payload = json.loads(response.text)
+
+        assert payload["connection_state"] == expected
+        assert payload["connected"] is connected
+        assert payload["qr_ready"] is qr
