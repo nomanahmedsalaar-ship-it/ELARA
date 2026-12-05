@@ -893,6 +893,7 @@
           connected: "Connected to WhatsApp",
           waiting_for_qr: "QR code ready — scan with WhatsApp",
           connecting: "Connecting to WhatsApp…",
+          reconnecting: "WhatsApp connection lost — trying to reconnect…",
           worker_unreachable: "WhatsApp worker is not responding",
           disconnected: "Not connected"
         }[connectionState] || "WhatsApp status unavailable";
