@@ -14,6 +14,7 @@ on:
       - "ui/index.html"
       - "ui/scripts/app.js"
       - "ui/scripts/api.js"
+      - "ui/scripts/main.js"
       - "src/elara/api/server.py"
       - "src/elara/api/visual_routes.py"
       - "tests/api/test_visual_voice_isolation.py"
@@ -72,6 +73,7 @@ on:
       - "ui/index.html"
       - "ui/scripts/app.js"
       - "ui/scripts/api.js"
+      - "ui/scripts/main.js"
       - "src/elara/api/visual_routes.py"
       - "tests/api/test_visual_voice_isolation.py"
       - "src/elara/api/agent_routes.py"
@@ -135,6 +137,7 @@ jobs:
         run: |
           node --check ui/scripts/api.js
           node --check ui/scripts/app.js
+          node --check ui/scripts/main.js
           node --check ui/scripts/auth.js
           node --check ui/scripts/main.js
       - name: Run API authentication security regressions
