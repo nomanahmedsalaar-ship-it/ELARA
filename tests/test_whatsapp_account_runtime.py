@@ -218,3 +218,120 @@ def test_token_routed_account_webhook_uses_matching_account():
     assert payload["response"] == "ELARA: isolated reply"
     assert core.calls[0]["message"] == "account message"
     assert runtime.get_history("account-chat")[-1] == ("assistant", "isolated reply")
+
+class _FakeWorkerManager:
+    def __init__(self):
+        from pathlib import Path
+        from types import SimpleNamespace
+        self.workers = {}
+        self.started = set()
+        self.stopped = set()
+
+    def get_or_create(self, owner_id):
+        from pathlib import Path
+        from types import SimpleNamespace
+        if owner_id not in self.workers:
+            key = str(len(self.workers) + 1) * 64
+            config = SimpleNamespace(
+                host="127.0.0.1",
+                port=19000 + len(self.workers),
+                verify_token=f"verify-{owner_id}",
+                access_token=f"access-{owner_id}",
+                session_db=Path("/tmp") / key / "session.db",
+                media_dir=Path("/tmp") / key / "media",
+            )
+            self.workers[owner_id] = SimpleNamespace(worker=SimpleNamespace(config=config))
+        return self.workers[owner_id]
+
+    async def start_for_user(self, owner_id):
+        self.started.add(owner_id)
+        return True
+
+    async def stop_for_user(self, owner_id):
+        self.stopped.add(owner_id)
+        self.workers.pop(owner_id, None)
+        return True
+
+    def status_for_user(self, owner_id):
+        return {"running": owner_id in self.started}
+
+    async def stop_all(self):
+        self.workers.clear()
+        self.started.clear()
+
+
+@pytest.mark.asyncio
+async def test_account_service_provisions_isolated_worker_and_runtime(tmp_path):
+    from elara.channels.whatsapp.account_runtime import WhatsAppAccountService
+    from elara.channels.whatsapp.config import WhatsAppSettings
+
+    manager = _FakeWorkerManager()
+    cores = {}
+
+    def make_core(owner_id):
+        cores[owner_id] = _Core()
+        return cores[owner_id]
+
+    service = WhatsAppAccountService(
+        WhatsAppSettings(session_db=tmp_path / "shared" / "session.db",
+                         media_dir=tmp_path / "shared" / "media"),
+        make_core,
+        worker_manager=manager,
+    )
+
+    assert await service.start_for_user("member-a") is True
+    assert await service.start_for_user("member-b") is True
+    runtime_a = service.runtime_for_user("member-a")
+    runtime_b = service.runtime_for_user("member-b")
+
+    assert runtime_a is not None and runtime_b is not None
+    assert runtime_a.core is not runtime_b.core
+    assert runtime_a.settings.session_db != runtime_b.settings.session_db
+    assert runtime_a.settings.verify_token != runtime_b.settings.verify_token
+    assert runtime_a.settings.worker_port != runtime_b.settings.worker_port
+    assert service.registry.resolve_verify_token(runtime_a.settings.verify_token) is runtime_a
+    assert service.registry.resolve_verify_token(runtime_b.settings.verify_token) is runtime_b
+    assert manager.started == {"member-a", "member-b"}
+
+
+@pytest.mark.asyncio
+async def test_account_service_stop_revokes_webhook_route_before_worker(tmp_path):
+    from elara.channels.whatsapp.account_runtime import WhatsAppAccountService
+    from elara.channels.whatsapp.config import WhatsAppSettings
+
+    manager = _FakeWorkerManager()
+    service = WhatsAppAccountService(
+        WhatsAppSettings(session_db=tmp_path / "session.db"),
+        lambda _owner: _Core(),
+        worker_manager=manager,
+    )
+    await service.start_for_user("member-a")
+    token = service.runtime_for_user("member-a").settings.verify_token
+
+    assert await service.stop_for_user("member-a") is True
+    assert service.runtime_for_user("member-a") is None
+    assert service.registry.resolve_verify_token(token) is None
+    assert "member-a" in manager.stopped
+
+
+@pytest.mark.asyncio
+async def test_account_service_rolls_back_worker_if_core_creation_fails(tmp_path):
+    from elara.channels.whatsapp.account_runtime import WhatsAppAccountService
+    from elara.channels.whatsapp.config import WhatsAppSettings
+
+    manager = _FakeWorkerManager()
+
+    def fail_core(_owner):
+        raise RuntimeError("provider unavailable")
+
+    service = WhatsAppAccountService(
+        WhatsAppSettings(session_db=tmp_path / "session.db"),
+        fail_core,
+        worker_manager=manager,
+    )
+    with pytest.raises(RuntimeError, match="provider unavailable"):
+        await service.start_for_user("member-a")
+    assert service.runtime_for_user("member-a") is None
+    assert "member-a" in manager.stopped
+    assert service.registry.account_count == 0
+
