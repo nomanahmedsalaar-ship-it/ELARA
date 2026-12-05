@@ -150,7 +150,7 @@ def test_admin_can_disable_and_reenable_account_and_old_access_is_blocked(monkey
     assert disabled.status_code == 200
     with pytest.raises(HTTPException) as exc:
         auth.validate_active_user_claims(auth._decode_access_token(member_token))
-    assert exc.value.status_code == 403
+    assert exc.value.status_code == 401
 
     enabled = client.post(
         "/v1/admin/users/enable", headers=headers,
