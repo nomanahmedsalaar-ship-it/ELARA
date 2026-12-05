@@ -28,6 +28,7 @@ whatsapp = ["neonize>=0.10.0,<0.11"]
 voice = [
     "faster-whisper>=1.1,<2",
     "edge-tts>=7,<8",
+    "imageio-ffmpeg>=0.5,<1",
 ]
 
 [project.scripts]
