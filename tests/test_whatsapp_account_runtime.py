@@ -803,3 +803,37 @@ async def test_compact_webhook_result_survives_runtime_restart(tmp_path):
     assert payload["messageId"] not in stored[0]
     assert payload["messageId"] not in stored[1]
 
+@pytest.mark.asyncio
+async def test_webhook_idempotency_is_scoped_to_chat(tmp_path):
+    from types import SimpleNamespace
+    from elara.channels.whatsapp.webhook import process_account_message
+
+    core = _ProcessingCore("Chat-specific answer")
+    runtime = WhatsAppAccountRuntimeRegistry().register(
+        "chat-scope-account",
+        core,
+        SimpleNamespace(
+            verify_token="chat-scope-secret",
+            session_ttl_hours=24,
+            allowed_jids=[],
+            reply_prefix="ELARA: ",
+            max_message_length=4096,
+            chunk_delay_ms=0,
+            voice_enabled=False,
+            media_dir=tmp_path,
+        ),
+    )
+    base = {
+        "messageId": "provider-reused-id",
+        "senderId": "same-sender",
+        "type": "text",
+        "text": "Hello",
+    }
+    first = await process_account_message(runtime, {**base, "chatId": "chat-one"})
+    replay = await process_account_message(runtime, {**base, "chatId": "chat-one"})
+    other_chat = await process_account_message(runtime, {**base, "chatId": "chat-two"})
+
+    assert replay == first
+    assert other_chat == first
+    assert len(core.calls) == 2
+
