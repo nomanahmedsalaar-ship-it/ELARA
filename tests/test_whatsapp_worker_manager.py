@@ -42,6 +42,29 @@ def test_each_account_gets_separate_worker_storage_token_and_port(tmp_path):
     assert manager.account_count() == 2
 
 
+def test_reprovisioned_account_reuses_session_and_media_but_rotates_worker_tokens(tmp_path):
+    import asyncio
+
+    manager = WhatsAppWorkerManager(_settings(tmp_path))
+    first = manager.get_or_create("account-a")
+    first_config = first.worker.config
+
+    assert asyncio.run(manager.stop_for_user("account-a")) is True
+
+    second = manager.get_or_create("account-a")
+    second_config = second.worker.config
+
+    # WhatsApp's Neonize device session and downloaded media survive worker
+    # process/supervisor replacement; ephemeral worker credentials do not.
+    assert second_config.session_db == first_config.session_db
+    assert second_config.media_dir == first_config.media_dir
+    assert second_config.access_token != first_config.access_token
+    assert second_config.verify_token != first_config.verify_token
+    assert second_config.port != first_config.port
+    assert manager.resolve_verify_token(first_config.verify_token) is None
+    assert manager.resolve_verify_token(second_config.verify_token) is not None
+
+
 def test_same_account_reuses_its_worker_and_credentials(tmp_path):
     manager = WhatsAppWorkerManager(_settings(tmp_path))
 
