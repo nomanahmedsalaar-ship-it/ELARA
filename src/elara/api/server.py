@@ -719,10 +719,17 @@ async def live(websocket: WebSocket) -> None:
 
             import asyncio
 
-            await asyncio.gather(
-                receive_client_messages(),
-                forward_server_messages(),
+            client_task = asyncio.create_task(receive_client_messages())
+            server_task = asyncio.create_task(forward_server_messages())
+            done, pending = await asyncio.wait(
+                (client_task, server_task),
+                return_when=asyncio.FIRST_COMPLETED,
             )
+            for task in pending:
+                task.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
+            for task in done:
+                task.result()
     except WebSocketDisconnect:
         return
     except Exception as exc:
