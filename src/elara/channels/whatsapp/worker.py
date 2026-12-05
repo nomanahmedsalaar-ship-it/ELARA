@@ -337,8 +337,8 @@ class WorkerSupervisor:
             start_time = time.time()
             while self._running:
                 try:
+                    previous_health = self._last_health
                     health = await self.worker.health_check()
-                    self._last_health = health
 
                     # During grace period, accept "starting" as healthy
                     in_grace = (time.time() - start_time) < grace_period
@@ -360,15 +360,26 @@ class WorkerSupervisor:
                             self._fire_callbacks("on_restart")
                             self.worker.stop()
                             await asyncio.sleep(2)
-                            self.worker.start()
+                            restarted = self.worker.start()
+                            if not restarted:
+                                health = {
+                                    "healthy": False,
+                                    "reason": "restart_failed",
+                                    "pid": self.worker.pid,
+                                }
+                                self._last_health = health
+                                self._fire_callbacks("on_health_change", health)
                         else:
                             logger.error("Max restarts exceeded, stopping supervisor")
                             self._running = False
+                            self._last_health = health
                             break
                     else:
-                        # Fire health change callback on recovery
-                        if self._last_health and not self._last_health.get("healthy", True):
+                        # Notify listeners when an unhealthy worker recovers.
+                        if previous_health and not previous_health.get("healthy", True):
                             self._fire_callbacks("on_health_change", health)
+
+                    self._last_health = health
 
                 except asyncio.CancelledError:
                     break
