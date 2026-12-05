@@ -99,7 +99,8 @@ def _connect_users_db() -> sqlite3.Connection:
     columns = {row["name"] for row in connection.execute("PRAGMA table_info(users)").fetchall()}
     if "account_status" not in columns:
         connection.execute("ALTER TABLE users ADD COLUMN account_status TEXT NOT NULL DEFAULT 'approved'")
-        connection.commit()
+    if "token_version" not in columns:
+        connection.execute("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0")
     connection.commit()
     try:
         os.chmod(path, 0o600)
@@ -412,9 +413,21 @@ def _get_jwt_secret() -> str:
 
 def _create_access_token(email: str, role: str) -> str:
     from jose import jwt
+    token_version = 0
+    connection = _connect_users_db()
+    try:
+        row = connection.execute(
+            "SELECT token_version FROM users WHERE email=? COLLATE NOCASE",
+            (email.strip().lower(),),
+        ).fetchone()
+        if row is not None:
+            token_version = int(row["token_version"])
+    finally:
+        connection.close()
     payload = {
         "sub": email,
         "role": role,
+        "ver": token_version,
         "iat": int(time.time()),
         "exp": int(time.time()) + (7 * 24 * 60 * 60),  # 7 days
     }
@@ -496,7 +509,7 @@ def validate_active_user_claims(claims: dict[str, Any]) -> dict[str, Any]:
     connection = _connect_users_db()
     try:
         row = connection.execute(
-            "SELECT role, account_status FROM users WHERE email=? COLLATE NOCASE",
+            "SELECT role, account_status, token_version FROM users WHERE email=? COLLATE NOCASE",
             (email,),
         ).fetchone()
     finally:
@@ -512,6 +525,11 @@ def validate_active_user_claims(claims: dict[str, Any]) -> dict[str, Any]:
     else:
         role = row["role"]
         account_status = row["account_status"]
+        token_version = int(row["token_version"])
+    if row is None:
+        token_version = int(user.get("token_version", 0))
+    if int(claims.get("ver", 0)) != token_version:
+        raise HTTPException(status_code=401, detail="This ELARA session has been revoked")
     if account_status != "approved":
         raise HTTPException(status_code=403, detail="This ELARA account is not active")
     if not role:
