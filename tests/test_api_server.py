@@ -112,9 +112,10 @@ def test_chat_returns_response(monkeypatch) -> None:
         provider = "ollama"
 
     class FakeCore:
-        def process(self, message: str, task_type: str):
+        def process(self, message: str, task_type: str, **kwargs):
             assert message == "Hello ELARA"
             assert task_type == "voice_chat"
+            assert kwargs == {"authenticated_user_id": "member@example.com"}
             return FakeResponse()
 
     monkeypatch.setattr(
@@ -321,8 +322,16 @@ def test_shared_status_never_exposes_alert_messages(monkeypatch):
         latest_alert = "private member message"
         alerts = ["private member message"]
 
+    class FakeHealthMonitor:
+        def report_failure(self, message):
+            pass
+
+        def heartbeat(self):
+            pass
+
     class FakeCore:
         monitoring = FakeMonitoring()
+        server_health_monitor = FakeHealthMonitor()
 
     monkeypatch.setattr(
         server.ElaraSettings,
