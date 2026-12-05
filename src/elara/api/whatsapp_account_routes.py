@@ -83,7 +83,9 @@ async def account_status(request: Request) -> dict[str, Any]:
         }
     connected = bool(health.get("connected"))
     qr_ready = bool(health.get("qr_ready"))
-    state = "connected" if connected else "waiting_for_qr" if qr_ready else "connecting"
+    state = health.get("connection_state") or (
+        "connected" if connected else "waiting_for_qr" if qr_ready else "connecting"
+    )
     return {
         **status,
         "connected": connected,
