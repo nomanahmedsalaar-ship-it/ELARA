@@ -153,6 +153,7 @@ def _chunk_and_return(text: str, chat_id: str) -> dict:
         "status": "processed",
         "session_id": chat_id,
         "response": chunks[0] if chunks else "",
+        "response_chunks": chunks,
         "chunks": len(chunks),
         "chunk_delay_ms": _settings.chunk_delay_ms if _settings else 300,
     }
@@ -705,6 +706,7 @@ async def process_account_message(runtime, payload: dict) -> dict:
             "status": "processed",
             "session_id": session_id,
             "response": chunks[0] if chunks else "",
+            "response_chunks": chunks,
             "chunks": len(chunks),
             "chunk_delay_ms": runtime.settings.chunk_delay_ms,
         }
