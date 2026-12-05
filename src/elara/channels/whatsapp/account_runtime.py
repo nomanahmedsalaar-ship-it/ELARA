@@ -176,9 +176,10 @@ class WhatsAppAccountService:
                 raise
 
     async def stop_for_user(self, owner_id: str) -> bool:
-        """Remove webhook token routing before stopping the account's worker."""
-        self.registry.unregister(owner_id)
+        """Atomically revoke webhook routing and stop the account's worker."""
+        self.registry.owner_key(owner_id)
         async with self._lifecycle_lock:
+            self.registry.unregister(owner_id)
             return await self.worker_manager.stop_for_user(owner_id)
 
     def status_for_user(self, owner_id: str) -> dict:
