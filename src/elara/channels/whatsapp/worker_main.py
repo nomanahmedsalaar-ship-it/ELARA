@@ -468,6 +468,10 @@ def _voice_error_message(error_code: str) -> str | None:
             "Voice note mein awaaz wazeh nahi mili. "
             "Meherbani karke dobara record karein ya text bhej dein."
         ),
+        "voice_media_download_failed": (
+            "Maazrat, WhatsApp voice note download nahi ho saki. "
+            "Internet connection check karke dobara bhejein ya text likh dein."
+        ),
     }
     return messages.get(error_code)
 
