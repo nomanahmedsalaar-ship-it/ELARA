@@ -423,3 +423,41 @@ async def test_account_service_rolls_back_worker_if_core_creation_fails(tmp_path
     assert "member-a" in manager.stopped
     assert service.registry.account_count == 0
 
+
+
+@pytest.mark.parametrize(
+    ("provider", "configured_language", "expected_language"),
+    [
+        ("faster-whisper", "", None),
+        ("faster-whisper", "ur", "ur"),
+        ("vosk", "", "en"),
+    ],
+)
+def test_account_voice_engine_uses_multilingual_auto_detection(
+    monkeypatch, provider, configured_language, expected_language
+):
+    import threading
+    from types import SimpleNamespace
+    import elara.voice.engine as voice_engine_module
+    from elara.channels.whatsapp.webhook import _account_voice_engine
+
+    captured = {}
+
+    class _FakeVoiceEngine:
+        def __init__(self, config):
+            captured["config"] = config
+
+    monkeypatch.setenv("ELARA_WHATSAPP_STT_PROVIDER", provider)
+    monkeypatch.setenv("ELARA_WHATSAPP_STT_LANGUAGE", configured_language)
+    monkeypatch.setattr(
+        voice_engine_module, "VoiceConfig",
+        lambda **kwargs: SimpleNamespace(**kwargs),
+    )
+    monkeypatch.setattr(voice_engine_module, "VoiceEngine", _FakeVoiceEngine)
+
+    runtime = SimpleNamespace(voice_engine=None, _voice_lock=threading.RLock())
+    engine = _account_voice_engine(runtime)
+
+    assert engine is runtime.voice_engine
+    assert captured["config"].stt_provider == provider
+    assert captured["config"].stt_language == expected_language
