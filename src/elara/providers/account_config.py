@@ -6,6 +6,7 @@ authenticated account. Account identifiers are hashed before filesystem use.
 from __future__ import annotations
 
 import hashlib
+from dataclasses import replace
 import json
 import os
 import threading
@@ -115,6 +116,102 @@ class AccountProviderConfigStore:
         if name not in SUPPORTED_PROVIDERS:
             raise ValueError("Unsupported AI provider")
         return self._vault_for(owner_id).delete_credential(_VAULT_SITE, name)
+
+    def build_account_settings(
+        self,
+        owner_id: str,
+        base_settings=None,
+        *,
+        default_provider: str | None = None,
+    ):
+        """Build clean, account-specific settings with no inherited provider secrets.
+
+        Global environment provider credentials are intentionally cleared first;
+        only values retrieved from this account's encrypted vault are applied.
+        WhatsApp is disabled in this core settings object until an account worker
+        and its per-account channel settings are provisioned separately.
+        """
+        from elara.config import ElaraSettings
+
+        base = base_settings or ElaraSettings.from_environment()
+        account_key = self._account_key(owner_id)
+        account_dir = self._root / account_key
+        account_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        try:
+            account_dir.chmod(0o700)
+        except OSError:
+            pass
+
+        configured = self.list_providers(owner_id)
+        if not configured:
+            raise ValueError("No AI provider is configured for this account")
+        selected = str(default_provider or base.default_provider or "").strip().lower()
+        if selected not in configured:
+            selected = configured[0]
+
+        values: dict[str, Any] = {
+            "default_provider": selected,
+            "gemini_api_key": "",
+            "freellm_base_url": "",
+            "freellm_model": "",
+            "freellm_api_key": "",
+            "magnitude_url": "",
+            "ollama_url": "http://127.0.0.1:11434",
+            "default_model": "",
+            "memory_path": str(account_dir / "memories.json"),
+        }
+
+        for provider in configured:
+            config = self.get_provider(owner_id, provider) or {}
+            if provider == "gemini":
+                values["gemini_api_key"] = config.get("api_key", "")
+                if config.get("model"):
+                    values["default_model"] = config["model"]
+            elif provider == "freellm":
+                values["freellm_base_url"] = config.get("base_url", "")
+                values["freellm_model"] = config.get("model", "")
+                values["freellm_api_key"] = config.get("api_key", "")
+            elif provider == "magnitude":
+                values["magnitude_url"] = config.get("url", "")
+            elif provider == "ollama":
+                values["ollama_url"] = config.get("url", values["ollama_url"])
+                values["default_model"] = config.get("model", values["default_model"])
+
+        whatsapp = replace(
+            base.whatsapp,
+            enabled=False,
+            session_db=account_dir / "whatsapp" / "session.db",
+            media_dir=account_dir / "whatsapp" / "media",
+            verify_token="",
+            access_token="",
+            allowed_jids=[],
+        )
+        return replace(base, whatsapp=whatsapp, **values)
+
+    def create_account_core(
+        self,
+        owner_id: str,
+        base_settings=None,
+        *,
+        default_provider: str | None = None,
+        core_factory=None,
+    ):
+        """Construct a distinct ELARA Core and provider router for one account."""
+        from elara.core import ElaraCore
+        from elara.providers import create_provider_router
+
+        settings = self.build_account_settings(
+            owner_id,
+            base_settings,
+            default_provider=default_provider,
+        )
+        router = create_provider_router(settings)
+        factory = core_factory or ElaraCore
+        return factory(
+            settings=settings,
+            provider_router=router,
+            memory_path=settings.memory_path,
+        )
 
     def list_providers(self, owner_id: str) -> list[str]:
         return sorted(
