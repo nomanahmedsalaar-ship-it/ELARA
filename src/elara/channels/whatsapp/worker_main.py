@@ -95,11 +95,22 @@ async def auth_middleware(app, handler):
 
 
 async def health_handler(request: web.Request) -> web.Response:
-    """Health check endpoint."""
+    """Report process, WhatsApp connection, and QR readiness separately."""
     global _client, _is_connected
+    with _qr_lock:
+        qr_ready = bool(_latest_qr)
+    if _is_connected:
+        state = "connected"
+    elif qr_ready:
+        state = "waiting_for_qr"
+    else:
+        state = "connecting"
     return web.json_response({
-        "status": "connected" if _is_connected else ("starting" if _client else "starting"),
+        "status": state,
+        "connection_state": state,
         "connected": _is_connected,
+        "qr_ready": qr_ready,
+        "client_initialized": _client is not None,
         "service": "neonize-worker",
     })
 
