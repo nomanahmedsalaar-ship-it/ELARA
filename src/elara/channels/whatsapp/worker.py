@@ -33,6 +33,16 @@ from elara.channels.whatsapp.config import WhatsAppSettings
 logger = logging.getLogger("elara.whatsapp.worker")
 
 
+def constant_time_token_matches(supplied: str, expected: str) -> bool:
+    """Compare bearer tokens without leaking matching-prefix timing."""
+    try:
+        supplied_bytes = str(supplied or "").encode("utf-8")
+        expected_bytes = str(expected or "").encode("utf-8")
+        return bool(expected_bytes) and hmac.compare_digest(supplied_bytes, expected_bytes)
+    except (TypeError, UnicodeError):
+        return False
+
+
 @dataclass
 class WorkerConfig:
     """Configuration for the neonize worker."""
