@@ -347,6 +347,30 @@ def on_qr_code(_client: NewClient, qr_data):
             )
 
 
+def _is_voice_note_message(message) -> bool:
+    """Return True only for WhatsApp push-to-talk audio messages."""
+    audio_message = getattr(message, "audioMessage", None)
+    if audio_message is None:
+        audio_message = getattr(message, "AudioMessage", None)
+    if audio_message is None:
+        return False
+    return bool(
+        getattr(audio_message, "ptt", False)
+        or getattr(audio_message, "PTT", False)
+    )
+
+
+def _download_message_media(client, message) -> bytes:
+    """Download a Neonize media message using its supported public API."""
+    downloader = getattr(client, "download_any", None)
+    if not callable(downloader):
+        raise RuntimeError("Neonize client does not provide download_any")
+    media_data = downloader(message)
+    if not isinstance(media_data, (bytes, bytearray)) or not media_data:
+        raise ValueError("WhatsApp media download returned invalid data")
+    return bytes(media_data)
+
+
 async def on_message(client: NewClient, event: MessageEv):
     """Handle incoming messages and forward to FastAPI webhook."""
     try:
@@ -390,11 +414,7 @@ async def on_message(client: NewClient, event: MessageEv):
         # Determine message type and distinguish push-to-talk voice notes
         # from ordinary audio attachments where the protobuf exposes the PTT flag.
         msg_type = get_message_type(msg)
-        audio_message = getattr(msg, "audioMessage", None) or getattr(msg, "AudioMessage", None)
-        is_voice_note = bool(
-            getattr(audio_message, "ptt", False)
-            or getattr(audio_message, "PTT", False)
-        )
+        is_voice_note = _is_voice_note_message(msg)
 
         # Build message payload
         payload = {
@@ -413,10 +433,8 @@ async def on_message(client: NewClient, event: MessageEv):
         if msg_type in ("image", "video", "document", "audio", "sticker"):
             # Download media
             try:
-                media_data = client.download_any(msg)
+                media_data = _download_message_media(client, msg)
                 if media_data:
-                    if not isinstance(media_data, (bytes, bytearray)) or not media_data:
-                        raise ValueError("WhatsApp media download returned invalid data")
                     # Save to media dir
                     media_dir = Path(os.getenv("NEONIZE_MEDIA_DIR", "~/.elara/whatsapp/media")).expanduser()
                     media_dir.mkdir(parents=True, exist_ok=True)
