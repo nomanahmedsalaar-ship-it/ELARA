@@ -432,6 +432,7 @@ async def on_message(client: NewClient, event: MessageEv):
             "isVoiceNote": is_voice_note,
             "text": text,
             "timestamp": int(time.time()),
+            "messageId": str(getattr(info, "ID", "") or ""),
         }
         
         # Handle media
