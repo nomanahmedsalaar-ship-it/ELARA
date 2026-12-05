@@ -79,3 +79,52 @@ def test_provider_config_delete_is_account_scoped(tmp_path):
     assert store.delete_provider("a@example.com", "gemini") is True
     assert store.get_provider("a@example.com", "gemini") is None
     assert store.get_provider("b@example.com", "gemini")["api_key"] == "secret-b"
+
+
+def test_account_settings_clear_environment_secrets_and_isolate_memory(tmp_path):
+    from elara.config import ElaraSettings
+
+    store = _store(tmp_path)
+    store.set_provider("a@example.com", "gemini", {
+        "api_key": "account-a-key",
+        "model": "gemini-2.5-flash",
+    })
+    base = ElaraSettings(
+        gemini_api_key="GLOBAL-ENV-SECRET",
+        freellm_api_key="GLOBAL-FREELLM-SECRET",
+    )
+
+    account_a = store.build_account_settings("a@example.com", base)
+    account_b_check = None
+    with pytest.raises(ValueError, match="No AI provider"):
+        account_b_check = store.build_account_settings("b@example.com", base)
+
+    assert account_a.gemini_api_key == "account-a-key"
+    assert account_a.freellm_api_key == ""
+    assert account_a.memory_path != base.memory_path
+    assert account_a.whatsapp.enabled is False
+    assert account_a.whatsapp.allowed_jids == []
+    assert account_b_check is None
+
+
+def test_create_account_core_uses_account_settings_and_distinct_factory(tmp_path):
+    from elara.config import ElaraSettings
+
+    store = _store(tmp_path)
+    store.set_provider("a@example.com", "gemini", {"api_key": "account-a-key"})
+    captured = {}
+
+    def fake_core_factory(**kwargs):
+        captured.update(kwargs)
+        return kwargs
+
+    result = store.create_account_core(
+        "a@example.com",
+        ElaraSettings(gemini_api_key="GLOBAL-SECRET"),
+        core_factory=fake_core_factory,
+    )
+
+    assert result is captured
+    assert captured["settings"].gemini_api_key == "account-a-key"
+    assert captured["settings"].memory_path.endswith("memories.json")
+    assert captured["provider_router"].default_provider == "gemini"
