@@ -126,6 +126,71 @@ class WhatsAppAccountRuntimeRegistry:
         with self._lock:
             return len(self._runtimes)
 
+class WhatsAppAccountOptInStore:
+    """Persist only accounts that explicitly enabled WhatsApp auto-start.
+
+    The store contains account identifiers, never worker tokens. Worker access
+    and verification tokens are regenerated on each server start; the Neonize
+    session database remains in the account's private hashed directory.
+    """
+
+    def __init__(self, data_dir=None):
+        import os
+        import sqlite3
+        from pathlib import Path
+
+        root = Path(data_dir or os.environ.get("ELARA_DATA_DIR", "data")).expanduser()
+        root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        try:
+            root.chmod(0o700)
+        except OSError:
+            pass
+        self.path = root / "whatsapp_opt_ins.sqlite3"
+        self._sqlite3 = sqlite3
+        self._lock = threading.RLock()
+        with self._connect() as db:
+            db.execute(
+                """CREATE TABLE IF NOT EXISTS whatsapp_opt_ins (
+                    owner_id TEXT PRIMARY KEY,
+                    enabled_at INTEGER NOT NULL
+                )"""
+            )
+        try:
+            self.path.chmod(0o600)
+        except OSError:
+            pass
+
+    def _connect(self):
+        db = self._sqlite3.connect(self.path, timeout=10)
+        db.execute("PRAGMA journal_mode=WAL")
+        return db
+
+    def enable(self, owner_id: str) -> None:
+        owner = str(owner_id or "").strip().lower()
+        if not owner:
+            raise ValueError("Authenticated owner_id is required")
+        with self._lock, self._connect() as db:
+            db.execute(
+                "INSERT INTO whatsapp_opt_ins(owner_id, enabled_at) VALUES (?, ?) "
+                "ON CONFLICT(owner_id) DO UPDATE SET enabled_at=excluded.enabled_at",
+                (owner, int(time.time())),
+            )
+
+    def disable(self, owner_id: str) -> None:
+        owner = str(owner_id or "").strip().lower()
+        if not owner:
+            raise ValueError("Authenticated owner_id is required")
+        with self._lock, self._connect() as db:
+            db.execute("DELETE FROM whatsapp_opt_ins WHERE owner_id=?", (owner,))
+
+    def list_enabled(self) -> list[str]:
+        with self._lock, self._connect() as db:
+            rows = db.execute(
+                "SELECT owner_id FROM whatsapp_opt_ins ORDER BY enabled_at"
+            ).fetchall()
+        return [str(row[0]) for row in rows]
+
+
 class WhatsAppAccountService:
     """Provision and tear down a worker and isolated runtime as one account unit.
 
@@ -134,7 +199,7 @@ class WhatsAppAccountService:
     the owner is supplied by the verified API session during provisioning.
     """
 
-    def __init__(self, base_settings, core_factory, *, worker_manager=None, registry=None):
+    def __init__(self, base_settings, core_factory, *, worker_manager=None, registry=None, opt_in_store=None):
         import asyncio
         from elara.channels.whatsapp.worker import WhatsAppWorkerManager
 
@@ -142,6 +207,7 @@ class WhatsAppAccountService:
         self.core_factory = core_factory
         self.worker_manager = worker_manager or WhatsAppWorkerManager(base_settings)
         self.registry = registry or WhatsAppAccountRuntimeRegistry()
+        self.opt_in_store = opt_in_store or WhatsAppAccountOptInStore()
         self._lifecycle_lock = asyncio.Lock()
 
     async def start_for_user(self, owner_id: str) -> bool:
@@ -175,6 +241,7 @@ class WhatsAppAccountService:
                     self.registry.unregister(owner_id)
                     await self.worker_manager.stop_for_user(owner_id)
                     return False
+                self.opt_in_store.enable(owner_id)
                 return True
             except Exception:
                 self.registry.unregister(owner_id)
@@ -186,7 +253,9 @@ class WhatsAppAccountService:
         self.registry.owner_key(owner_id)
         async with self._lifecycle_lock:
             self.registry.unregister(owner_id)
-            return await self.worker_manager.stop_for_user(owner_id)
+            stopped = await self.worker_manager.stop_for_user(owner_id)
+            self.opt_in_store.disable(owner_id)
+            return stopped
 
     def status_for_user(self, owner_id: str) -> dict:
         """Expose only the status of the authenticated account's worker."""
@@ -197,8 +266,22 @@ class WhatsAppAccountService:
         """Return the private runtime for trusted server-side API handlers."""
         return self.registry.get_for_owner(owner_id)
 
+    async def restore_opted_in_accounts(self) -> dict[str, int]:
+        """Restart workers explicitly enabled before the previous app shutdown."""
+        restored = 0
+        failed = 0
+        for owner_id in self.opt_in_store.list_enabled():
+            try:
+                if await self.start_for_user(owner_id):
+                    restored += 1
+                else:
+                    failed += 1
+            except Exception:
+                failed += 1
+        return {"restored": restored, "failed": failed}
+
     async def stop_all(self) -> None:
-        """Revoke every webhook mapping and stop all account workers."""
+        """Stop processes on app shutdown without clearing explicit auto-start opt-ins."""
         self.registry.clear()
         async with self._lifecycle_lock:
             await self.worker_manager.stop_all()
