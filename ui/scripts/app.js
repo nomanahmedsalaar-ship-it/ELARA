@@ -881,11 +881,16 @@
       if (image) image.removeAttribute("src");
     },
     async loadWhatsAppStatus() {
+      // Ignore late responses from an earlier poll so stale QR/status data
+      // cannot overwrite a newer connected or restarted-worker state.
+      const requestId = (this.whatsAppStatusRequestId || 0) + 1;
+      this.whatsAppStatusRequestId = requestId;
       const start = $("#btnWhatsAppStart");
       const refresh = $("#btnWhatsAppRefreshQR");
       const stop = $("#btnWhatsAppStop");
       try {
         const data = await ELARA_API.whatsappAccountStatus();
+        if (requestId !== this.whatsAppStatusRequestId) return;
         const running = !!(data.running && data.worker?.running);
         const connected = !!(data.connected || data.worker_health?.connected || data.health?.worker_info?.connected);
         const connectionState = data.connection_state || (connected ? "connected" : running ? "connecting" : "disconnected");
@@ -909,6 +914,7 @@
           this.hideWhatsAppQR();
         }
       } catch (err) {
+        if (requestId !== this.whatsAppStatusRequestId) return;
         this.setWhatsAppStatus(err.status === 401 ? "Please sign in to connect WhatsApp" : "WhatsApp status unavailable", "err");
         if (start) start.disabled = false;
         if (refresh) refresh.disabled = true;
