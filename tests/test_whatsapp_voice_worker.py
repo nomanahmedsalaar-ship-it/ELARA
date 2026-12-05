@@ -428,6 +428,7 @@ async def test_forward_to_webhook_retry_skips_chunks_already_sent(monkeypatch):
         ClientSession=Session,
     ))
     payload = {"chatId": "delivery-chat", "messageId": "delivery-event-001"}
+    monkeypatch.setenv("NEONIZE_MEDIA_DIR", str(tmp_path))
     key = worker_main._delivery_key(payload)
     worker_main._delivery_progress.pop(key, None)
 
@@ -447,8 +448,10 @@ async def test_forward_to_webhook_retry_skips_chunks_already_sent(monkeypatch):
     assert client.sent == ["First"]
 
     await worker_main.forward_to_webhook(payload, client)
-    assert client.sent == ["First", "second", "third"]
-    assert worker_main._delivery_indices(key) == {0, 1, 2}
+    # The failed call has an ambiguous outcome; don't risk a duplicate send.
+    # The later unsent chunk can still proceed on retry.
+    assert client.sent == ["First", "third"]
+    assert worker_main._delivery_indices(key) == {0, 2, -3}
     worker_main._delivery_progress.pop(key, None)
 
 
@@ -517,3 +520,59 @@ def test_delivery_progress_uses_memory_fallback_when_database_unavailable(monkey
     key = "chat:temporary-event"
     worker_main._mark_delivery_index(key, 3)
     assert worker_main._delivery_indices(key) == {3}
+
+
+
+@pytest.mark.asyncio
+async def test_ambiguous_whatsapp_send_is_not_repeated(monkeypatch, tmp_path):
+    import sys
+    from types import SimpleNamespace
+    from elara.channels.whatsapp import worker_main
+
+    class Response:
+        status = 200
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *_args):
+            return False
+        async def json(self):
+            return {
+                "status": "processed",
+                "response": "One reply",
+                "response_chunks": ["One reply"],
+                "chunk_delay_ms": 0,
+            }
+
+    class Session:
+        def __init__(self, **_kwargs):
+            pass
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *_args):
+            return False
+        def post(self, *_args, **_kwargs):
+            return Response()
+
+    monkeypatch.setitem(sys.modules, "aiohttp", SimpleNamespace(
+        ClientTimeout=lambda **_kwargs: object(),
+        ClientSession=Session,
+    ))
+    monkeypatch.setenv("NEONIZE_MEDIA_DIR", str(tmp_path))
+    payload = {"chatId": "uncertain-chat", "messageId": "uncertain-event"}
+    key = worker_main._delivery_key(payload)
+    worker_main._delivery_progress.pop(key, None)
+
+    class Client:
+        def __init__(self):
+            self.accepted = []
+        def send_message(self, chat_id, message):
+            self.accepted.append(message)  # Simulate WhatsApp accepting it.
+            raise RuntimeError("acknowledgement lost after acceptance")
+
+    client = Client()
+    await worker_main.forward_to_webhook(payload, client)
+    await worker_main.forward_to_webhook(payload, client)
+
+    assert client.accepted == ["One reply"]
+    assert worker_main._delivery_indices(key) == {-2}
+    worker_main._delivery_progress.pop(key, None)
