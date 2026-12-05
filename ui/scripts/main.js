@@ -655,16 +655,17 @@
       const refresh = $("#btnRefreshPendingUsers");
       if (!list) return;
       if (refresh) refresh.disabled = true;
-      if (status) status.textContent = "Loading pending accounts…";
+      if (status) status.textContent = "Loading accounts…";
       list.replaceChildren();
       try {
-        const data = await ELARA.listPendingUsers();
+        const data = await ELARA.listAdminUsers();
         const users = Array.isArray(data?.users) ? data.users : [];
         if (!users.length) {
-          if (status) status.textContent = "No accounts are waiting for approval.";
+          if (status) status.textContent = "No accounts registered yet.";
           return;
         }
-        if (status) status.textContent = users.length + " account(s) waiting";
+        const pendingCount = users.filter(user => user.account_status === "pending").length;
+        if (status) status.textContent = users.length + " account(s) · " + pendingCount + " pending";
         users.forEach(user => {
           const row = document.createElement("div");
           row.className = "setting-group";
@@ -676,32 +677,45 @@
           const details = document.createElement("div");
           const email = document.createElement("strong");
           email.textContent = user.email || "Unknown email";
-          const name = document.createElement("div");
-          name.className = "setting-help";
-          name.textContent = user.name || "Google account";
-          details.append(email, name);
-          const approve = document.createElement("button");
-          approve.type = "button";
-          approve.className = "btn btn-primary";
-          approve.textContent = "Approve";
-          approve.addEventListener("click", async () => {
-            approve.disabled = true;
-            try {
-              await ELARA.approveUser(user.email);
-              Toast.show("Account approved: " + user.email, "success");
-              await this.loadPendingUsers();
-            } catch (err) {
-              approve.disabled = false;
-              Toast.show("Approval failed: " + err.message, "error");
-            }
-          });
-          row.append(details, approve);
+          const meta = document.createElement("div");
+          meta.className = "setting-help";
+          meta.textContent = (user.name || "Google account") + " · " + (user.role || "reader") + " · " + (user.account_status || "unknown");
+          details.append(email, meta);
+          const actions = document.createElement("div");
+          actions.style.display = "flex";
+          actions.style.gap = "8px";
+          const addAction = (label, className, action) => {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = className;
+            button.textContent = label;
+            button.addEventListener("click", async () => {
+              button.disabled = true;
+              try {
+                await action();
+                Toast.show("Account updated: " + user.email, "success");
+                await this.loadPendingUsers();
+              } catch (err) {
+                button.disabled = false;
+                Toast.show("Account update failed: " + err.message, "error");
+              }
+            });
+            actions.append(button);
+          };
+          if (user.account_status === "pending") {
+            addAction("Approve", "btn btn-primary", () => ELARA.approveUser(user.email));
+          } else if (user.account_status === "disabled") {
+            addAction("Enable", "btn btn-primary", () => ELARA.enableUser(user.email));
+          } else if (user.email !== (ELARA.currentUserEmail || "")) {
+            addAction("Disable", "btn btn-secondary", () => ELARA.disableUser(user.email));
+          }
+          row.append(details, actions);
           list.append(row);
         });
       } catch (err) {
         if (status) status.textContent = err.status === 403
           ? "Admin permission is required."
-          : "Could not load pending accounts: " + err.message;
+          : "Could not load accounts: " + err.message;
       } finally {
         if (refresh) refresh.disabled = false;
       }
