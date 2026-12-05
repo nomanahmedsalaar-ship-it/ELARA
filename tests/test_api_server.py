@@ -311,3 +311,34 @@ def test_user_core_rejects_empty_identity():
         assert "Authenticated user identity" in str(exc)
     finally:
         server.get_user_core.cache_clear()
+
+
+def test_shared_status_never_exposes_alert_messages(monkeypatch):
+    class FakeMonitoring:
+        healthy = True
+        agent = type("AgentHealth", (), {"healthy": True})()
+        server = type("ServerHealth", (), {"healthy": True})()
+        latest_alert = "private member message"
+        alerts = ["private member message"]
+
+    class FakeCore:
+        monitoring = FakeMonitoring()
+
+    monkeypatch.setattr(
+        server.ElaraSettings,
+        "from_environment",
+        classmethod(lambda cls: ElaraSettings(default_provider="ollama")),
+    )
+    monkeypatch.setattr(
+        server,
+        "urlopen",
+        lambda request, timeout: (_ for _ in ()).throw(URLError("offline")),
+    )
+    monkeypatch.setattr(server, "get_core", lambda: FakeCore())
+
+    result = server.status()
+
+    assert result["monitoring"]["healthy"] is True
+    assert "alerts" not in result["monitoring"]
+    assert "latest_alert" not in result["monitoring"]
+    assert "private member message" not in str(result)
