@@ -143,3 +143,19 @@ def test_opt_in_database_has_private_permissions_on_posix(tmp_path):
     if os.name == "posix":
         assert tmp_path.stat().st_mode & 0o777 == 0o700
         assert store.path.stat().st_mode & 0o777 == 0o600
+
+
+@pytest.mark.asyncio
+async def test_deleted_account_opt_in_is_removed_without_starting_worker(tmp_path):
+    store = WhatsAppAccountOptInStore(tmp_path)
+    store.enable("deleted@example.com")
+    manager = _WorkerManager(tmp_path / "worker-data")
+    service = _service(tmp_path, store, manager)
+
+    result = await service.restore_opted_in_accounts(
+        owner_validator=lambda _owner: False,
+    )
+
+    assert result == {"restored": 0, "failed": 0}
+    assert store.list_enabled() == []
+    assert manager.started == set()
