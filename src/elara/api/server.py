@@ -99,12 +99,6 @@ async def lifespan(app: FastAPI):
         core_factory=lambda owner_id: get_user_core(owner_id),
     )
     app.state.whatsapp_account_service = whatsapp_account_service
-    app.add_api_route(
-        "/whatsapp/webhook",
-        create_account_webhook_handler(whatsapp_account_service.registry),
-        methods=["POST"],
-        include_in_schema=False,
-    )
 
     try:
         yield
@@ -123,6 +117,22 @@ app = FastAPI(
     title="ELARA API",
     version="0.1.0",
     lifespan=lifespan,
+)
+
+async def _account_whatsapp_webhook(request: Request):
+    """Resolve the current account registry without capturing a stale lifespan instance."""
+    service = getattr(request.app.state, "whatsapp_account_service", None)
+    if service is None:
+        return JSONResponse(status_code=503, content={"error": "WhatsApp account service unavailable"})
+    from elara.channels.whatsapp.webhook import create_account_webhook_handler
+    return await create_account_webhook_handler(service.registry)(request)
+
+
+app.add_api_route(
+    "/whatsapp/webhook",
+    _account_whatsapp_webhook,
+    methods=["POST"],
+    include_in_schema=False,
 )
 
 # Mount static files for the dashboard UI and the 3D visual layer
