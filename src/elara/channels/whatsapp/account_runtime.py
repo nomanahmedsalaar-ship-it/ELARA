@@ -1,9 +1,8 @@
-"""Per-account runtime state for isolated WhatsApp ingress.
+"""Per-account WhatsApp runtime and lifecycle service.
 
-This registry is deliberately not wired into the legacy singleton webhook yet.
-Callers must construct a distinct ElaraCore and WhatsAppSettings per account
-before registering them. The registry never accepts an owner ID from webhook
-payloads; account selection is made only through the worker's secret token.
+Each authenticated account receives a distinct ElaraCore, WhatsAppSettings,
+worker process, session store, and message history. Webhook account selection
+is based only on the worker's secret verification token, never a payload owner ID.
 """
 from __future__ import annotations
 
