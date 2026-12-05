@@ -36,6 +36,7 @@ def _require_admin(request: Request) -> str:
         claims = auth._decode_access_token(header[7:].strip())
     except Exception as exc:
         raise HTTPException(status_code=401, detail="Invalid administrator session") from exc
+    claims = auth.validate_active_user_claims(claims)
     if claims.get("role") != "admin" or not claims.get("sub"):
         raise HTTPException(status_code=403, detail="Administrator role required")
     return str(claims["sub"])
@@ -234,6 +235,74 @@ def register_google_auth_routes(app: FastAPI) -> None:
             if email in auth._users:
                 auth._users[email]["account_status"] = "approved"
         return {"approved": True, "email": email}
+
+    @app.get("/v1/admin/users")
+    def list_admin_users(request: Request):
+        _require_admin(request)
+        connection = _db()
+        try:
+            rows = connection.execute(
+                "SELECT email, name, role, account_status, created_at FROM users ORDER BY created_at"
+            ).fetchall()
+            return {"users": [dict(row) for row in rows]}
+        finally:
+            connection.close()
+
+    @app.post("/v1/admin/users/disable")
+    def disable_user(request: Request, body: AdminApprovalRequest):
+        admin_email = _require_admin(request)
+        email = body.email.strip().lower()
+        if email == admin_email.lower():
+            raise HTTPException(status_code=409, detail="You cannot disable your own administrator account")
+        connection = _db()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            target = connection.execute(
+                "SELECT role, account_status FROM users WHERE email=? COLLATE NOCASE", (email,)
+            ).fetchone()
+            if target is None:
+                raise HTTPException(status_code=404, detail="Account not found")
+            if target["role"] == "admin" and target["account_status"] == "approved":
+                admins = connection.execute(
+                    "SELECT COUNT(*) FROM users WHERE role='admin' AND account_status='approved'"
+                ).fetchone()[0]
+                if admins <= 1:
+                    raise HTTPException(status_code=409, detail="The last active administrator cannot be disabled")
+            connection.execute(
+                "UPDATE users SET account_status='disabled' WHERE email=? COLLATE NOCASE", (email,)
+            )
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+        auth._ensure_users_loaded()
+        with auth._users_lock:
+            if email in auth._users:
+                auth._users[email]["account_status"] = "disabled"
+        return {"disabled": True, "email": email}
+
+    @app.post("/v1/admin/users/enable")
+    def enable_user(request: Request, body: AdminApprovalRequest):
+        _require_admin(request)
+        email = body.email.strip().lower()
+        connection = _db()
+        try:
+            cursor = connection.execute(
+                "UPDATE users SET account_status='approved' WHERE email=? COLLATE NOCASE AND account_status='disabled'",
+                (email,),
+            )
+            connection.commit()
+            if cursor.rowcount != 1:
+                raise HTTPException(status_code=404, detail="Disabled account not found")
+        finally:
+            connection.close()
+        auth._ensure_users_loaded()
+        with auth._users_lock:
+            if email in auth._users:
+                auth._users[email]["account_status"] = "approved"
+        return {"enabled": True, "email": email}
 
     @app.post("/v1/auth/google/verify-otp")
     def verify_google_otp(body: VerifyOTPRequest):
