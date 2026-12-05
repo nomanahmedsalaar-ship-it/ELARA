@@ -1,5 +1,7 @@
 """Tests for WhatsApp voice-note worker feedback."""
 
+import pytest
+
 from elara.channels.whatsapp.worker_main import _voice_error_message
 
 
