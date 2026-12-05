@@ -809,11 +809,88 @@ async def _process_account_message_once(runtime, payload: dict) -> dict:
 
 
 
-async def process_account_message(runtime, payload: dict) -> dict:
-    """Process each WhatsApp message ID at most once per live account runtime.
+def _account_webhook_cache_path(runtime):
+    """Return the account-private SQLite idempotency cache path, if configured."""
+    from pathlib import Path
 
-    A worker retry after a lost HTTP response receives the cached result rather
-    than invoking the model again. The lock also coalesces concurrent retries.
+    media_dir = getattr(runtime.settings, "media_dir", None)
+    if not media_dir:
+        return None
+    directory = Path(media_dir)
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory / "webhook_idempotency.sqlite3"
+
+
+def _load_persisted_webhook_result(runtime, message_id: str):
+    """Load a compact cached result without storing raw WhatsApp message IDs."""
+    import hashlib
+    import json
+    import sqlite3
+
+    path = _account_webhook_cache_path(runtime)
+    if path is None:
+        return None
+    event_hash = hashlib.sha256(message_id.encode("utf-8")).hexdigest()
+    try:
+        with sqlite3.connect(path, timeout=5) as db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS webhook_results ("
+                "event_hash TEXT PRIMARY KEY, created_at REAL NOT NULL, result_json TEXT NOT NULL)"
+            )
+            row = db.execute(
+                "SELECT created_at, result_json FROM webhook_results WHERE event_hash = ?",
+                (event_hash,),
+            ).fetchone()
+            if row is None:
+                return None
+            if time.time() - float(row[0]) >= 300:
+                db.execute("DELETE FROM webhook_results WHERE event_hash = ?", (event_hash,))
+                return None
+            return json.loads(row[1])
+    except (OSError, sqlite3.Error, ValueError, TypeError):
+        logger.warning("WhatsApp webhook idempotency cache read failed", exc_info=True)
+        return None
+
+
+def _save_persisted_webhook_result(runtime, message_id: str, result: dict) -> None:
+    """Persist only small results; audio-heavy replies remain memory-only."""
+    import hashlib
+    import json
+    import sqlite3
+
+    try:
+        encoded = json.dumps(result, separators=(",", ":"), ensure_ascii=False)
+        if len(encoded.encode("utf-8")) > 256 * 1024:
+            return
+        path = _account_webhook_cache_path(runtime)
+        if path is None:
+            return
+        event_hash = hashlib.sha256(message_id.encode("utf-8")).hexdigest()
+        now = time.time()
+        with sqlite3.connect(path, timeout=5) as db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS webhook_results ("
+                "event_hash TEXT PRIMARY KEY, created_at REAL NOT NULL, result_json TEXT NOT NULL)"
+            )
+            db.execute(
+                "INSERT OR REPLACE INTO webhook_results(event_hash, created_at, result_json) VALUES (?, ?, ?)",
+                (event_hash, now, encoded),
+            )
+            db.execute("DELETE FROM webhook_results WHERE created_at < ?", (now - 300,))
+            db.execute(
+                "DELETE FROM webhook_results WHERE event_hash NOT IN "
+                "(SELECT event_hash FROM webhook_results ORDER BY created_at DESC LIMIT 128)"
+            )
+    except (OSError, sqlite3.Error, ValueError, TypeError):
+        logger.warning("WhatsApp webhook idempotency cache write failed", exc_info=True)
+
+
+async def process_account_message(runtime, payload: dict) -> dict:
+    """Process each WhatsApp message ID once across retries and app restarts.
+
+    The per-account lock coalesces concurrent requests. Compact results are
+    persisted in that account's private media directory; large audio results
+    remain memory-only to avoid unbounded SQLite growth.
     """
     message_id = str(payload.get("messageId") or "").strip()
     if not message_id:
@@ -827,12 +904,15 @@ async def process_account_message(runtime, payload: dict) -> dict:
         if cached:
             runtime._message_results.pop(message_id, None)
 
+        persisted = _load_persisted_webhook_result(runtime, message_id)
+        if persisted is not None:
+            runtime._message_results[message_id] = (now, dict(persisted))
+            return dict(persisted)
+
         result = await _process_account_message_once(runtime, payload)
-        # Voice replies can contain sizeable base64 audio. Cache only compact
-        # responses so retries cannot turn this in-memory guard into a RAM leak.
         if len(repr(result)) <= 256 * 1024:
             runtime._message_results[message_id] = (time.monotonic(), dict(result))
-        # Bound memory usage and discard expired entries on every new message.
+            _save_persisted_webhook_result(runtime, message_id, result)
         cutoff = time.monotonic() - 300
         for key, (created, _value) in list(runtime._message_results.items()):
             if created < cutoff:
