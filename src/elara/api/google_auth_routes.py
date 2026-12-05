@@ -219,18 +219,7 @@ def register_google_auth_routes(app: FastAPI) -> None:
             connection.close()
 
         auth._ensure_users_loaded()
-        with auth._users_lock:
-            user = auth._users.get(email)
-            if user is None:
-                user = {
-                    "email": email,
-                    "password": auth._hash_password(secrets.token_urlsafe(48)),
-                    "role": "reader",
-                    "name": email.split("@")[0],
-                    "created_at": datetime.now(timezone.utc).isoformat(),
-                }
-                auth._persist_user(user)
-                auth._users[email] = user
+        user = auth._get_or_create_google_user(email, email.split("@")[0])
         token = auth._create_access_token(email, user["role"])
         return auth.TokenResponse(
             access_token=token,
