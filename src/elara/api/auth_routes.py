@@ -9,7 +9,9 @@ import hashlib
 import logging
 import os
 import secrets
+import sqlite3
 import threading
+from pathlib import Path
 import time
 from datetime import datetime, timezone
 from typing import Any
@@ -61,11 +63,87 @@ def _verify_password(password: str, stored_hash: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# In-memory user store (thread-safe). Replace with SQLite in production.
+# Persistent SQLite user store with an in-memory read-through cache.
 # ---------------------------------------------------------------------------
 
-_users_lock = threading.Lock()
+_users_lock = threading.RLock()
 _users: dict[str, dict[str, Any]] = {}
+_users_loaded = False
+
+
+def _users_db_path() -> Path:
+    data_dir = os.environ.get("ELARA_DATA_DIR")
+    return (Path(data_dir) if data_dir else Path("data")) / "auth_users.db"
+
+
+def _connect_users_db() -> sqlite3.Connection:
+    path = _users_db_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(path.parent, 0o700)
+    except OSError:
+        pass
+    connection = sqlite3.connect(path, timeout=10)
+    connection.row_factory = sqlite3.Row
+    connection.execute(
+        """CREATE TABLE IF NOT EXISTS users (
+            email TEXT PRIMARY KEY COLLATE NOCASE,
+            password TEXT NOT NULL,
+            role TEXT NOT NULL,
+            name TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            password_change_required INTEGER NOT NULL DEFAULT 0,
+            migrated_from_default INTEGER NOT NULL DEFAULT 0
+        )"""
+    )
+    connection.commit()
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+    return connection
+
+
+def _ensure_users_loaded() -> None:
+    """Load persisted accounts once, preserving users seeded by callers/tests."""
+    global _users_loaded
+    with _users_lock:
+        if _users_loaded:
+            return
+        with _connect_users_db() as connection:
+            rows = connection.execute("SELECT * FROM users").fetchall()
+        for row in rows:
+            _users.setdefault(row["email"], {
+                "email": row["email"],
+                "password": row["password"],
+                "role": row["role"],
+                "name": row["name"],
+                "created_at": row["created_at"],
+                "password_change_required": bool(row["password_change_required"]),
+                "migrated_from_default": bool(row["migrated_from_default"]),
+            })
+        _users_loaded = True
+
+
+def _persist_user(user: dict[str, Any]) -> None:
+    """Durably save one account before returning a successful auth response."""
+    with _connect_users_db() as connection:
+        connection.execute(
+            """INSERT INTO users
+               (email, password, role, name, created_at,
+                password_change_required, migrated_from_default)
+               VALUES (?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(email) DO UPDATE SET
+                 password=excluded.password, role=excluded.role,
+                 name=excluded.name, created_at=excluded.created_at,
+                 password_change_required=excluded.password_change_required,
+                 migrated_from_default=excluded.migrated_from_default""",
+            (
+                user["email"], user["password"], user["role"], user.get("name", ""),
+                user["created_at"], int(bool(user.get("password_change_required"))),
+                int(bool(user.get("migrated_from_default"))),
+            ),
+        )
 
 # ---------------------------------------------------------------------------
 # Rate limiting — per-session + per-IP (sliding-window)
@@ -465,19 +543,22 @@ def register_routes(app: FastAPI) -> None:
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="Elevated-role registration requires existing admin authorization. Contact an administrator.",
                 )
+        _ensure_users_loaded()
         with _users_lock:
             if email in _users:
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
                     detail="Email already registered",
                 )
-            _users[email] = {
+            user = {
                 "email": email,
                 "password": _hash_password(body.password),
                 "role": body.role,
                 "name": body.name or email.split("@")[0],
                 "created_at": datetime.now(timezone.utc).isoformat(),
             }
+            _persist_user(user)
+            _users[email] = user
         token = _create_access_token(email, body.role)
         logger.info("Registered new user: %s (role=%s)", email, body.role)
         return TokenResponse(
@@ -490,6 +571,7 @@ def register_routes(app: FastAPI) -> None:
     @app.post("/v1/auth/login", response_model=TokenResponse)
     def login(request: LoginRequest) -> TokenResponse:
         email = request.email.strip().lower()
+        _ensure_users_loaded()
         with _users_lock:
             user = _users.get(email)
         if user is None or not _verify_password(request.password, user["password"]):
@@ -533,6 +615,7 @@ def register_routes(app: FastAPI) -> None:
             )
         claims = _decode_access_token(token)
         email = claims.get("sub", "")
+        _ensure_users_loaded()
         with _users_lock:
             user = _users.get(email)
         if user is None:
@@ -560,6 +643,7 @@ def register_routes(app: FastAPI) -> None:
         supplying the current (old) password.
         """
         email = body.email.strip().lower()
+        _ensure_users_loaded()
         with _users_lock:
             user = _users.get(email)
         if user is None or not user.get("password_change_required"):
@@ -573,9 +657,12 @@ def register_routes(app: FastAPI) -> None:
                 detail="Current password is incorrect.",
             )
         with _users_lock:
-            user["password"] = _hash_password(body.new_password)
-            user["password_change_required"] = False
-            user["migrated_from_default"] = False
+            updated_user = dict(user)
+            updated_user["password"] = _hash_password(body.new_password)
+            updated_user["password_change_required"] = False
+            updated_user["migrated_from_default"] = False
+            _persist_user(updated_user)
+            user.update(updated_user)
         logger.info("Password changed for migrated admin: %s", email)
         return {"message": "Password changed successfully"}
 
