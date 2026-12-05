@@ -193,6 +193,15 @@ class CredentialVault:
                 "key_version": entry.key_version,
             })
         
+        # Ensure custom/nested vault paths are ready before the atomic write.
+        # Account-scoped vault factories and callers may supply a path whose
+        # parent directory has not been created yet.
+        self.vault_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        try:
+            self.vault_path.parent.chmod(0o700)
+        except OSError:
+            pass
+
         # Atomic write: write to temp, then rename
         temp_path = self.vault_path.with_suffix(".tmp")
         try:

@@ -55,6 +55,13 @@ class ToolSafetyPolicy:
             "browser_session",
             "web_search",
             "web_extract",
+            "weather",
+            "vision",
+            "stt",
+            "skills_list",
+            "skill_view",
+            "tool_search",
+            "tool_describe",
         }
     )
 

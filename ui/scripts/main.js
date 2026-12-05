@@ -1135,7 +1135,11 @@
   }
 
   // ── Init ─────────────────────────────────────────────────────────────────
-  function init() {
+  async function init() {
+    // Do not initialize dashboard panels or protected sockets before sign-in.
+    const authenticated = await window.ELARA_AUTH_READY;
+    if (!authenticated) return;
+
     // Load settings
     Settings.load();
 
@@ -1188,6 +1192,12 @@
       });
     }
     setupUserMenu();
+
+    // Logout clears the session-scoped bearer token before returning to sign-in.
+    $("#menuLogout")?.addEventListener("click", () => {
+      ELARA?.setAccessToken(null);
+      window.location.reload();
+    });
 
     // Close mobile sidebar when clicking outside
     document.addEventListener("click", (e) => {

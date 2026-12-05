@@ -20,8 +20,11 @@ import base64
 import logging
 import os
 import signal
+import subprocess
 import sys
+import tempfile
 import threading
+import shutil
 import time
 from pathlib import Path
 from typing import Optional
@@ -44,6 +47,7 @@ logger = logging.getLogger("neonize.worker")
 
 # Global client instance
 _client: Optional[NewClient] = None
+_is_connected = False  # True only after the WhatsApp ConnectedEv arrives
 _app: Optional[web.Application] = None
 _runner: Optional[web.AppRunner] = None
 _shutdown_event = asyncio.Event()
@@ -83,10 +87,10 @@ async def auth_middleware(app, handler):
 
 async def health_handler(request: web.Request) -> web.Response:
     """Health check endpoint."""
-    global _client
+    global _client, _is_connected
     return web.json_response({
-        "status": "ok" if _client else "starting",
-        "connected": _client is not None,
+        "status": "connected" if _is_connected else ("starting" if _client else "starting"),
+        "connected": _is_connected,
         "service": "neonize-worker",
     })
 
@@ -229,13 +233,20 @@ async def send_media_handler(request: web.Request) -> web.Response:
 
 async def pair_handler(request: web.Request) -> web.Response:
     """Trigger QR re-pairing by reconnecting with new_device=True."""
-    global _client
+    global _client, _is_connected
     if not _client:
         return web.json_response({"error": "Client not initialized"}, status=503)
+    if _is_connected:
+        return web.json_response({"error": "WhatsApp is already connected"}, status=409)
 
     try:
         # Disconnect existing connection to force fresh QR
+        with _qr_lock:
+            global _latest_qr_raw, _latest_qr
+            _latest_qr_raw = None
+            _latest_qr = None
         _client.disconnect()
+        _is_connected = False
         # Wait a moment for disconnect to complete
         await asyncio.sleep(1)
         # Reconnect with new_device=True by creating fresh client
@@ -273,10 +284,14 @@ async def _force_new_device():
 
 # Event handlers
 async def on_connected(_client: NewClient, event: ConnectedEv):
+    global _is_connected
+    _is_connected = True
     logger.info("WhatsApp connected!")
 
 
 async def on_disconnected(_client: NewClient, event: DisconnectedEv):
+    global _is_connected
+    _is_connected = False
     logger.warning("WhatsApp disconnected: %s", event)
 
 
@@ -372,9 +387,15 @@ async def on_message(client: NewClient, event: MessageEv):
         # Extract text content
         text = extract_text(msg)
         
-        # Determine message type
+        # Determine message type and distinguish push-to-talk voice notes
+        # from ordinary audio attachments where the protobuf exposes the PTT flag.
         msg_type = get_message_type(msg)
-        
+        audio_message = getattr(msg, "audioMessage", None) or getattr(msg, "AudioMessage", None)
+        is_voice_note = bool(
+            getattr(audio_message, "ptt", False)
+            or getattr(audio_message, "PTT", False)
+        )
+
         # Build message payload
         payload = {
             "chatId": chat_jid,
@@ -383,6 +404,7 @@ async def on_message(client: NewClient, event: MessageEv):
             "isGroup": is_group,
             "isSelfChat": False,  # No longer tracking self-chat; all users supported
             "type": msg_type,
+            "isVoiceNote": is_voice_note,
             "text": text,
             "timestamp": int(time.time()),
         }
@@ -393,6 +415,8 @@ async def on_message(client: NewClient, event: MessageEv):
             try:
                 media_data = client.download_media(msg)
                 if media_data:
+                    if not isinstance(media_data, (bytes, bytearray)) or not media_data:
+                        raise ValueError("WhatsApp media download returned invalid data")
                     # Save to media dir
                     media_dir = Path(os.getenv("NEONIZE_MEDIA_DIR", "~/.elara/whatsapp/media")).expanduser()
                     media_dir.mkdir(parents=True, exist_ok=True)
@@ -414,8 +438,10 @@ async def on_message(client: NewClient, event: MessageEv):
                     
                     payload["mediaPath"] = str(filepath)
                     payload["mediaUrl"] = f"file://{filepath}"
-            except Exception as e:
-                logger.error("Media download failed: %s", e)
+            except Exception:
+                logger.exception("WhatsApp media download failed")
+                if msg_type == "audio" and is_voice_note:
+                    payload["mediaDownloadError"] = True
         
         # Send typing indicator BEFORE the AI call so user sees it immediately
         try:
@@ -429,6 +455,97 @@ async def on_message(client: NewClient, event: MessageEv):
         
     except Exception as e:
         logger.error("Message handler error: %s", e)
+
+
+def _voice_error_message(error_code: str) -> str | None:
+    """Return a safe, actionable WhatsApp message for known voice pipeline errors."""
+    messages = {
+        "voice_transcription_failed": (
+            "Maazrat, main aapki voice note samajh nahi saki. "
+            "Dobara bhejein ya apna paigham text mein likh dein."
+        ),
+        "empty_voice_transcription": (
+            "Voice note mein awaaz wazeh nahi mili. "
+            "Meherbani karke dobara record karein ya text bhej dein."
+        ),
+        "voice_media_download_failed": (
+            "Maazrat, WhatsApp voice note download nahi ho saki. "
+            "Internet connection check karke dobara bhejein ya text likh dein."
+        ),
+    }
+    return messages.get(error_code)
+
+
+MAX_WHATSAPP_VOICE_REPLY_BYTES = 15 * 1024 * 1024
+SUPPORTED_TTS_AUDIO_FORMATS = {"mp3", "wav", "ogg", "m4a", "aac", "flac"}
+
+
+def _send_voice_note(client, chat_id: str, audio_base64: str, audio_format: str = "mp3") -> bool:
+    """Convert synthesized speech to WhatsApp-compatible Opus/OGG and send PTT."""
+    source_path = None
+    voice_path = None
+    try:
+        normalized_format = str(audio_format or "").strip().lower()
+        if normalized_format not in SUPPORTED_TTS_AUDIO_FORMATS:
+            logger.warning("Unsupported synthesized voice audio format")
+            return False
+        if not isinstance(audio_base64, str):
+            return False
+        # Bound decoded media size before writing to disk or invoking FFmpeg.
+        if len(audio_base64) > ((MAX_WHATSAPP_VOICE_REPLY_BYTES + 2) // 3) * 4 + 4:
+            logger.warning("Synthesized WhatsApp voice reply exceeds size limit")
+            return False
+        audio_bytes = base64.b64decode(audio_base64, validate=True)
+        if not audio_bytes or len(audio_bytes) > MAX_WHATSAPP_VOICE_REPLY_BYTES:
+            logger.warning("Synthesized WhatsApp voice reply is empty or too large")
+            return False
+        with tempfile.NamedTemporaryFile(delete=False, suffix=f".{normalized_format}") as source:
+            source.write(audio_bytes)
+            source_path = source.name
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".ogg") as target:
+            voice_path = target.name
+
+        ffmpeg = shutil.which("ffmpeg")
+        if not ffmpeg:
+            try:
+                import imageio_ffmpeg
+                ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+            except (ImportError, RuntimeError):
+                ffmpeg = None
+        if not ffmpeg:
+            logger.warning("FFmpeg unavailable; refusing to send non-Opus audio as a WhatsApp voice note")
+            return False
+
+        subprocess.run(
+            [
+                ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+                "-i", source_path, "-vn", "-map_metadata", "-1",
+                "-c:a", "libopus", "-b:a", "32k",
+                "-vbr", "on", "-application", "voip",
+                "-ac", "1", "-ar", "48000", "-f", "ogg", voice_path,
+            ],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            timeout=60,
+        )
+        if not os.path.isfile(voice_path) or os.path.getsize(voice_path) == 0:
+            logger.warning("FFmpeg produced an empty WhatsApp voice note")
+            return False
+
+        client.send_audio(chat_id, voice_path, ptt=True)
+        logger.info("Sent synthesized WhatsApp voice note to %s", chat_id)
+        return True
+    except Exception:
+        logger.exception("Failed to send synthesized WhatsApp voice note")
+        return False
+    finally:
+        for path in (source_path, voice_path):
+            if path:
+                try:
+                    os.unlink(path)
+                except OSError:
+                    pass
 
 
 async def forward_to_webhook(payload: dict, client=None):
@@ -454,32 +571,59 @@ async def forward_to_webhook(payload: dict, client=None):
                 result = await resp.json()
                 logger.debug("Webhook response: status=%s, has_response=%s", result.get("status"), bool(result.get("response")))
 
-                # If webhook returned a response, send it back via neonize client
-                if client and result.get("status") == "processed" and result.get("response"):
-                    chat_id = payload.get("chatId")
-                    response_text = result.get("response")
-                    # Prepend ELARA header so every reply has a branded identifier
-                    reply = response_text
-                    try:
-                        sent_res = client.send_message(chat_id, reply)
-
-                        logger.info("Sent reply to %s: %s...", chat_id, response_text[:50])
-                        # Track message ID AND text to avoid reply loop
+                # Known voice-processing failures should never leave the sender
+                # without feedback. Keep details private; do not expose internals.
+                if client and result.get("error"):
+                    voice_error = _voice_error_message(str(result.get("error")))
+                    if voice_error:
                         try:
-                            msg_id = getattr(sent_res, "id", None) or getattr(sent_res, "MessageID", None)
-                            if msg_id:
-                                _sent_message_ids.add(msg_id)
-                            # Track the full reply text (fallback when ID isn't readable)
-                            _sent_message_ids.add(reply)
+                            client.send_message(payload.get("chatId", ""), voice_error)
                         except Exception:
-                            pass
-                        # Handle multiple chunks with delay
-                        chunks = result.get("chunks", 1)
-                        chunk_delay = result.get("chunk_delay_ms", 300)
-                        if chunks > 1:
-                            logger.info("Response has %d chunks, delay %dms", chunks, chunk_delay)
-                    except Exception as e:
-                        logger.error("Failed to send reply: %s", e)
+                            logger.exception("Could not deliver WhatsApp voice error reply")
+                        return
+
+                if (
+                    client
+                    and result.get("status") == "processed"
+                    and result.get("voice_reply")
+                    and result.get("response_audio")
+                ):
+                    if _send_voice_note(
+                        client,
+                        payload.get("chatId", ""),
+                        result["response_audio"],
+                        result.get("response_audio_format", "mp3"),
+                    ):
+                        return
+                    logger.warning("Voice-note delivery failed; falling back to text reply")
+
+                # Deliver every response chunk in order; never silently drop the tail.
+                response_chunks = result.get("response_chunks")
+                if not isinstance(response_chunks, list) or not response_chunks:
+                    response_chunks = [result.get("response", "")]
+                response_chunks = [str(part) for part in response_chunks if str(part)]
+                if client and result.get("status") == "processed" and response_chunks:
+                    chat_id = payload.get("chatId")
+                    chunk_delay = max(0, int(result.get("chunk_delay_ms", 300))) / 1000
+                    for index, reply in enumerate(response_chunks):
+                        try:
+                            sent_res = client.send_message(chat_id, reply)
+                            logger.info(
+                                "Sent reply chunk %d/%d to %s",
+                                index + 1, len(response_chunks), chat_id,
+                            )
+                            try:
+                                msg_id = getattr(sent_res, "id", None) or getattr(sent_res, "MessageID", None)
+                                if msg_id:
+                                    _sent_message_ids.add(msg_id)
+                                _sent_message_ids.add(reply)
+                            except Exception:
+                                pass
+                        except Exception as e:
+                            logger.error("Failed to send reply chunk %d/%d: %s", index + 1, len(response_chunks), e)
+                            break
+                        if index < len(response_chunks) - 1 and chunk_delay:
+                            await asyncio.sleep(chunk_delay)
 
     except Exception as e:
         logger.error("Webhook forward failed: %s", e)

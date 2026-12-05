@@ -5,8 +5,12 @@ Receives messages from the neonize worker and routes them through ELARA's core.
 """
 from __future__ import annotations
 
+import base64
+import hmac
 import logging
+import os
 import time
+import asyncio
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -152,6 +156,7 @@ def _chunk_and_return(text: str, chat_id: str) -> dict:
         "status": "processed",
         "session_id": chat_id,
         "response": chunks[0] if chunks else "",
+        "response_chunks": chunks,
         "chunks": len(chunks),
         "chunk_delay_ms": _settings.chunk_delay_ms if _settings else 300,
     }
@@ -495,7 +500,10 @@ def require_verify_token(request: Request) -> bool:
     if not _settings:
         return False
     token = request.headers.get("X-Verify-Token", "")
-    return token == _settings.verify_token
+    expected = _settings.verify_token
+    if not token or not expected:
+        return False
+    return hmac.compare_digest(token, expected)
 
 
 def chunk_message(text: str, max_length: int = 4096) -> list[str]:
@@ -522,6 +530,18 @@ def chunk_message(text: str, max_length: int = 4096) -> list[str]:
     return chunks
 
 
+def is_sender_allowed(sender_id: str | None, allowed_jids: list[str]) -> bool:
+    """Enforce the configured WhatsApp sender allowlist.
+
+    An empty allowlist preserves the documented open/self-chat mode. When
+    configured, only an exact sender JID match is accepted.
+    """
+    if not allowed_jids:
+        return True
+    sender = (sender_id or "").strip()
+    return bool(sender) and sender in {jid.strip() for jid in allowed_jids if jid.strip()}
+
+
 async def process_message(payload: dict) -> dict:
     """Process an inbound WhatsApp message through ELARA core."""
     if not _elara_core or not _settings:
@@ -535,6 +555,10 @@ async def process_message(payload: dict) -> dict:
 
     if not chat_id:
         return {"error": "Missing chatId"}
+
+    if not is_sender_allowed(sender_id, _settings.allowed_jids):
+        logger.warning("Rejected WhatsApp sender not in configured allowlist")
+        return {"error": "sender_not_allowed"}
 
     # Get or create ELARA session
     session_map = get_session_map(_settings.session_ttl_hours)
@@ -620,6 +644,190 @@ async def process_message(payload: dict) -> dict:
     except Exception as e:
         logger.error("ELARA processing failed: %s", e)
         return {"error": f"Processing failed: {e}"}
+
+
+def _account_voice_engine(runtime):
+    """Create one lazy STT/TTS engine per account runtime."""
+    with runtime._voice_lock:
+        if runtime.voice_engine is None:
+            from elara.voice.engine import VoiceConfig, VoiceEngine
+            stt_provider = os.getenv(
+                "ELARA_WHATSAPP_STT_PROVIDER", "faster-whisper"
+            ).strip().lower()
+            configured_language = os.getenv("ELARA_WHATSAPP_STT_LANGUAGE", "").strip()
+            # Faster-Whisper detects Urdu, English, and mixed speech automatically
+            # unless the administrator explicitly pins a language. Vosk requires
+            # a concrete language/model and therefore keeps its English default.
+            stt_language = configured_language or (
+                None if stt_provider == "faster-whisper" else "en"
+            )
+            runtime.voice_engine = VoiceEngine(VoiceConfig(
+                stt_provider=stt_provider,
+                stt_language=stt_language,
+                stt_model_size=os.getenv("ELARA_WHATSAPP_STT_MODEL", "tiny"),
+                tts_provider=os.getenv("ELARA_WHATSAPP_TTS_PROVIDER", "edge"),
+                wakeword_enabled=False,
+            ))
+        return runtime.voice_engine
+
+
+def _voice_language(text: str) -> str:
+    """Choose an Urdu voice for Urdu script or common Roman Urdu phrasing."""
+    if any("\u0600" <= char <= "\u06ff" for char in text):
+        return "ur"
+    words = {word.strip(".,!?;:()[]{}\"'") for word in text.lower().split()}
+    roman_urdu = {
+        "hai", "hain", "kya", "kaise", "kaisa", "mera", "meri", "aap", "ap",
+        "mujhe", "kar", "karo", "kyun", "nahi", "nahin", "acha", "theek",
+        "aur", "main", "hoon", "hun", "hum", "tum", "assalam", "alaikum",
+        "shukriya", "ji", "bilkul", "wa",
+    }
+    return "ur" if len(words & roman_urdu) >= 2 else "en"
+
+
+async def _transcribe_account_voice(runtime, media_path: str) -> str:
+    engine = _account_voice_engine(runtime)
+    return await asyncio.to_thread(engine.stt.transcribe_file, media_path, None)
+
+
+async def _synthesize_account_voice(runtime, text: str) -> bytes:
+    engine = _account_voice_engine(runtime)
+    language = _voice_language(text)
+    audio = await asyncio.to_thread(engine.synthesize_speech, text, None, language)
+    return audio if isinstance(audio, bytes) else b""
+
+
+async def process_account_message(runtime, payload: dict) -> dict:
+    """Process a message using only the account runtime selected by its worker token.
+
+    This path intentionally avoids every legacy module-level core, settings,
+    session-map, approval-bridge, and conversation-history singleton.
+    """
+    chat_id = payload.get("chatId")
+    sender_id = payload.get("senderId")
+    text = payload.get("text", "")
+    msg_type = payload.get("type", "text")
+    media_path = payload.get("mediaPath")
+
+    if not chat_id:
+        return {"error": "Missing chatId"}
+    if not is_sender_allowed(sender_id, runtime.settings.allowed_jids):
+        logger.warning("Rejected WhatsApp sender not in account allowlist")
+        return {"error": "sender_not_allowed"}
+
+    session_id, user_id = runtime.sessions.get_or_create(chat_id, sender_id or "")
+
+    is_voice_note = (
+        msg_type == "audio"
+        and bool(media_path)
+        and bool(getattr(runtime.settings, "voice_enabled", False))
+        and bool(payload.get("isVoiceNote", True))
+    )
+    if (
+        msg_type == "audio"
+        and bool(payload.get("isVoiceNote", True))
+        and bool(getattr(runtime.settings, "voice_enabled", False))
+        and (not media_path or payload.get("mediaDownloadError"))
+    ):
+        return {
+            "error": "voice_media_download_failed",
+            "message": "WhatsApp voice note media was unavailable",
+        }
+    if msg_type == "text":
+        prompt = text
+    elif msg_type == "audio" and media_path:
+        try:
+            prompt = await _transcribe_account_voice(runtime, media_path)
+        except Exception:
+            logger.exception("WhatsApp voice-note transcription failed")
+            return {"error": "voice_transcription_failed", "message": "Voice note could not be transcribed"}
+        if not prompt.strip():
+            return {"error": "empty_voice_transcription", "message": "No clear speech was detected in the voice note"}
+    elif msg_type in {"image", "video", "audio", "document"}:
+        prompt = f"[{msg_type.title()}: {media_path}] {text}"
+    else:
+        prompt = text
+
+    approval = runtime.approvals.check_reply(text, session_id, user_id)
+    if approval.matched:
+        if approval.decision:
+            if approval.decision.execution_decision:
+                return {
+                    "status": "approved",
+                    "message": f"Approved: {approval.pending.tool_name}",
+                }
+            return {
+                "status": "denied",
+                "message": f"Denied: {approval.pending.tool_name}",
+            }
+        return {"status": "clarify", "message": approval.reason}
+
+    try:
+        response = runtime.core.process(
+            message=prompt,
+            task_type="normal_chat",
+            capabilities=(),
+            conversation_history=runtime.get_history(chat_id),
+        )
+        response_text = response.content if hasattr(response, "content") else str(response)
+
+        try:
+            runtime.core.auto_remember(text, response_text)
+        except Exception as mem_err:
+            logger.debug("Account auto-remember skipped: %s", mem_err)
+
+        runtime.add_history(chat_id, "user", prompt)
+        runtime.add_history(chat_id, "assistant", response_text)
+        formatted = runtime.settings.reply_prefix + response_text
+        chunks = chunk_message(formatted, runtime.settings.max_message_length)
+        result = {
+            "status": "processed",
+            "session_id": session_id,
+            "response": chunks[0] if chunks else "",
+            "response_chunks": chunks,
+            "chunks": len(chunks),
+            "chunk_delay_ms": runtime.settings.chunk_delay_ms,
+        }
+        if is_voice_note:
+            try:
+                audio_bytes = await _synthesize_account_voice(runtime, response_text)
+                if audio_bytes:
+                    result["voice_reply"] = True
+                    result["response_audio"] = base64.b64encode(audio_bytes).decode("ascii")
+                    result["response_audio_format"] = "mp3"
+                else:
+                    result["voice_reply"] = False
+                    result["voice_error"] = "tts_unavailable"
+            except Exception:
+                logger.exception("WhatsApp voice-note synthesis failed")
+                result["voice_reply"] = False
+                result["voice_error"] = "tts_failed"
+        return result
+    except Exception:
+        logger.exception("Account-scoped ELARA processing failed")
+        return {"error": "Processing failed"}
+
+
+def create_account_webhook_handler(registry):
+    """Create a token-routed handler for isolated account runtimes.
+
+    The handler is returned for explicit app wiring; it is not registered
+    automatically and does not replace the legacy singleton webhook route.
+    """
+    async def account_webhook_handler(request: Request) -> JSONResponse:
+        token = request.headers.get("X-Verify-Token", "")
+        runtime = registry.resolve_verify_token(token)
+        if runtime is None:
+            return JSONResponse({"error": "Invalid verify token"}, status_code=401)
+        try:
+            payload = await request.json()
+            result = await process_account_message(runtime, payload)
+            return JSONResponse(result)
+        except Exception:
+            logger.exception("Account WhatsApp webhook request failed")
+            return JSONResponse({"error": "Webhook processing failed"}, status_code=500)
+
+    return account_webhook_handler
 
 
 async def webhook_handler(request: Request) -> JSONResponse:

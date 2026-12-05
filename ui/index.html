@@ -633,6 +633,20 @@
                   <button class="btn btn-primary" id="btnTestConnection">Test Connection</button>
                   <button class="btn btn-secondary" id="btnSaveApiSettings">Save Settings</button>
                 </div>
+                <div class="setting-group" id="whatsappAccountSettings">
+                  <h4>WhatsApp Account</h4>
+                  <p class="setting-help">Connect your personal WhatsApp account. Your session is isolated from other ELARA members.</p>
+                  <div id="whatsappAccountStatus" class="auth-status" role="status" aria-live="polite">Not connected</div>
+                  <div class="auth-actions">
+                    <button class="btn btn-primary" id="btnWhatsAppStart">Start pairing</button>
+                    <button class="btn btn-secondary" id="btnWhatsAppRefreshQR" disabled>Refresh QR</button>
+                    <button class="btn btn-secondary" id="btnWhatsAppStop" disabled>Stop</button>
+                  </div>
+                  <div id="whatsappQrWrap" hidden style="margin-top:16px;text-align:center;">
+                    <img id="whatsappQrImage" alt="WhatsApp pairing QR code" style="width:260px;max-width:100%;background:#fff;padding:12px;border-radius:12px;">
+                    <p class="setting-help">WhatsApp > Linked Devices > Link a Device</p>
+                  </div>
+                </div>
                 <div class="setting-group">
                   <h4>Authentication</h4>
                   <div class="auth-form">
@@ -845,6 +859,7 @@
   </div>
 
   <script type="module" src="/ui/scripts/api.js"></script>
+  <script type="module" src="/ui/scripts/auth.js"></script>
   <script type="module" src="/ui/scripts/main.js"></script>
 </body>
 </html>

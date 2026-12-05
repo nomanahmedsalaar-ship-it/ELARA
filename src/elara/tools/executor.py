@@ -20,6 +20,7 @@ class ToolExecutor:
         tool_name: str,
         arguments: dict[str, Any] | None = None,
         approval: ToolApproval | None = None,
+        user_id: str | None = None,
     ) -> ToolResult:
         tool = self.registry.get(tool_name)
 
@@ -32,17 +33,7 @@ class ToolExecutor:
 
         arguments = arguments or {}
 
-        # file_edit and terminal are approval-gated at the executor boundary.
-        # Internal trusted pipelines pass an explicit ToolApproval.
-        if tool.name in ("file_edit", "terminal") and approval is None:
-            return ToolResult(
-                success=False,
-                output="",
-                error=f"{tool.name} requires explicit approval",
-            )
-
         validation_errors = tool.schema.validate(arguments)
-
         if validation_errors:
             return ToolResult(
                 success=False,
@@ -50,26 +41,25 @@ class ToolExecutor:
                 error="; ".join(validation_errors),
             )
 
-        if (
-            tool.name in self.safety_policy.READ_ONLY_TOOLS
-            or tool.name in self.safety_policy.CONTROLLED_WRITE_TOOLS
-            or tool.name in self.safety_policy.RESTRICTED_TOOLS
-        ):
-            allowed, safety_error = self.safety_policy.validate(
-                tool,
-                arguments,
-                approval=approval,
+        # Always consult the safety policy. Unknown/unclassified tools must
+        # fail closed; they must never fall through to tool.execute().
+        allowed, safety_error = self.safety_policy.validate(
+            tool,
+            arguments,
+            approval=approval,
+        )
+        if not allowed:
+            return ToolResult(
+                success=False,
+                output="",
+                error=safety_error or "Tool execution blocked by safety policy",
             )
 
-            if not allowed:
-                return ToolResult(
-                    success=False,
-                    output="",
-                    error=safety_error
-                    or "Tool execution blocked by safety policy",
-                )
-
         try:
+            if tool_name.startswith("browser_"):
+                from elara.tools.browser import browser_execution_context
+                with browser_execution_context(user_id):
+                    return tool.execute(**arguments)
             return tool.execute(**arguments)
         except Exception as exc:
             return ToolResult(

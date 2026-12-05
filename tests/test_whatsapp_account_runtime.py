@@ -1,0 +1,497 @@
+"""Tests for isolated WhatsApp account runtime state."""
+from types import SimpleNamespace
+
+import pytest
+
+from elara.channels.whatsapp.account_runtime import WhatsAppAccountRuntimeRegistry
+
+
+class _Core:
+    def __init__(self):
+        self.approval_manager = object()
+
+
+def _settings(token):
+    return SimpleNamespace(verify_token=token, session_ttl_hours=24)
+
+
+def test_registry_resolves_only_matching_account_token():
+    registry = WhatsAppAccountRuntimeRegistry()
+    first = registry.register("account-a", _Core(), _settings("secret-a"))
+    second = registry.register("account-b", _Core(), _settings("secret-b"))
+
+    assert registry.resolve_verify_token("secret-a") is first
+    assert registry.resolve_verify_token("secret-b") is second
+    assert registry.resolve_verify_token("wrong") is None
+    assert registry.resolve_verify_token("") is None
+    assert first.owner_key != second.owner_key
+
+
+def test_each_account_has_independent_sessions_and_history():
+    registry = WhatsAppAccountRuntimeRegistry()
+    first = registry.register("account-a", _Core(), _settings("secret-a"))
+    second = registry.register("account-b", _Core(), _settings("secret-b"))
+
+    first.sessions.get_or_create("chat-a", "sender-a")
+    second.sessions.get_or_create("chat-b", "sender-b")
+    first.add_history("chat-a", "user", "private A")
+    second.add_history("chat-b", "user", "private B")
+
+    assert first.sessions.get_session("chat-a") is not None
+    assert first.sessions.get_session("chat-b") is None
+    assert second.sessions.get_session("chat-b") is not None
+    assert second.sessions.get_session("chat-a") is None
+    assert first.get_history("chat-a") == [("user", "private A")]
+    assert second.get_history("chat-b") == [("user", "private B")]
+    assert first.get_history("chat-b") == []
+    assert second.get_history("chat-a") == []
+
+
+def test_history_is_bounded_and_role_validated():
+    registry = WhatsAppAccountRuntimeRegistry()
+    runtime = registry.register("account-a", _Core(), _settings("secret-a"))
+    for index in range(4):
+        runtime.add_history("chat", "user", str(index), max_messages=2)
+
+    assert runtime.get_history("chat") == [("user", "2"), ("user", "3")]
+    with pytest.raises(ValueError):
+        runtime.add_history("chat", "owner", "invalid")
+
+
+def test_registry_rejects_shared_core_and_duplicate_token():
+    registry = WhatsAppAccountRuntimeRegistry()
+    shared_core = _Core()
+    registry.register("account-a", shared_core, _settings("secret-a"))
+
+    with pytest.raises(ValueError, match="cannot be shared"):
+        registry.register("account-b", shared_core, _settings("secret-b"))
+    with pytest.raises(ValueError, match="unique"):
+        registry.register("account-c", _Core(), _settings("secret-a"))
+
+
+def test_registry_requires_owner_core_and_token():
+    registry = WhatsAppAccountRuntimeRegistry()
+    with pytest.raises(ValueError, match="owner_id"):
+        registry.register("", _Core(), _settings("secret-a"))
+    with pytest.raises(ValueError, match="verify_token"):
+        registry.register("account-a", _Core(), _settings(""))
+    with pytest.raises(ValueError, match="core"):
+        registry.register("account-a", object(), _settings("secret-a"))
+
+
+def test_unregister_revokes_token_lookup():
+    registry = WhatsAppAccountRuntimeRegistry()
+    runtime = registry.register("account-a", _Core(), _settings("secret-a"))
+
+    assert registry.unregister("account-a") is True
+    assert registry.resolve_verify_token("secret-a") is None
+    assert registry.get_for_owner("account-a") is None
+    assert registry.account_count == 0
+    assert runtime.owner_key
+
+
+class _ProcessingCore(_Core):
+    def __init__(self, response):
+        super().__init__()
+        self.response = response
+        self.calls = []
+
+    def process(self, **kwargs):
+        self.calls.append(kwargs)
+        return SimpleNamespace(content=self.response)
+
+    def auto_remember(self, user_text, response_text):
+        return None
+
+
+def _processing_settings(token, allowed_jids=None):
+    return SimpleNamespace(
+        verify_token=token,
+        session_ttl_hours=24,
+        allowed_jids=allowed_jids or [],
+        reply_prefix="ELARA: ",
+        max_message_length=4096,
+        chunk_delay_ms=300,
+    )
+
+
+def test_account_message_processing_uses_only_selected_runtime():
+    import asyncio
+    from elara.channels.whatsapp.webhook import process_account_message
+
+    registry = WhatsAppAccountRuntimeRegistry()
+    core_a = _ProcessingCore("private response A")
+    core_b = _ProcessingCore("private response B")
+    runtime_a = registry.register("account-a", core_a, _processing_settings("secret-a"))
+    runtime_b = registry.register("account-b", core_b, _processing_settings("secret-b"))
+
+    payload_a = {"chatId": "chat-a", "senderId": "sender-a", "text": "hello A"}
+    payload_b = {"chatId": "chat-b", "senderId": "sender-b", "text": "hello B"}
+    result_a = asyncio.run(process_account_message(runtime_a, payload_a))
+    result_b = asyncio.run(process_account_message(runtime_b, payload_b))
+
+    assert result_a["response"] == "ELARA: private response A"
+    assert result_b["response"] == "ELARA: private response B"
+    assert core_a.calls[0]["message"] == "hello A"
+    assert core_b.calls[0]["message"] == "hello B"
+    assert core_a.calls[0]["conversation_history"] == []
+    assert core_b.calls[0]["conversation_history"] == []
+    assert runtime_a.get_history("chat-a") == [
+        ("user", "hello A"),
+        ("assistant", "private response A"),
+    ]
+    assert runtime_b.get_history("chat-b") == [
+        ("user", "hello B"),
+        ("assistant", "private response B"),
+    ]
+    assert runtime_a.get_history("chat-b") == []
+    assert runtime_b.get_history("chat-a") == []
+
+
+def test_account_message_processing_enforces_account_allowlist():
+    import asyncio
+    from elara.channels.whatsapp.webhook import process_account_message
+
+    registry = WhatsAppAccountRuntimeRegistry()
+    core = _ProcessingCore("should not run")
+    runtime = registry.register(
+        "account-a",
+        core,
+        _processing_settings("secret-a", ["allowed@s.whatsapp.net"]),
+    )
+
+    result = asyncio.run(process_account_message(
+        runtime,
+        {
+            "chatId": "chat-a",
+            "senderId": "blocked@s.whatsapp.net",
+            "text": "hello",
+        },
+    ))
+
+    assert result == {"error": "sender_not_allowed"}
+    assert core.calls == []
+    assert runtime.sessions.get_session("chat-a") is None
+
+
+def test_token_routed_account_webhook_rejects_unknown_token():
+    import asyncio
+    from elara.channels.whatsapp.webhook import create_account_webhook_handler
+
+    registry = WhatsAppAccountRuntimeRegistry()
+    handler = create_account_webhook_handler(registry)
+
+    class _Request:
+        headers = {"X-Verify-Token": "unknown"}
+
+        async def json(self):
+            return {"chatId": "chat", "senderId": "sender", "text": "hello"}
+
+    response = asyncio.run(handler(_Request()))
+    assert response.status_code == 401
+
+
+def test_token_routed_account_webhook_uses_matching_account():
+    import asyncio
+    import json
+    from elara.channels.whatsapp.webhook import create_account_webhook_handler
+
+    registry = WhatsAppAccountRuntimeRegistry()
+    core = _ProcessingCore("isolated reply")
+    runtime = registry.register("account-a", core, _processing_settings("account-secret"))
+    handler = create_account_webhook_handler(registry)
+
+    class _Request:
+        headers = {"X-Verify-Token": "account-secret"}
+
+        async def json(self):
+            return {
+                "chatId": "account-chat",
+                "senderId": "sender-a",
+                "text": "account message",
+            }
+
+    response = asyncio.run(handler(_Request()))
+    payload = json.loads(response.body)
+    assert response.status_code == 200
+    assert payload["status"] == "processed"
+    assert payload["response"] == "ELARA: isolated reply"
+    assert core.calls[0]["message"] == "account message"
+    assert runtime.get_history("account-chat")[-1] == ("assistant", "isolated reply")
+
+def test_voice_note_is_transcribed_and_gets_synthesized_voice_reply(tmp_path):
+    import asyncio
+    import base64
+    from elara.channels.whatsapp.webhook import process_account_message
+
+    class _FakeSTT:
+        def transcribe_file(self, path, language=None):
+            assert path == str(tmp_path / "incoming.ogg")
+            assert language is None
+            return "Assalam o alaikum, kya haal hai?"
+
+    class _FakeVoiceEngine:
+        stt = _FakeSTT()
+
+        def synthesize_speech(self, text, output_path=None, language=None):
+            assert text == "Wa alaikum assalam, main theek hoon."
+            assert language == "ur"
+            return b"fake-mp3-audio"
+
+    core = _ProcessingCore("Wa alaikum assalam, main theek hoon.")
+    runtime = WhatsAppAccountRuntimeRegistry().register(
+        "voice-account",
+        core,
+        SimpleNamespace(
+            verify_token="voice-secret",
+            session_ttl_hours=24,
+            allowed_jids=[],
+            reply_prefix="ELARA: ",
+            max_message_length=4096,
+            chunk_delay_ms=300,
+            voice_enabled=True,
+        ),
+    )
+    runtime.voice_engine = _FakeVoiceEngine()
+
+    result = asyncio.run(process_account_message(runtime, {
+        "chatId": "voice-chat",
+        "senderId": "voice-sender",
+        "type": "audio",
+        "text": "",
+        "mediaPath": str(tmp_path / "incoming.ogg"),
+    }))
+
+    assert result["status"] == "processed"
+    assert result["voice_reply"] is True
+    assert base64.b64decode(result["response_audio"]) == b"fake-mp3-audio"
+    assert core.calls[0]["message"] == "Assalam o alaikum, kya haal hai?"
+
+
+def test_voice_note_transcription_failure_does_not_send_placeholder_to_ai(tmp_path):
+    import asyncio
+    from elara.channels.whatsapp.webhook import process_account_message
+
+    class _BrokenSTT:
+        def transcribe_file(self, path, language=None):
+            raise RuntimeError("model unavailable")
+
+    class _FakeVoiceEngine:
+        stt = _BrokenSTT()
+
+    core = _ProcessingCore("should not run")
+    runtime = WhatsAppAccountRuntimeRegistry().register(
+        "voice-account-fail",
+        core,
+        SimpleNamespace(
+            verify_token="voice-secret-fail",
+            session_ttl_hours=24,
+            allowed_jids=[],
+            reply_prefix="ELARA: ",
+            max_message_length=4096,
+            chunk_delay_ms=300,
+            voice_enabled=True,
+        ),
+    )
+    runtime.voice_engine = _FakeVoiceEngine()
+
+    result = asyncio.run(process_account_message(runtime, {
+        "chatId": "voice-chat",
+        "senderId": "voice-sender",
+        "type": "audio",
+        "text": "",
+        "mediaPath": str(tmp_path / "incoming.ogg"),
+    }))
+
+    assert result["error"] == "voice_transcription_failed"
+    assert core.calls == []
+
+
+class _FakeWorkerManager:
+    def __init__(self):
+        from pathlib import Path
+        from types import SimpleNamespace
+        self.workers = {}
+        self.started = set()
+        self.stopped = set()
+
+    def get_or_create(self, owner_id):
+        from pathlib import Path
+        from types import SimpleNamespace
+        if owner_id not in self.workers:
+            key = str(len(self.workers) + 1) * 64
+            config = SimpleNamespace(
+                host="127.0.0.1",
+                port=19000 + len(self.workers),
+                verify_token=f"verify-{owner_id}",
+                access_token=f"access-{owner_id}",
+                session_db=Path("/tmp") / key / "session.db",
+                media_dir=Path("/tmp") / key / "media",
+            )
+            self.workers[owner_id] = SimpleNamespace(worker=SimpleNamespace(config=config))
+        return self.workers[owner_id]
+
+    async def start_for_user(self, owner_id):
+        self.started.add(owner_id)
+        return True
+
+    async def stop_for_user(self, owner_id):
+        self.stopped.add(owner_id)
+        self.workers.pop(owner_id, None)
+        return True
+
+    def status_for_user(self, owner_id):
+        return {"running": owner_id in self.started}
+
+    async def stop_all(self):
+        self.workers.clear()
+        self.started.clear()
+
+
+@pytest.mark.asyncio
+async def test_account_service_provisions_isolated_worker_and_runtime(tmp_path):
+    from elara.channels.whatsapp.account_runtime import WhatsAppAccountService
+    from elara.channels.whatsapp.config import WhatsAppSettings
+
+    manager = _FakeWorkerManager()
+    cores = {}
+
+    def make_core(owner_id):
+        cores[owner_id] = _Core()
+        return cores[owner_id]
+
+    service = WhatsAppAccountService(
+        WhatsAppSettings(session_db=tmp_path / "shared" / "session.db",
+                         media_dir=tmp_path / "shared" / "media"),
+        make_core,
+        worker_manager=manager,
+    )
+
+    assert await service.start_for_user("member-a") is True
+    assert await service.start_for_user("member-b") is True
+    runtime_a = service.runtime_for_user("member-a")
+    runtime_b = service.runtime_for_user("member-b")
+
+    assert runtime_a is not None and runtime_b is not None
+    assert runtime_a.core is not runtime_b.core
+    assert runtime_a.settings.session_db != runtime_b.settings.session_db
+    assert runtime_a.settings.verify_token != runtime_b.settings.verify_token
+    assert runtime_a.settings.worker_port != runtime_b.settings.worker_port
+    assert service.registry.resolve_verify_token(runtime_a.settings.verify_token) is runtime_a
+    assert service.registry.resolve_verify_token(runtime_b.settings.verify_token) is runtime_b
+    assert manager.started == {"member-a", "member-b"}
+
+
+@pytest.mark.asyncio
+async def test_account_service_stop_revokes_webhook_route_before_worker(tmp_path):
+    from elara.channels.whatsapp.account_runtime import WhatsAppAccountService
+    from elara.channels.whatsapp.config import WhatsAppSettings
+
+    manager = _FakeWorkerManager()
+    service = WhatsAppAccountService(
+        WhatsAppSettings(session_db=tmp_path / "session.db"),
+        lambda _owner: _Core(),
+        worker_manager=manager,
+    )
+    await service.start_for_user("member-a")
+    token = service.runtime_for_user("member-a").settings.verify_token
+
+    assert await service.stop_for_user("member-a") is True
+    assert service.runtime_for_user("member-a") is None
+    assert service.registry.resolve_verify_token(token) is None
+    assert "member-a" in manager.stopped
+
+
+@pytest.mark.asyncio
+async def test_account_service_rolls_back_worker_if_core_creation_fails(tmp_path):
+    from elara.channels.whatsapp.account_runtime import WhatsAppAccountService
+    from elara.channels.whatsapp.config import WhatsAppSettings
+
+    manager = _FakeWorkerManager()
+
+    def fail_core(_owner):
+        raise RuntimeError("provider unavailable")
+
+    service = WhatsAppAccountService(
+        WhatsAppSettings(session_db=tmp_path / "session.db"),
+        fail_core,
+        worker_manager=manager,
+    )
+    with pytest.raises(RuntimeError, match="provider unavailable"):
+        await service.start_for_user("member-a")
+    assert service.runtime_for_user("member-a") is None
+    assert "member-a" in manager.stopped
+    assert service.registry.account_count == 0
+
+
+
+@pytest.mark.parametrize(
+    ("provider", "configured_language", "expected_language"),
+    [
+        ("faster-whisper", "", None),
+        ("faster-whisper", "ur", "ur"),
+        ("vosk", "", "en"),
+    ],
+)
+def test_account_voice_engine_uses_multilingual_auto_detection(
+    monkeypatch, provider, configured_language, expected_language
+):
+    import threading
+    from types import SimpleNamespace
+    import elara.voice.engine as voice_engine_module
+    from elara.channels.whatsapp.webhook import _account_voice_engine
+
+    captured = {}
+
+    class _FakeVoiceEngine:
+        def __init__(self, config):
+            captured["config"] = config
+
+    monkeypatch.setenv("ELARA_WHATSAPP_STT_PROVIDER", provider)
+    monkeypatch.setenv("ELARA_WHATSAPP_STT_LANGUAGE", configured_language)
+    monkeypatch.setattr(
+        voice_engine_module, "VoiceConfig",
+        lambda **kwargs: SimpleNamespace(**kwargs),
+    )
+    monkeypatch.setattr(voice_engine_module, "VoiceEngine", _FakeVoiceEngine)
+
+    runtime = SimpleNamespace(voice_engine=None, _voice_lock=threading.RLock())
+    engine = _account_voice_engine(runtime)
+
+    assert engine is runtime.voice_engine
+    assert captured["config"].stt_provider == provider
+    assert captured["config"].stt_language == expected_language
+
+
+
+def test_voice_note_without_downloaded_media_never_reaches_ai():
+    import asyncio
+    from types import SimpleNamespace
+    from elara.channels.whatsapp.webhook import process_account_message
+
+    core = _ProcessingCore("must not be called")
+    runtime = WhatsAppAccountRuntimeRegistry().register(
+        "voice-media-missing",
+        core,
+        SimpleNamespace(
+            verify_token="voice-media-secret",
+            session_ttl_hours=24,
+            allowed_jids=[],
+            reply_prefix="ELARA: ",
+            max_message_length=4096,
+            chunk_delay_ms=300,
+            voice_enabled=True,
+        ),
+    )
+
+    result = asyncio.run(process_account_message(runtime, {
+        "chatId": "voice-chat",
+        "senderId": "voice-sender",
+        "type": "audio",
+        "isVoiceNote": True,
+        "mediaDownloadError": True,
+        "text": "",
+    }))
+
+    assert result["error"] == "voice_media_download_failed"
+    assert core.calls == []

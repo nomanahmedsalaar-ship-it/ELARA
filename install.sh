@@ -20,7 +20,7 @@ trap 'on_error "$?" "${BASH_LINENO[0]}"' ERR
 # ============================================================================
 REPO_OWNER="nomanahmedsalaar-ship-it"
 REPO_NAME="ELARA"
-REPO_BRANCH="security/p0-milestone"
+REPO_BRANCH="implementation/m1-security-hardening"
 INSTALL_DIR="${ELARA_INSTALL_DIR:-$HOME/.local/share/elara}"
 BIN_DIR="${ELARA_BIN_DIR:-$HOME/.local/bin}"
 PYTHON_MIN_VERSION="3.14"
@@ -84,7 +84,7 @@ Usage: curl -fsSL $GITHUB_RAW/install.sh | bash [options]
 
 Options:
     --yes                 Non-interactive (assume yes to all prompts)
-    --with-voice          Install Piper TTS voice models
+    --with-voice          Install WhatsApp voice-note STT/TTS and Piper voice models
     --with-vision         Install Tesseract OCR
     --skip-system-deps    Skip system package installation (assume deps present)
     --skip-shell-rc       Don't modify shell RC files
@@ -284,7 +284,12 @@ install_elara() {
     log "Installing ELARA in development mode..."
     # shellcheck source=/dev/null
     source "$INSTALL_DIR/.venv/bin/activate"
-    pip install -e "$INSTALL_DIR" --quiet
+    local package_spec="$INSTALL_DIR"
+    if [[ "$WITH_VOICE" == true ]]; then
+        package_spec="${package_spec}[voice]"
+        log "Enabling WhatsApp voice-note STT/TTS dependencies..."
+    fi
+    pip install -e "$package_spec" --quiet
     ok "ELARA installed"
 }
 

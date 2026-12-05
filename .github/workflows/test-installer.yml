@@ -6,7 +6,7 @@ concurrency:
 
 on:
   push:
-    branches: [security/p0-milestone, main]
+    branches: [security/p0-milestone, implementation/m1-security-hardening, main]
     paths:
       - 'install.sh'
       - 'install.ps1'
