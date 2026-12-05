@@ -450,3 +450,70 @@ async def test_forward_to_webhook_retry_skips_chunks_already_sent(monkeypatch):
     assert client.sent == ["First", "second", "third"]
     assert worker_main._delivery_indices(key) == {0, 1, 2}
     worker_main._delivery_progress.pop(key, None)
+
+
+
+def test_delivery_progress_survives_worker_memory_restart(monkeypatch, tmp_path):
+    import sqlite3
+
+    from elara.channels.whatsapp import worker_main
+
+    monkeypatch.setenv("NEONIZE_MEDIA_DIR", str(tmp_path))
+    key = "private-chat-jid:private-message-id"
+    worker_main._delivery_progress.clear()
+    worker_main._mark_delivery_index(key, 0)
+    worker_main._mark_delivery_index(key, 2)
+
+    # Simulate a worker restart: all process-local state is lost.
+    worker_main._delivery_progress.clear()
+    assert worker_main._delivery_indices(key) == {0, 2}
+
+    db_path = tmp_path / "delivery_progress.sqlite3"
+    with sqlite3.connect(db_path) as connection:
+        stored = connection.execute(
+            "SELECT event_hash, delivered_indices FROM whatsapp_delivery_progress"
+        ).fetchall()
+    assert len(stored) == 1
+    assert key not in stored[0][0]
+    assert "private-chat-jid" not in stored[0][0]
+    assert stored[0][1] == "[0, 2]"
+
+
+def test_delivery_progress_database_expires_old_records(monkeypatch, tmp_path):
+    import sqlite3
+    import time
+
+    from elara.channels.whatsapp import worker_main
+
+    monkeypatch.setenv("NEONIZE_MEDIA_DIR", str(tmp_path))
+    key = "chat:old-event"
+    worker_main._delivery_progress.clear()
+    worker_main._mark_delivery_index(key, 1)
+
+    with sqlite3.connect(tmp_path / "delivery_progress.sqlite3") as connection:
+        connection.execute(
+            "UPDATE whatsapp_delivery_progress SET updated_at = ?",
+            (time.time() - worker_main._DELIVERY_PROGRESS_TTL_SECONDS - 1,),
+        )
+
+    worker_main._delivery_progress.clear()
+    assert worker_main._delivery_indices(key) == set()
+    with sqlite3.connect(tmp_path / "delivery_progress.sqlite3") as connection:
+        count = connection.execute(
+            "SELECT COUNT(*) FROM whatsapp_delivery_progress"
+        ).fetchone()[0]
+    assert count == 0
+
+
+def test_delivery_progress_uses_memory_fallback_when_database_unavailable(monkeypatch):
+    from elara.channels.whatsapp import worker_main
+
+    worker_main._delivery_progress.clear()
+
+    def unavailable():
+        raise OSError("disk unavailable")
+
+    monkeypatch.setattr(worker_main, "_open_delivery_db", unavailable)
+    key = "chat:temporary-event"
+    worker_main._mark_delivery_index(key, 3)
+    assert worker_main._delivery_indices(key) == {3}
