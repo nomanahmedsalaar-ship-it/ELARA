@@ -76,6 +76,10 @@ on:
       - "pyproject.toml"
   workflow_dispatch:
 
+concurrency:
+  group: api-auth-security-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
