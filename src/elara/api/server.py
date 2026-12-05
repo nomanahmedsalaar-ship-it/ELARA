@@ -327,6 +327,8 @@ from elara.api.help_routes import register_help_routes  # noqa: E402
 
 register_auth_routes(app)  # noqa: E402
 register_google_auth_routes(app)  # noqa: E402
+from elara.api.central_provider_routes import register_routes as register_central_provider_routes  # noqa: E402
+register_central_provider_routes(app)  # noqa: E402
 register_system_routes(app)  # noqa: E402
 register_agent_routes(app)  # noqa: E402
 register_improvement_routes(app)  # noqa: E402
