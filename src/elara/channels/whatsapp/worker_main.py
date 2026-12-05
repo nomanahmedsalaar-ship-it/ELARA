@@ -413,7 +413,7 @@ async def on_message(client: NewClient, event: MessageEv):
         if msg_type in ("image", "video", "document", "audio", "sticker"):
             # Download media
             try:
-                media_data = client.download_media(msg)
+                media_data = client.download_any(msg)
                 if media_data:
                     if not isinstance(media_data, (bytes, bytearray)) or not media_data:
                         raise ValueError("WhatsApp media download returned invalid data")
