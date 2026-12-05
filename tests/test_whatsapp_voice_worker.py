@@ -141,6 +141,25 @@ def test_inbound_media_download_uses_neonize_download_any():
     assert calls == [message]
 
 
+def test_inbound_voice_media_download_enforces_size_limit():
+    import pytest
+    from elara.channels.whatsapp.worker_main import (
+        MAX_WHATSAPP_INBOUND_VOICE_BYTES,
+        _download_message_media,
+    )
+
+    class Client:
+        def download_any(self, _message):
+            return b"x" * (MAX_WHATSAPP_INBOUND_VOICE_BYTES + 1)
+
+    with pytest.raises(ValueError, match="size limit"):
+        _download_message_media(
+            Client(),
+            object(),
+            max_bytes=MAX_WHATSAPP_INBOUND_VOICE_BYTES,
+        )
+
+
 def test_inbound_media_download_rejects_missing_or_invalid_media():
     import pytest
 
