@@ -251,3 +251,124 @@ async def test_on_message_marks_voice_media_download_failure(monkeypatch, tmp_pa
     assert forwarded[0]["mediaDownloadError"] is True
     assert "mediaPath" not in forwarded[0]
 
+
+
+@pytest.mark.asyncio
+async def test_forward_to_webhook_sends_voice_reply_without_duplicate_text(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    from elara.channels.whatsapp import worker_main
+
+    class Response:
+        status = 200
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return False
+
+        async def json(self):
+            return {
+                "status": "processed",
+                "voice_reply": True,
+                "response_audio": "encoded-audio",
+                "response_audio_format": "mp3",
+                "response": "Hello there",
+                "response_chunks": ["Hello", "there"],
+            }
+
+    class Session:
+        def __init__(self, **_kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return False
+
+        def post(self, *_args, **_kwargs):
+            return Response()
+
+    fake_aiohttp = SimpleNamespace(
+        ClientTimeout=lambda **_kwargs: object(),
+        ClientSession=Session,
+    )
+    monkeypatch.setitem(sys.modules, "aiohttp", fake_aiohttp)
+    sent_voice = []
+    sent_text = []
+    monkeypatch.setattr(
+        worker_main, "_send_voice_note",
+        lambda client, chat, audio, fmt: sent_voice.append((chat, audio, fmt)) or True,
+    )
+
+    class Client:
+        def send_message(self, chat_id, message):
+            sent_text.append((chat_id, message))
+
+    await worker_main.forward_to_webhook({"chatId": "self@s.whatsapp.net"}, Client())
+
+    assert sent_voice == [("self@s.whatsapp.net", "encoded-audio", "mp3")]
+    assert sent_text == []
+
+
+@pytest.mark.asyncio
+async def test_forward_to_webhook_falls_back_to_all_text_chunks_when_voice_send_fails(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    from elara.channels.whatsapp import worker_main
+
+    class Response:
+        status = 200
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return False
+
+        async def json(self):
+            return {
+                "status": "processed",
+                "voice_reply": True,
+                "response_audio": "encoded-audio",
+                "response": "First second",
+                "response_chunks": ["First", "second"],
+                "chunk_delay_ms": 0,
+            }
+
+    class Session:
+        def __init__(self, **_kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return False
+
+        def post(self, *_args, **_kwargs):
+            return Response()
+
+    fake_aiohttp = SimpleNamespace(
+        ClientTimeout=lambda **_kwargs: object(),
+        ClientSession=Session,
+    )
+    monkeypatch.setitem(sys.modules, "aiohttp", fake_aiohttp)
+    monkeypatch.setattr(worker_main, "_send_voice_note", lambda *_args: False)
+    sent_text = []
+
+    class Client:
+        def send_message(self, chat_id, message):
+            sent_text.append((chat_id, message))
+
+    await worker_main.forward_to_webhook({"chatId": "self@s.whatsapp.net"}, Client())
+
+    assert sent_text == [
+        ("self@s.whatsapp.net", "First"),
+        ("self@s.whatsapp.net", "second"),
+    ]
+
