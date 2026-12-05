@@ -52,6 +52,8 @@ logger = logging.getLogger("neonize.worker")
 # Global client instance
 _client: Optional[NewClient] = None
 _is_connected = False  # True only after the WhatsApp ConnectedEv arrives
+_last_disconnected_at: Optional[float] = None
+_RECONNECT_GRACE_SECONDS = 120
 _app: Optional[web.Application] = None
 _runner: Optional[web.AppRunner] = None
 _shutdown_event = asyncio.Event()
@@ -103,6 +105,9 @@ async def health_handler(request: web.Request) -> web.Response:
         state = "connected"
     elif qr_ready:
         state = "waiting_for_qr"
+    elif _last_disconnected_at is not None:
+        elapsed = max(0.0, time.monotonic() - _last_disconnected_at)
+        state = "reconnecting" if elapsed < _RECONNECT_GRACE_SECONDS else "disconnected"
     else:
         state = "connecting"
     return web.json_response({
@@ -312,19 +317,19 @@ def _clear_qr_state() -> None:
 
 
 async def on_connected(_client: NewClient, event: ConnectedEv):
-    global _is_connected
-    # Publish connection and QR invalidation together with respect to QR readers.
+    global _is_connected, _last_disconnected_at
     _is_connected = True
+    _last_disconnected_at = None
     _clear_qr_state()
     logger.info("WhatsApp connected; pairing QR invalidated")
 
 
 async def on_disconnected(_client: NewClient, event: DisconnectedEv):
-    global _is_connected
+    global _is_connected, _last_disconnected_at
     _is_connected = False
-    # A QR from the previous connection attempt must not survive a disconnect.
+    _last_disconnected_at = time.monotonic()
     _clear_qr_state()
-    logger.warning("WhatsApp disconnected: %s", event)
+    logger.warning("WhatsApp disconnected; reconnect grace started: %s", event)
 
 
 async def on_pair_status(_client: NewClient, event: PairStatusEv):
