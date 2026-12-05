@@ -604,38 +604,45 @@ def _websocket_identity(websocket: WebSocket) -> dict[str, Any] | None:
 
 @app.websocket("/ws/live")
 async def live(websocket: WebSocket) -> None:
-    if _websocket_identity(websocket) is None:
+    identity = _websocket_identity(websocket)
+    if identity is None:
         await websocket.close(code=4401, reason="Authentication required")
         return
     await websocket.accept()
-    settings = ElaraSettings.from_environment()
-
-    if not settings.gemini_api_key:
-        await websocket.send_json({
-            "type": "error",
-            "code": "GEMINI_NOT_CONFIGURED",
-            "message": "Gemini API key is not configured",
-        })
-        await websocket.close(code=1011)
-        return
-
-    from google import genai
-    from google.genai import types
-
-    client = genai.Client(api_key=settings.gemini_api_key)
-    config = types.LiveConnectConfig(
-        response_modalities=["AUDIO"],
-        speech_config={"voice_config": {"prebuilt_voice_config": {"voice_name": "Kore"}}},
-        system_instruction=(
-            "You are ELARA. Reply in fluent, concise Roman Urdu. "
-            "Use Latin script. Preserve code, commands, file paths and "
-            "JSON exactly."
-        ),
-        input_audio_transcription=types.AudioTranscriptionConfig(),
-        output_audio_transcription=types.AudioTranscriptionConfig(),
-    )
 
     try:
+        # Live voice is Gemini-backed, but its credentials must come from the
+        # centrally managed vault, never from process-wide environment secrets.
+        # The user ID is used only to build a private settings/memory namespace.
+        settings = _central_provider_store.build_user_settings(
+            str(identity["sub"]),
+            ElaraSettings.from_environment(),
+        )
+        if not settings.gemini_api_key:
+            await websocket.send_json({
+                "type": "error",
+                "code": "GEMINI_NOT_CONFIGURED",
+                "message": "Gemini Live is not configured by the ELARA administrator",
+            })
+            await websocket.close(code=1011)
+            return
+
+        from google import genai
+        from google.genai import types
+
+        client = genai.Client(api_key=settings.gemini_api_key)
+        config = types.LiveConnectConfig(
+            response_modalities=["AUDIO"],
+            speech_config={"voice_config": {"prebuilt_voice_config": {"voice_name": "Kore"}}},
+            system_instruction=(
+                "You are ELARA. Reply in fluent, concise Roman Urdu. "
+                "Use Latin script. Preserve code, commands, file paths and "
+                "JSON exactly."
+            ),
+            input_audio_transcription=types.AudioTranscriptionConfig(),
+            output_audio_transcription=types.AudioTranscriptionConfig(),
+        )
+
         async with client.aio.live.connect(
             model=settings.gemini_live_model,
             config=config,
@@ -718,7 +725,7 @@ async def live(websocket: WebSocket) -> None:
             await websocket.send_json({
                 "type": "error",
                 "code": "GEMINI_QUOTA_EXHAUSTED" if is_quota_error else "LIVE_SESSION_FAILED",
-                "message": error_text,
+                "message": "The live voice session could not be completed. Please try again.",
             })
         except Exception:
             pass
