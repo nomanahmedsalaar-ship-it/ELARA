@@ -6,28 +6,37 @@ import logging
 import time
 from datetime import datetime, timezone
 from typing import Any
+import threading
 
-from fastapi import FastAPI, HTTPException, status
+from fastapi import FastAPI, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
 from elara.agents.registry import AgentRegistry
+from elara.api.auth_routes import get_current_user
 from elara.events import AgentMoved, get_event_bus
 
 logger = logging.getLogger("elara.api.agents")
 
 # ---------------------------------------------------------------------------
-# Global agent store + EventBus
+# Per-account agent registries + shared event bus
 # ---------------------------------------------------------------------------
 
-_agent_registry: AgentRegistry | None = None
+_agent_registries: dict[str, AgentRegistry] = {}
+_agent_registry_lock = threading.RLock()
 _event_bus = get_event_bus()
 
 
-def _get_registry() -> AgentRegistry:
-    global _agent_registry
-    if _agent_registry is None:
-        _agent_registry = AgentRegistry()
-    return _agent_registry
+def _get_registry(owner_id: str) -> AgentRegistry:
+    """Return a registry isolated to one authenticated account."""
+    owner = str(owner_id or "").strip()
+    if not owner:
+        raise ValueError("Authenticated account ID is required")
+    with _agent_registry_lock:
+        registry = _agent_registries.get(owner)
+        if registry is None:
+            registry = AgentRegistry()
+            _agent_registries[owner] = registry
+        return registry
 
 
 def _emit_agent_moved(agent_id: str, x: float, y: float) -> None:
@@ -101,9 +110,10 @@ class MoveResponse(BaseModel):
 
 def register_routes(app: FastAPI) -> None:
     @app.get("/v1/agents/positions", response_model=PositionsResponse)
-    def list_agent_positions() -> PositionsResponse:
-        """Return current positions and statuses of all tracked agents."""
-        reg = _get_registry()
+    def list_agent_positions(request: Request) -> PositionsResponse:
+        """Return positions belonging only to the authenticated account."""
+        identity = get_current_user(request)
+        reg = _get_registry(str(identity["sub"]))
         # Ensure the registry has an agents dict (AgentRegistry may differ)
         agents_data = []
         if hasattr(reg, "_agents"):
@@ -145,23 +155,24 @@ def register_routes(app: FastAPI) -> None:
         )
 
     @app.post("/v1/agents/move", response_model=MoveResponse)
-    def move_agent(request: AgentMoveRequest) -> MoveResponse:
-        """Update an agent's position on the 2D map."""
-        reg = _get_registry()
+    def move_agent(body: AgentMoveRequest, request: Request) -> MoveResponse:
+        """Update an agent position inside the authenticated account only."""
+        identity = get_current_user(request)
+        reg = _get_registry(str(identity["sub"]))
         agents = getattr(reg, "_agents", {})
-        if request.agent_id not in agents:
+        if body.agent_id not in agents:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Agent not found",
             )
-        agents[request.agent_id]["x"] = request.x
+        agents[body.agent_id]["x"] = request.x
         agents[request.agent_id]["y"] = request.y
         agents[request.agent_id]["last_seen"] = time.time()
         agents[request.agent_id]["status"] = "moving"
-        logger.debug("Moved agent %s to (%.2f, %.2f)", request.agent_id, request.x, request.y)
+        logger.debug("Moved agent %s to (%.2f, %.2f)", body.agent_id, body.x, body.y)
         return MoveResponse(
-            agent_id=request.agent_id,
-            x=request.x,
-            y=request.y,
+            agent_id=body.agent_id,
+            x=body.x,
+            y=body.y,
             status="moving",
         )
