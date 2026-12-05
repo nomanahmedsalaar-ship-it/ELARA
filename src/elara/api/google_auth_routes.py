@@ -1,0 +1,241 @@
+"""Google OAuth and email OTP verification for ELARA account sign-in."""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import os
+import secrets
+import smtplib
+import sqlite3
+import time
+from email.message import EmailMessage
+from urllib.parse import urlencode
+from datetime import datetime, timezone
+
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import RedirectResponse
+from pydantic import BaseModel, Field
+
+from elara.api import auth_routes as auth
+
+
+def _db() -> sqlite3.Connection:
+    connection = auth._connect_users_db()
+    connection.execute(
+        """CREATE TABLE IF NOT EXISTS oauth_states (
+            state_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL
+        )"""
+    )
+    connection.execute(
+        """CREATE TABLE IF NOT EXISTS email_otps (
+            challenge_id TEXT PRIMARY KEY, email TEXT NOT NULL,
+            code_salt TEXT NOT NULL, code_hash TEXT NOT NULL,
+            expires_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+            consumed INTEGER NOT NULL DEFAULT 0
+        )"""
+    )
+    connection.commit()
+    return connection
+
+
+def _required_env(name: str) -> str:
+    value = os.environ.get(name, "").strip()
+    if not value:
+        raise HTTPException(status_code=503, detail=f"{name} is not configured")
+    return value
+
+
+def _send_otp(email: str, code: str) -> None:
+    host = _required_env("ELARA_SMTP_HOST")
+    username = _required_env("ELARA_SMTP_USERNAME")
+    password = _required_env("ELARA_SMTP_PASSWORD")
+    sender = os.environ.get("ELARA_SMTP_FROM", username).strip()
+    port = int(os.environ.get("ELARA_SMTP_PORT", "587"))
+    message = EmailMessage()
+    message["Subject"] = "Your ELARA sign-in code"
+    message["From"] = sender
+    message["To"] = email
+    message.set_content(
+        f"Your ELARA verification code is {code}. "
+        "It expires in 10 minutes. If you did not request this, ignore this email."
+    )
+    with smtplib.SMTP(host, port, timeout=15) as smtp:
+        smtp.ehlo()
+        smtp.starttls()
+        smtp.ehlo()
+        smtp.login(username, password)
+        smtp.send_message(message)
+
+
+def register_google_auth_routes(app: FastAPI) -> None:
+    @app.get("/v1/auth/google/start")
+    def google_start():
+        client_id = _required_env("ELARA_GOOGLE_CLIENT_ID")
+        redirect_uri = _required_env("ELARA_GOOGLE_REDIRECT_URI")
+        state = secrets.token_urlsafe(32)
+        connection = _db()
+        try:
+            connection.execute(
+                "INSERT INTO oauth_states(state_hash, expires_at) VALUES (?, ?)",
+                (hashlib.sha256(state.encode()).hexdigest(), int(time.time()) + 600),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+        params = urlencode({
+            "client_id": client_id,
+            "redirect_uri": redirect_uri,
+            "response_type": "code",
+            "scope": "openid email profile",
+            "state": state,
+            "prompt": "select_account",
+        })
+        return RedirectResponse(
+            f"https://accounts.google.com/o/oauth2/v2/auth?{params}",
+            status_code=302,
+        )
+
+    @app.get("/v1/auth/google/callback")
+    def google_callback(
+        code: str = Query(min_length=1),
+        state: str = Query(min_length=20),
+        error: str | None = None,
+    ):
+        if error:
+            raise HTTPException(status_code=401, detail="Google sign-in was cancelled")
+        state_hash = hashlib.sha256(state.encode()).hexdigest()
+        connection = _db()
+        try:
+            row = connection.execute(
+                "SELECT expires_at FROM oauth_states WHERE state_hash=?",
+                (state_hash,),
+            ).fetchone()
+            if row is None or row["expires_at"] < int(time.time()):
+                raise HTTPException(status_code=400, detail="Invalid or expired OAuth state")
+            connection.execute("DELETE FROM oauth_states WHERE state_hash=?", (state_hash,))
+            connection.commit()
+        finally:
+            connection.close()
+
+        client_id = _required_env("ELARA_GOOGLE_CLIENT_ID")
+        client_secret = _required_env("ELARA_GOOGLE_CLIENT_SECRET")
+        redirect_uri = _required_env("ELARA_GOOGLE_REDIRECT_URI")
+        try:
+            import requests
+            token_response = requests.post(
+                "https://oauth2.googleapis.com/token",
+                data={
+                    "code": code,
+                    "client_id": client_id,
+                    "client_secret": client_secret,
+                    "redirect_uri": redirect_uri,
+                    "grant_type": "authorization_code",
+                },
+                timeout=15,
+            )
+            token_response.raise_for_status()
+            id_token = token_response.json()["id_token"]
+            identity_response = requests.get(
+                "https://oauth2.googleapis.com/tokeninfo",
+                params={"id_token": id_token},
+                timeout=15,
+            )
+            identity_response.raise_for_status()
+            identity = identity_response.json()
+        except Exception as exc:
+            raise HTTPException(status_code=401, detail="Google identity verification failed") from exc
+
+        if identity.get("aud") != client_id:
+            raise HTTPException(status_code=401, detail="Google token audience mismatch")
+        if identity.get("iss") not in {"accounts.google.com", "https://accounts.google.com"}:
+            raise HTTPException(status_code=401, detail="Invalid Google token issuer")
+        try:
+            if int(identity.get("exp", "0")) <= int(time.time()):
+                raise ValueError("expired")
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=401, detail="Expired or invalid Google token") from exc
+        email = str(identity.get("email", "")).strip().lower()
+        if not email or identity.get("email_verified") not in {"true", True}:
+            raise HTTPException(status_code=403, detail="A verified Google email is required")
+
+        _send_otp(email, (code := f"{secrets.randbelow(1_000_000):06d}"))
+        challenge_id = secrets.token_urlsafe(32)
+        salt = secrets.token_hex(16)
+        code_hash = hashlib.pbkdf2_hmac("sha256", code.encode(), salt.encode(), 200_000).hex()
+        connection = _db()
+        try:
+            connection.execute(
+                """INSERT INTO email_otps
+                   (challenge_id,email,code_salt,code_hash,expires_at)
+                   VALUES (?,?,?,?,?)""",
+                (hashlib.sha256(challenge_id.encode()).hexdigest(), email,
+                 salt, code_hash, int(time.time()) + 600),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+        return {
+            "status": "otp_required",
+            "challenge_id": challenge_id,
+            "email": email,
+            "expires_in": 600,
+        }
+
+    class VerifyOTPRequest(BaseModel):
+        challenge_id: str = Field(min_length=20, max_length=128)
+        code: str = Field(pattern=r"^\d{6}$")
+
+    @app.post("/v1/auth/google/verify-otp", response_model=auth.TokenResponse)
+    def verify_google_otp(body: VerifyOTPRequest):
+        challenge_hash = hashlib.sha256(body.challenge_id.encode()).hexdigest()
+        connection = _db()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT * FROM email_otps WHERE challenge_id=?",
+                (challenge_hash,),
+            ).fetchone()
+            if (
+                row is None or row["consumed"] or row["expires_at"] < int(time.time())
+                or row["attempts"] >= 5
+            ):
+                raise HTTPException(status_code=401, detail="OTP challenge is invalid or expired")
+            supplied_hash = hashlib.pbkdf2_hmac(
+                "sha256", body.code.encode(), row["code_salt"].encode(), 200_000
+            ).hex()
+            if not hmac.compare_digest(supplied_hash, row["code_hash"]):
+                connection.execute(
+                    "UPDATE email_otps SET attempts=attempts+1 WHERE challenge_id=?",
+                    (challenge_hash,),
+                )
+                connection.commit()
+                raise HTTPException(status_code=401, detail="Incorrect verification code")
+            connection.execute(
+                "UPDATE email_otps SET consumed=1 WHERE challenge_id=?",
+                (challenge_hash,),
+            )
+            connection.commit()
+            email = row["email"]
+        finally:
+            connection.close()
+
+        auth._ensure_users_loaded()
+        with auth._users_lock:
+            user = auth._users.get(email)
+            if user is None:
+                user = {
+                    "email": email,
+                    "password": auth._hash_password(secrets.token_urlsafe(48)),
+                    "role": "reader",
+                    "name": email.split("@")[0],
+                    "created_at": datetime.now(timezone.utc).isoformat(),
+                }
+                auth._persist_user(user)
+                auth._users[email] = user
+        token = auth._create_access_token(email, user["role"])
+        return auth.TokenResponse(
+            access_token=token,
+            role=user["role"],
+            email=email,
+            name=user.get("name", email),
+        )
