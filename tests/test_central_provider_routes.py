@@ -78,7 +78,7 @@ def test_admin_can_configure_shared_provider_without_secret_readback(monkeypatch
 
 
 def test_admin_can_remove_shared_provider(monkeypatch, tmp_path):
-    client, store = _client(monkeypatch)
+    client, store = _client(monkeypatch, tmp_path)
     store.set_provider("gemini", {"api_key": "secret"})
     response = client.delete("/v1/admin/provider/gemini", headers=_headers("admin"))
     assert response.status_code == 200
