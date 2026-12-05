@@ -864,6 +864,9 @@ async def test_voice_webhook_result_survives_runtime_restart_in_private_sidecar(
     assert len(files) == 1
     assert files[0].read_bytes() == audio
     assert files[0].stat().st_mode & 0o777 == 0o600
+    if __import__("os").name == "posix":
+        assert media_dir.stat().st_mode & 0o777 == 0o700
+        assert (media_dir / "webhook_idempotency.sqlite3").stat().st_mode & 0o777 == 0o600
 
 @pytest.mark.asyncio
 async def test_voice_webhook_cache_does_not_cross_account_directories(tmp_path):
