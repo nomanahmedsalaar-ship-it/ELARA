@@ -212,3 +212,60 @@ def test_non_admin_cannot_list_or_disable_accounts(monkeypatch, tmp_path):
         "/v1/admin/users/disable", headers=headers,
         json={"email": "admin@example.com"},
     ).status_code == 403
+
+
+
+def test_admin_can_preview_and_prepare_account_deletion_without_purging(monkeypatch, tmp_path):
+    import pytest
+    from fastapi import HTTPException
+    from elara.api import auth_routes as auth
+    from elara.security.account_backup import AccountBackupManager
+
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_JWT_SECRET", "test-jwt-secret-for-deletion-preparation")
+    monkeypatch.setattr(auth, "_users_loaded", False)
+    monkeypatch.setattr(auth, "_users", {})
+    auth._get_or_create_google_user("admin@example.com", "Admin")
+    auth._get_or_create_google_user("member@example.com", "Member")
+
+    member_data = AccountBackupManager(tmp_path).account_path("member@example.com")
+    member_data.mkdir(parents=True)
+    private_file = member_data / "memory.json"
+    private_file.write_text('{"private":"keep"}', encoding="utf-8")
+
+    client = _client()
+    admin_token = auth._create_access_token("admin@example.com", "admin")
+    member_token = auth._create_access_token("member@example.com", "reader")
+    headers = {"Authorization": f"Bearer {admin_token}"}
+
+    preview = client.get(
+        "/v1/admin/users/deletion-preview",
+        params={"email": "member@example.com"},
+        headers=headers,
+    )
+    assert preview.status_code == 200
+    assert preview.json()["personal_data"]["files"] == 1
+    assert preview.json()["purge_performed"] is False
+
+    prepared = client.post(
+        "/v1/admin/users/prepare-deletion",
+        headers=headers,
+        json={"email": "member@example.com"},
+    )
+    assert prepared.status_code == 200
+    assert prepared.json()["prepared"] is True
+    assert prepared.json()["account_data_preserved"] is True
+    assert prepared.json()["purge_performed"] is False
+    assert private_file.read_text(encoding="utf-8") == '{"private":"keep"}'
+
+    with pytest.raises(HTTPException) as revoked:
+        auth.validate_active_user_claims(auth._decode_access_token(member_token))
+    assert revoked.value.status_code == 403
+    connection = auth._connect_users_db()
+    try:
+        status = connection.execute(
+            "SELECT account_status FROM users WHERE email='member@example.com'"
+        ).fetchone()["account_status"]
+    finally:
+        connection.close()
+    assert status == "deletion_pending"
