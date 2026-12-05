@@ -24,6 +24,7 @@ on:
       - "src/elara/channels/whatsapp/__init__.py"
       - "tests/test_whatsapp_worker_manager.py"
       - "tests/test_whatsapp_recovery.py"
+      - "tests/test_whatsapp_live_readiness.py"
       - "tests/test_whatsapp_channel.py"
       - "tests/test_whatsapp_account_runtime.py"
       - "src/elara/tasks/**"
@@ -61,6 +62,7 @@ on:
       - "src/elara/channels/whatsapp/__init__.py"
       - "tests/test_whatsapp_worker_manager.py"
       - "tests/test_whatsapp_recovery.py"
+      - "tests/test_whatsapp_live_readiness.py"
       - "tests/test_whatsapp_channel.py"
       - "tests/test_whatsapp_account_runtime.py"
       - "src/elara/api/onboarding_whatsapp.py"
@@ -91,7 +93,7 @@ jobs:
       - name: Install ELARA and test dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e .
+          python -m pip install -e ".[whatsapp]"
           python -m pip install pytest pytest-asyncio
       - name: Run API authentication security regressions
         env:
@@ -110,6 +112,7 @@ jobs:
           tests/test_whatsapp_account_runtime.py
           tests/test_whatsapp_worker_manager.py
           tests/test_whatsapp_recovery.py
+          tests/test_whatsapp_live_readiness.py
           tests/test_whatsapp_onboarding_auth.py
           tests/test_tool_executor.py
           tests/test_safety_policy.py
