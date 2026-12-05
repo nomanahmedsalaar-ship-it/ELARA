@@ -135,6 +135,52 @@ async def test_user_stop_removes_auto_start_opt_in(tmp_path):
     assert await service.restore_opted_in_accounts() == {"restored": 0, "failed": 0}
 
 
+@pytest.mark.asyncio
+async def test_supervisor_restarts_worker_after_whatsapp_disconnect_grace(tmp_path, monkeypatch):
+    import asyncio
+    from elara.channels.whatsapp.worker import WorkerSupervisor
+
+    settings = WhatsAppSettings(
+        enabled=True,
+        worker_port=19080,
+        access_token="test-access-token",
+        verify_token="test-verify-token",
+        session_db=tmp_path / "session.db",
+        media_dir=tmp_path / "media",
+        health_check_interval_seconds=0,
+    )
+    supervisor = WorkerSupervisor(settings)
+    supervisor._running = True
+    supervisor._health_check_interval = 0
+    restarts = []
+
+    async def health_check():
+        return {
+            "healthy": True,
+            "worker_info": {"connection_state": "disconnected", "connected": False},
+        }
+
+    def restart():
+        restarts.append(True)
+        supervisor._running = False
+        return True
+
+    monkeypatch.setattr(supervisor.worker, "health_check", health_check)
+    monkeypatch.setattr(supervisor.worker, "should_restart", lambda: True)
+    monkeypatch.setattr(supervisor.worker, "stop", lambda: True)
+    monkeypatch.setattr(supervisor.worker, "start", restart)
+
+    async def no_wait(_seconds):
+        supervisor._running = False
+
+    monkeypatch.setattr(asyncio, "sleep", no_wait)
+
+    await supervisor._monitor_loop()
+
+    assert restarts == [True]
+    assert supervisor.status["health"]["reason"] == "whatsapp_disconnected"
+
+
 def test_opt_in_database_has_private_permissions_on_posix(tmp_path):
     import os
 
