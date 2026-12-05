@@ -29,6 +29,42 @@ $ErrorActionPreference = "Stop"
 $Owner = "nomanahmedsalaar-ship-it"
 $Repo = "ELARA"
 $Branch = "implementation/m1-security-hardening"
+
+function Refresh-ProcessPath {
+    $machinePath = [Environment]::GetEnvironmentVariable("Path", "Machine")
+    $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+    $env:Path = @($machinePath, $userPath) -join ";"
+}
+
+function Ensure-WindowsDependency {
+    param(
+        [Parameter(Mandatory = $true)][string]$CommandName,
+        [Parameter(Mandatory = $true)][string]$PackageId,
+        [Parameter(Mandatory = $true)][string]$DisplayName
+    )
+
+    if (Get-Command $CommandName -ErrorAction SilentlyContinue) { return }
+    if ($SkipSystemDeps) {
+        throw "$DisplayName is required but missing. Install it manually or rerun without -SkipSystemDeps."
+    }
+
+    $winget = Get-Command winget -ErrorAction SilentlyContinue
+    if (-not $winget) {
+        throw "$DisplayName is required but missing, and winget is unavailable. Install $DisplayName manually, then rerun install.ps1."
+    }
+
+    Write-Host "Installing missing dependency: $DisplayName"
+    & $winget.Source install --id $PackageId --exact --silent --accept-package-agreements --accept-source-agreements
+    if ($LASTEXITCODE -ne 0) {
+        throw "winget could not install $DisplayName (exit code $LASTEXITCODE). Install it manually and rerun."
+    }
+
+    Refresh-ProcessPath
+    if (-not (Get-Command $CommandName -ErrorAction SilentlyContinue)) {
+        throw "$DisplayName was installed, but $CommandName is not available in this terminal yet. Open a new PowerShell window and rerun install.ps1."
+    }
+}
+
 if ($Help) { Get-Help $MyInvocation.MyCommand.Path -Detailed; exit 0 }
 if ($Uninstall) {
     if (-not $Yes) {
@@ -46,6 +82,8 @@ if ($Uninstall) {
     Write-Host "ELARA application removed. User data outside the install directory was preserved."
     exit 0
 }
+Ensure-WindowsDependency -CommandName "git" -PackageId "Git.Git" -DisplayName "Git"
+Ensure-WindowsDependency -CommandName "python" -PackageId "Python.Python.3.14" -DisplayName "Python 3.14"
 $python = Get-Command python -ErrorAction SilentlyContinue
 if (-not $python) { throw "Python 3.14 is required. Install it from https://www.python.org/downloads/ and enable Add to PATH." }
 $version = & $python.Source -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')"
