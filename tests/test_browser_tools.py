@@ -579,11 +579,12 @@ class TestBrowserSessionPathSafety:
 
     def test_rejects_absolute_storage_path_outside_browser_root(self, tmp_path) -> None:
         tool = BrowserSessionTool()
-        result = tool.execute(
-            action="create",
-            session_id="safe-session",
-            storage_path=str(tmp_path / "outside"),
-        )
+        with browser_execution_context("user-a"):
+            result = tool.execute(
+                action="create",
+                session_id="safe-session",
+                storage_path=str(tmp_path / "outside"),
+            )
         assert result.success is False
         assert "inside .elara_browser_sessions" in (result.error or "")
 
@@ -608,10 +609,6 @@ class TestBrowserSessionUserIsolation:
 
         with browser_execution_context("user-a@example.test"):
             close_session("default")
-            assert (user_a_session.storage_path, user_a_session.session_id) == (
-                user_a_session.storage_path,
-                "default",
-            )
         with browser_execution_context("user-b@example.test"):
             assert get_or_create_session("default") is user_b_session
             close_session("default")
@@ -619,3 +616,24 @@ class TestBrowserSessionUserIsolation:
     def test_browser_session_requires_authenticated_identity(self) -> None:
         with pytest.raises(ValueError, match="Authenticated user identity is required"):
             get_or_create_session("default")
+
+
+class TestBrowserSessionExecutorIdentity:
+    def test_executor_requires_and_passes_authenticated_user(self) -> None:
+        from elara.tools.executor import ToolExecutor
+        from elara.tools.registry import ToolRegistry
+
+        registry = ToolRegistry()
+        registry.register(BrowserSessionTool())
+        executor = ToolExecutor(registry)
+
+        denied = executor.execute("browser_session", {"action": "list"})
+        assert denied.success is False
+        assert "Authenticated user identity is required" in (denied.error or "")
+
+        allowed = executor.execute(
+            "browser_session",
+            {"action": "list"},
+            user_id="user-a@example.test",
+        )
+        assert allowed.success is True
