@@ -131,3 +131,17 @@ def test_restore_rejects_duplicate_zip_paths(tmp_path):
         AccountBackupManager(tmp_path).restore_backup(
             account, "correct horse battery", encrypted
         )
+
+
+
+def test_inventory_rejects_symlinked_account_directory(tmp_path):
+    manager = AccountBackupManager(tmp_path)
+    outside = tmp_path / "outside-account"
+    outside.mkdir()
+    (outside / "secret.txt").write_text("outside", encoding="utf-8")
+    manager.users_root.mkdir(parents=True)
+    manager.account_path("alice@example.com").symlink_to(
+        outside, target_is_directory=True
+    )
+    with pytest.raises(AccountBackupError, match="Account data directory cannot be a symlink"):
+        manager.inventory("alice@example.com")
