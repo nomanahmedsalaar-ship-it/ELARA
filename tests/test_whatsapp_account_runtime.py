@@ -496,6 +496,112 @@ def test_voice_note_without_downloaded_media_never_reaches_ai():
     assert result["error"] == "voice_media_download_failed"
     assert core.calls == []
 
+
+def test_ordinary_audio_attachment_is_not_transcribed_or_replied_to_with_voice(tmp_path):
+    import asyncio
+    from types import SimpleNamespace
+    from elara.channels.whatsapp.webhook import process_account_message
+
+    class _UnexpectedSTT:
+        def transcribe_file(self, *_args, **_kwargs):
+            raise AssertionError("ordinary audio attachment must not enter voice-note STT")
+
+    class _VoiceEngine:
+        stt = _UnexpectedSTT()
+
+        def synthesize_speech(self, *_args, **_kwargs):
+            raise AssertionError("ordinary audio attachment must not trigger voice TTS")
+
+    core = _ProcessingCore("I received an audio attachment.")
+    runtime = WhatsAppAccountRuntimeRegistry().register(
+        "ordinary-audio-account",
+        core,
+        SimpleNamespace(
+            verify_token="ordinary-audio-secret",
+            session_ttl_hours=24,
+            allowed_jids=[],
+            reply_prefix="ELARA: ",
+            max_message_length=4096,
+            chunk_delay_ms=300,
+            voice_enabled=True,
+        ),
+    )
+    runtime.voice_engine = _VoiceEngine()
+
+    result = asyncio.run(process_account_message(runtime, {
+        "chatId": "audio-chat",
+        "senderId": "audio-sender",
+        "type": "audio",
+        "isVoiceNote": False,
+        "text": "",
+        "mediaPath": str(tmp_path / "music.mp3"),
+    }))
+
+    assert result["status"] == "processed"
+    assert result.get("voice_reply") is None
+    assert core.calls[0]["message"] == f"[Audio: {tmp_path / 'music.mp3'}] "
+
+
+def test_voice_note_transcript_is_used_for_approval_and_memory(tmp_path):
+    import asyncio
+    from types import SimpleNamespace
+    from elara.channels.whatsapp.webhook import process_account_message
+
+    class _STT:
+        def transcribe_file(self, _path, language=None):
+            assert language is None
+            return "please remember this and approve the request"
+
+    class _VoiceEngine:
+        stt = _STT()
+
+    class _ApprovalBridge:
+        def __init__(self):
+            self.checked = []
+
+        def check_reply(self, text, *_args):
+            self.checked.append(text)
+            return SimpleNamespace(matched=False)
+
+    class _MemoryCore(_ProcessingCore):
+        def __init__(self):
+            super().__init__("Noted.")
+            self.remembered = []
+
+        def auto_remember(self, user_text, response_text):
+            self.remembered.append((user_text, response_text))
+
+    core = _MemoryCore()
+    runtime = WhatsAppAccountRuntimeRegistry().register(
+        "voice-transcript-account",
+        core,
+        SimpleNamespace(
+            verify_token="voice-transcript-secret",
+            session_ttl_hours=24,
+            allowed_jids=[],
+            reply_prefix="ELARA: ",
+            max_message_length=4096,
+            chunk_delay_ms=300,
+            voice_enabled=True,
+        ),
+    )
+    runtime.voice_engine = _VoiceEngine()
+    runtime.approvals = _ApprovalBridge()
+
+    result = asyncio.run(process_account_message(runtime, {
+        "chatId": "transcript-chat",
+        "senderId": "transcript-sender",
+        "type": "audio",
+        "isVoiceNote": True,
+        "text": "",
+        "mediaPath": str(tmp_path / "voice.ogg"),
+    }))
+
+    transcript = "please remember this and approve the request"
+    assert result["status"] == "processed"
+    assert runtime.approvals.checked == [transcript]
+    assert core.remembered == [(transcript, "Noted.")]
+
 @pytest.mark.asyncio
 async def test_token_routed_webhook_completes_voice_note_round_trip(tmp_path):
     import base64
