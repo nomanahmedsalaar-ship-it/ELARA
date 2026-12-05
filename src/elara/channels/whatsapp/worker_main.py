@@ -56,6 +56,7 @@ _latest_qr: Optional[str] = None  # Base64 PNG
 _sent_message_ids: set[str] = set()  # Track ELARA's own replies to avoid loops
 _delivery_progress: dict[str, tuple[float, set[int]]] = {}
 _delivery_progress_lock = threading.Lock()
+_delivery_async_locks: dict[str, asyncio.Lock] = {}
 _DELIVERY_PROGRESS_TTL_SECONDS = 3600
 _DELIVERY_PROGRESS_MAX_ENTRIES = 512
 _qr_lock = threading.Lock()
@@ -621,7 +622,7 @@ def _mark_delivery_index(key: str, index: int) -> None:
             _delivery_progress.pop(oldest, None)
 
 
-async def forward_to_webhook(payload: dict, client=None):
+async def _forward_to_webhook_once(payload: dict, client=None):
     """Forward message to FastAPI webhook endpoint and send response back."""
     import aiohttp
     import json
@@ -712,6 +713,26 @@ async def forward_to_webhook(payload: dict, client=None):
 
     except Exception as e:
         logger.error("Webhook forward failed: %s", e)
+
+
+
+async def forward_to_webhook(payload: dict, client=None):
+    """Serialize retries for the same inbound WhatsApp event."""
+    key = _delivery_key(payload)
+    if not key:
+        return await _forward_to_webhook_once(payload, client)
+    with _delivery_progress_lock:
+        lock = _delivery_async_locks.get(key)
+        if lock is None:
+            lock = asyncio.Lock()
+            _delivery_async_locks[key] = lock
+        while len(_delivery_async_locks) > _DELIVERY_PROGRESS_MAX_ENTRIES:
+            oldest = next(iter(_delivery_async_locks))
+            if oldest == key:
+                break
+            _delivery_async_locks.pop(oldest, None)
+    async with lock:
+        return await _forward_to_webhook_once(payload, client)
 
 
 def create_app() -> web.Application:
