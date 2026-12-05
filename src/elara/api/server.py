@@ -409,6 +409,8 @@ def delete_central_provider(request: Request, provider: str) -> dict[str, Any]:
 
 register_auth_routes(app)  # noqa: E402
 register_google_auth_routes(app)  # noqa: E402
+from elara.api.account_backup_routes import register_routes as register_account_backup_routes  # noqa: E402
+register_account_backup_routes(app)  # noqa: E402
 from elara.api.central_provider_routes import register_routes as register_central_provider_routes  # noqa: E402
 register_central_provider_routes(app)  # noqa: E402
 register_system_routes(app)  # noqa: E402
