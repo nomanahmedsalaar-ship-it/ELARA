@@ -12,7 +12,7 @@ from email.message import EmailMessage
 from urllib.parse import urlencode
 from datetime import datetime, timezone
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
@@ -22,6 +22,23 @@ from elara.api import auth_routes as auth
 class VerifyOTPRequest(BaseModel):
     challenge_id: str = Field(min_length=20, max_length=128)
     code: str = Field(pattern=r"^\d{6}$")
+
+
+class AdminApprovalRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+
+
+def _require_admin(request: Request) -> str:
+    header = request.headers.get("Authorization", "")
+    if not header.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Administrator authentication required")
+    try:
+        claims = auth._decode_access_token(header[7:].strip())
+    except Exception as exc:
+        raise HTTPException(status_code=401, detail="Invalid administrator session") from exc
+    if claims.get("role") != "admin" or not claims.get("sub"):
+        raise HTTPException(status_code=403, detail="Administrator role required")
+    return str(claims["sub"])
 
 
 def _db() -> sqlite3.Connection:
@@ -185,7 +202,40 @@ def register_google_auth_routes(app: FastAPI) -> None:
             status_code=303,
         )
 
-    @app.post("/v1/auth/google/verify-otp", response_model=auth.TokenResponse)
+    @app.get("/v1/admin/users/pending")
+    def list_pending_google_users(request: Request):
+        _require_admin(request)
+        connection = _db()
+        try:
+            rows = connection.execute(
+                "SELECT email, name, created_at FROM users WHERE account_status='pending' ORDER BY created_at"
+            ).fetchall()
+            return {"users": [dict(row) for row in rows]}
+        finally:
+            connection.close()
+
+    @app.post("/v1/admin/users/approve")
+    def approve_google_user(request: Request, body: AdminApprovalRequest):
+        _require_admin(request)
+        email = body.email.strip().lower()
+        connection = _db()
+        try:
+            cursor = connection.execute(
+                "UPDATE users SET account_status='approved' WHERE email=? COLLATE NOCASE AND account_status='pending'",
+                (email,),
+            )
+            connection.commit()
+            if cursor.rowcount != 1:
+                raise HTTPException(status_code=404, detail="Pending account not found")
+        finally:
+            connection.close()
+        auth._ensure_users_loaded()
+        with auth._users_lock:
+            if email in auth._users:
+                auth._users[email]["account_status"] = "approved"
+        return {"approved": True, "email": email}
+
+    @app.post("/v1/auth/google/verify-otp")
     def verify_google_otp(body: VerifyOTPRequest):
         challenge_hash = hashlib.sha256(body.challenge_id.encode()).hexdigest()
         connection = _db()
@@ -221,6 +271,11 @@ def register_google_auth_routes(app: FastAPI) -> None:
 
         auth._ensure_users_loaded()
         user = auth._get_or_create_google_user(email, email.split("@")[0])
+        if user.get("account_status", "approved") != "approved":
+            raise HTTPException(
+                status_code=403,
+                detail="Google account verified. ELARA administrator approval is pending.",
+            )
         token = auth._create_access_token(email, user["role"])
         return auth.TokenResponse(
             access_token=token,
