@@ -5,9 +5,12 @@ Receives messages from the neonize worker and routes them through ELARA's core.
 """
 from __future__ import annotations
 
+import base64
 import hmac
 import logging
+import os
 import time
+import asyncio
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -643,6 +646,42 @@ async def process_message(payload: dict) -> dict:
         return {"error": f"Processing failed: {e}"}
 
 
+def _account_voice_engine(runtime):
+    """Create one lazy STT/TTS engine per account runtime."""
+    with runtime._voice_lock:
+        if runtime.voice_engine is None:
+            from elara.voice.engine import VoiceConfig, VoiceEngine
+            runtime.voice_engine = VoiceEngine(VoiceConfig(
+                stt_provider=os.getenv("ELARA_WHATSAPP_STT_PROVIDER", "faster-whisper"),
+                stt_language="en",
+                stt_model_size=os.getenv("ELARA_WHATSAPP_STT_MODEL", "small"),
+                tts_provider=os.getenv("ELARA_WHATSAPP_TTS_PROVIDER", "edge"),
+                wakeword_enabled=False,
+            ))
+        return runtime.voice_engine
+
+
+def _voice_language(text: str) -> str:
+    """Choose an Urdu voice for Urdu script or common Roman Urdu phrasing."""
+    if any("\u0600" <= char <= "\u06ff" for char in text):
+        return "ur"
+    words = set(text.lower().split())
+    roman_urdu = {"hai", "hain", "kya", "kaise", "kaisa", "mera", "meri", "aap", "ap", "mujhe", "kar", "karo", "kyun", "nahi", "nahin", "acha", "theek", "aur"}
+    return "ur" if len(words & roman_urdu) >= 2 else "en"
+
+
+async def _transcribe_account_voice(runtime, media_path: str) -> str:
+    engine = _account_voice_engine(runtime)
+    return await asyncio.to_thread(engine.stt.transcribe_file, media_path, None)
+
+
+async def _synthesize_account_voice(runtime, text: str) -> bytes:
+    engine = _account_voice_engine(runtime)
+    language = _voice_language(text)
+    audio = await asyncio.to_thread(engine.synthesize_speech, text, None, language)
+    return audio if isinstance(audio, bytes) else b""
+
+
 async def process_account_message(runtime, payload: dict) -> dict:
     """Process a message using only the account runtime selected by its worker token.
 
@@ -663,8 +702,17 @@ async def process_account_message(runtime, payload: dict) -> dict:
 
     session_id, user_id = runtime.sessions.get_or_create(chat_id, sender_id or "")
 
+    is_voice_note = msg_type == "audio" and bool(media_path) and bool(runtime.settings.voice_enabled)
     if msg_type == "text":
         prompt = text
+    elif msg_type == "audio" and media_path:
+        try:
+            prompt = await _transcribe_account_voice(runtime, media_path)
+        except Exception:
+            logger.exception("WhatsApp voice-note transcription failed")
+            return {"error": "voice_transcription_failed", "message": "Voice note could not be transcribed"}
+        if not prompt.strip():
+            return {"error": "empty_voice_transcription", "message": "No clear speech was detected in the voice note"}
     elif msg_type in {"image", "video", "audio", "document"}:
         prompt = f"[{msg_type.title()}: {media_path}] {text}"
     else:
@@ -702,7 +750,7 @@ async def process_account_message(runtime, payload: dict) -> dict:
         runtime.add_history(chat_id, "assistant", response_text)
         formatted = runtime.settings.reply_prefix + response_text
         chunks = chunk_message(formatted, runtime.settings.max_message_length)
-        return {
+        result = {
             "status": "processed",
             "session_id": session_id,
             "response": chunks[0] if chunks else "",
@@ -710,6 +758,21 @@ async def process_account_message(runtime, payload: dict) -> dict:
             "chunks": len(chunks),
             "chunk_delay_ms": runtime.settings.chunk_delay_ms,
         }
+        if is_voice_note:
+            try:
+                audio_bytes = await _synthesize_account_voice(runtime, response_text)
+                if audio_bytes:
+                    result["voice_reply"] = True
+                    result["response_audio"] = base64.b64encode(audio_bytes).decode("ascii")
+                    result["response_audio_format"] = "mp3"
+                else:
+                    result["voice_reply"] = False
+                    result["voice_error"] = "tts_unavailable"
+            except Exception:
+                logger.exception("WhatsApp voice-note synthesis failed")
+                result["voice_reply"] = False
+                result["voice_error"] = "tts_failed"
+        return result
     except Exception:
         logger.exception("Account-scoped ELARA processing failed")
         return {"error": "Processing failed"}
