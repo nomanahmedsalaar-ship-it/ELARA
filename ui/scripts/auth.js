@@ -14,14 +14,19 @@
       '<div style="font-size:13px;letter-spacing:4px;color:#72d6e8;margin-bottom:12px">◈ ELARA</div>' +
       '<h1 style="font-size:26px;margin:0 0 8px">Welcome back</h1>' +
       '<p id="elara-auth-description" style="color:#a8b5c5;line-height:1.5">Sign in securely with your Google account.</p>' +
-      '<button id="elara-google-signin" style="width:100%;padding:13px;border:0;border-radius:9px;background:#e9f0f7;color:#111923;font-weight:700;cursor:pointer">Continue with Google</button>' +
+      '<div style="display:grid;gap:10px;margin-top:20px">' +
+      '<button id="elara-google-signup" style="width:100%;padding:13px;border:0;border-radius:9px;background:#68d3c5;color:#071512;font-weight:700;cursor:pointer">Sign up with Google</button>' +
+      '<button id="elara-google-signin" style="width:100%;padding:13px;border:1px solid #526276;border-radius:9px;background:#e9f0f7;color:#111923;font-weight:700;cursor:pointer">Continue with Google</button></div>' +
+      '<p style="font-size:12px;color:#8292a5;line-height:1.5;margin:12px 0 0">New here? Sign up. Already have an ELARA account? Continue with Google. ELARA securely checks your Google account and creates or opens the matching account.</p>' +
       '<form id="elara-otp-form" hidden style="margin-top:18px">' +
       '<label for="elara-otp-code" style="display:block;margin-bottom:8px">6-digit email verification code</label>' +
       '<input id="elara-otp-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required placeholder="000000" style="box-sizing:border-box;width:100%;padding:13px;border:1px solid #405064;border-radius:8px;background:#0b1119;color:white;font-size:20px;letter-spacing:8px">' +
       '<button type="submit" style="width:100%;padding:13px;margin-top:12px;border:0;border-radius:9px;background:#68d3c5;color:#071512;font-weight:700;cursor:pointer">Verify and open ELARA</button></form>' +
       '<p id="elara-auth-error" role="alert" style="color:#ff9d9d;min-height:22px;margin-bottom:0"></p></section>';
     document.body.appendChild(gate);
-    gate.querySelector("#elara-google-signin").addEventListener("click", () => window.location.assign("/v1/auth/google/start"));
+    const startGoogle = () => window.location.assign("/v1/auth/google/start");
+    gate.querySelector("#elara-google-signup").addEventListener("click", startGoogle);
+    gate.querySelector("#elara-google-signin").addEventListener("click", startGoogle);
     return gate;
   }
 
