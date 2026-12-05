@@ -269,7 +269,8 @@ def register_google_auth_routes(app: FastAPI) -> None:
                 if admins <= 1:
                     raise HTTPException(status_code=409, detail="The last active administrator cannot be disabled")
             connection.execute(
-                "UPDATE users SET account_status='disabled' WHERE email=? COLLATE NOCASE", (email,)
+                "UPDATE users SET account_status='disabled', token_version=token_version+1 WHERE email=? COLLATE NOCASE",
+                (email,),
             )
             connection.commit()
         except Exception:
