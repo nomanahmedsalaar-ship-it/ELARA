@@ -7,9 +7,11 @@ payloads; account selection is made only through the worker's secret token.
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import threading
+import time
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -30,6 +32,8 @@ class WhatsAppAccountRuntime:
     _history_lock: threading.RLock = field(default_factory=threading.RLock)
     voice_engine: Any = None
     _voice_lock: threading.RLock = field(default_factory=threading.RLock)
+    _message_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    _message_results: dict[str, tuple[float, dict[str, Any]]] = field(default_factory=dict)
 
     def get_history(self, chat_id: str) -> list[tuple[str, str]]:
         with self._history_lock:
