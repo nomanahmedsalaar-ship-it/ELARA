@@ -711,7 +711,10 @@
             addAction("Approve", "btn btn-primary", () => ELARA.approveUser(user.email));
           } else if (user.account_status === "disabled") {
             addAction("Enable", "btn btn-primary", () => ELARA.enableUser(user.email));
-          } else if (user.email !== (ELARA.currentUserEmail || "")) {
+          } else if (
+            user.email !== (ELARA.currentUserEmail || "") &&
+            user.account_status !== "deletion_pending"
+          ) {
             addAction("Disable", "btn btn-secondary", () => ELARA.disableUser(user.email));
           }
           if (
