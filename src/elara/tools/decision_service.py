@@ -25,5 +25,6 @@ class ToolDecisionService:
     def run_decision(
         self,
         decision: ToolDecision,
+        user_id: str | None = None,
     ) -> ToolResult | None:
-        return self.runner.run(decision)
+        return self.runner.run(decision, user_id=user_id)
