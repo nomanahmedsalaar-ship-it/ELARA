@@ -145,6 +145,8 @@
 
     // ── Auth / user ────────────────────────────────────────────────────
     authCheck() { return this.get("/v1/auth/me"); }
+    listPendingUsers() { return this.get("/v1/admin/users/pending"); }
+    approveUser(email) { return this.post("/v1/admin/users/approve", { body: { email } }); }
     setAccessToken(token) {
       this.authHeader = token ? "Bearer " + token : null;
       if (token) sessionStorage.setItem("elara_access_token", token);
