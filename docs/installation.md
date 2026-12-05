@@ -116,6 +116,16 @@ On Linux/macOS, the current Bash uninstaller removes the application and runtime
 - **Status reports stopped:** run elara start, then elara status again.
 - **Provider unavailable:** complete onboarding and verify the configured provider endpoint and credentials.
 
+
+## Home Wi-Fi / LAN access
+
+The ELARA server binds to all network interfaces by default so other devices on the same trusted home network can open the dashboard. Find the server computer's private IPv4 address (for example, with `ip -4 addr` on Linux), then open `http://SERVER-LAN-IP:8000/ui/` from a phone, tablet, or computer connected to the same Wi-Fi.
+
+- Keep Google OAuth and SMTP configured before inviting family members. Google OAuth redirect URIs must match the configured callback exactly; for non-localhost browser origins, use a trusted HTTPS hostname/certificate or a supported secure reverse proxy. A plain private-IP HTTP origin may be rejected by Google.
+- Do not configure router port forwarding for port 8000. ELARA is intended to be reachable only on a trusted LAN unless you deliberately deploy a properly secured HTTPS gateway.
+- To restrict ELARA to the server computer only, set `ELARA_HOST=127.0.0.1` before starting the service.
+- All dashboard/API access remains subject to Google sign-in, email OTP, and account approval. LAN access does not bypass authentication.
+
 ## Development and project plan
 
 See [ROADMAP.md](../ROADMAP.md) for the milestone plan and acceptance gates. See [README.md](../README.md) for the current project overview.
