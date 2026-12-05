@@ -5,10 +5,34 @@ from types import SimpleNamespace
 from fastapi.testclient import TestClient
 
 from elara.api import agent_routes, auth_routes
+from elara.api import auth_routes
+
+def _activate_test_user(email: str, role: str) -> None:
+    auth_routes._get_or_create_google_user(email, email.split("@")[0])
+    connection = auth_routes._connect_users_db()
+    try:
+        connection.execute(
+            "UPDATE users SET role=?, account_status='approved' WHERE email=? COLLATE NOCASE",
+            (role, email),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+    with auth_routes._users_lock:
+        auth_routes._users[email]["role"] = role
+        auth_routes._users[email]["account_status"] = "approved"
+
+
+
 from elara.api.server import app
 
 
-def test_agent_positions_are_isolated_per_authenticated_account(monkeypatch):
+def test_agent_positions_are_isolated_per_authenticated_account(monkeypatch, tmp_path):
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(auth_routes, "_users_loaded", False)
+    monkeypatch.setattr(auth_routes, "_users", {})
+    _activate_test_user("agent-a@example.test", "reader")
+    _activate_test_user("agent-b@example.test", "reader")
     registries = {}
 
     def registry_for(owner_id):
@@ -43,7 +67,12 @@ def test_agent_positions_are_isolated_per_authenticated_account(monkeypatch):
     assert [x["id"] for x in b.json()["agents"]] == ["private-b"]
 
 
-def test_agent_move_cannot_modify_another_users_agent(monkeypatch):
+def test_agent_move_cannot_modify_another_users_agent(monkeypatch, tmp_path):
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(auth_routes, "_users_loaded", False)
+    monkeypatch.setattr(auth_routes, "_users", {})
+    _activate_test_user("agent-owner@example.test", "reader")
+    _activate_test_user("agent-outsider@example.test", "reader")
     registries = {
         "agent-owner@example.test": SimpleNamespace(
             _agents={
