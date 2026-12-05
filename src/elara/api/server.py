@@ -455,7 +455,7 @@ def status() -> dict[str, object]:
 
 
 @app.post("/chat", response_model=ChatResponse)
-def chat(request: ChatRequest, http_request: Request | None = None) -> ChatResponse:
+def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
     try:
         authenticated_user_id = None
         if http_request is not None and http_request.headers.get("Authorization", "").startswith("Bearer "):
