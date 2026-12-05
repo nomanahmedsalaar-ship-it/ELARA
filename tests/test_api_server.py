@@ -127,7 +127,8 @@ def test_chat_returns_response(monkeypatch) -> None:
         server.ChatRequest(
             message="Hello ELARA",
             task_type="voice_chat",
-        )
+        ),
+        server.Request({"type": "http", "headers": []}),
     )
 
     assert response.content == "Hello from ELARA"
