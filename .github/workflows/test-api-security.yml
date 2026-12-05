@@ -4,6 +4,7 @@ name: API Authentication Security Tests
 on:
   push:
     branches:
+      - implementation/m1-security-hardening
       - security/p0-milestone
       - main
     paths:
