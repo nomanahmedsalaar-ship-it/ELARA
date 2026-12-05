@@ -119,7 +119,7 @@ On Linux/macOS, the current Bash uninstaller removes the application and runtime
 
 ## Home Wi-Fi / LAN access
 
-The ELARA server binds to all network interfaces by default so other devices on the same trusted home network can open the dashboard. Find the server computer's private IPv4 address (for example, with `ip -4 addr` on Linux), then open `http://SERVER-LAN-IP:8000/ui/` from a phone, tablet, or computer connected to the same Wi-Fi.
+The ELARA server binds to all network interfaces by default so other devices on the same trusted home network can open the dashboard. Find the server computer's private IPv4 address (for example, with `ip -4 addr` on Linux), then open `http://SERVER-LAN-IP:8000/ui/` from a phone, tablet, or computer connected to the same Wi-Fi. On startup, ELARA also attempts to detect the primary private IPv4 address and prints the dashboard URL in the server log; if the computer has multiple network adapters, confirm that the printed address belongs to the intended Wi-Fi network.
 
 - Keep Google OAuth and SMTP configured before inviting family members. Google OAuth redirect URIs must match the configured callback exactly; for non-localhost browser origins, use a trusted HTTPS hostname/certificate or a supported secure reverse proxy. A plain private-IP HTTP origin may be rejected by Google.
 - Do not configure router port forwarding for port 8000. ELARA is intended to be reachable only on a trusted LAN unless you deliberately deploy a properly secured HTTPS gateway.
