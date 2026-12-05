@@ -110,8 +110,11 @@ def _ensure_users_loaded() -> None:
     with _users_lock:
         if _users_loaded:
             return
-        with _connect_users_db() as connection:
+        connection = _connect_users_db()
+        try:
             rows = connection.execute("SELECT * FROM users").fetchall()
+        finally:
+            connection.close()
         for row in rows:
             _users.setdefault(row["email"], {
                 "email": row["email"],
@@ -127,7 +130,8 @@ def _ensure_users_loaded() -> None:
 
 def _persist_user(user: dict[str, Any]) -> None:
     """Durably save one account before returning a successful auth response."""
-    with _connect_users_db() as connection:
+    connection = _connect_users_db()
+    try:
         connection.execute(
             """INSERT INTO users
                (email, password, role, name, created_at,
