@@ -391,3 +391,62 @@ async def test_forward_to_webhook_falls_back_to_all_text_chunks_when_voice_send_
         ("self@s.whatsapp.net", "second"),
     ]
 
+
+
+@pytest.mark.asyncio
+async def test_forward_to_webhook_retry_skips_chunks_already_sent(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    from elara.channels.whatsapp import worker_main
+
+    class Response:
+        status = 200
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *_args):
+            return False
+        async def json(self):
+            return {
+                "status": "processed",
+                "response": "First second third",
+                "response_chunks": ["First", "second", "third"],
+                "chunk_delay_ms": 0,
+            }
+
+    class Session:
+        def __init__(self, **_kwargs):
+            pass
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *_args):
+            return False
+        def post(self, *_args, **_kwargs):
+            return Response()
+
+    monkeypatch.setitem(sys.modules, "aiohttp", SimpleNamespace(
+        ClientTimeout=lambda **_kwargs: object(),
+        ClientSession=Session,
+    ))
+    payload = {"chatId": "delivery-chat", "messageId": "delivery-event-001"}
+    key = worker_main._delivery_key(payload)
+    worker_main._delivery_progress.pop(key, None)
+
+    class Client:
+        def __init__(self):
+            self.sent = []
+            self.fail_once = True
+        def send_message(self, chat_id, message):
+            if message == "second" and self.fail_once:
+                self.fail_once = False
+                raise RuntimeError("temporary send failure")
+            self.sent.append(message)
+            return SimpleNamespace(id=f"sent-{len(self.sent)}")
+
+    client = Client()
+    await worker_main.forward_to_webhook(payload, client)
+    assert client.sent == ["First"]
+
+    await worker_main.forward_to_webhook(payload, client)
+    assert client.sent == ["First", "second", "third"]
+    assert worker_main._delivery_indices(key) == {0, 1, 2}
+    worker_main._delivery_progress.pop(key, None)
