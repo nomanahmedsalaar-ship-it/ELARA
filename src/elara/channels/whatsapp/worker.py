@@ -351,6 +351,15 @@ class WorkerSupervisor:
                         health["healthy"] = True
                         health["reason"] = "starting_grace"
 
+                    # A live HTTP worker can still have a dead WhatsApp link.
+                    # worker_main grants Neonize 120 seconds to reconnect first;
+                    # only the explicit terminal state triggers process recovery.
+                    connection_state = worker_info.get("connection_state")
+                    if is_healthy and connection_state == "disconnected":
+                        is_healthy = False
+                        health["healthy"] = False
+                        health["reason"] = "whatsapp_disconnected"
+
                     if not is_healthy:
                         logger.warning("Worker unhealthy: %s", health.get("reason"))
                         self._fire_callbacks("on_health_change", health)
