@@ -360,14 +360,19 @@ def _is_voice_note_message(message) -> bool:
     )
 
 
-def _download_message_media(client, message) -> bytes:
-    """Download a Neonize media message using its supported public API."""
+MAX_WHATSAPP_INBOUND_VOICE_BYTES = 15 * 1024 * 1024
+
+
+def _download_message_media(client, message, *, max_bytes: int | None = None) -> bytes:
+    """Download a Neonize media message and optionally enforce a byte limit."""
     downloader = getattr(client, "download_any", None)
     if not callable(downloader):
         raise RuntimeError("Neonize client does not provide download_any")
     media_data = downloader(message)
     if not isinstance(media_data, (bytes, bytearray)) or not media_data:
         raise ValueError("WhatsApp media download returned invalid data")
+    if max_bytes is not None and len(media_data) > max_bytes:
+        raise ValueError("WhatsApp media exceeds configured size limit")
     return bytes(media_data)
 
 
@@ -433,7 +438,11 @@ async def on_message(client: NewClient, event: MessageEv):
         if msg_type in ("image", "video", "document", "audio", "sticker"):
             # Download media
             try:
-                media_data = _download_message_media(client, msg)
+                media_data = _download_message_media(
+                    client,
+                    msg,
+                    max_bytes=MAX_WHATSAPP_INBOUND_VOICE_BYTES if (msg_type == "audio" and is_voice_note) else None,
+                )
                 if media_data:
                     # Save to media dir
                     media_dir = Path(os.getenv("NEONIZE_MEDIA_DIR", "~/.elara/whatsapp/media")).expanduser()
