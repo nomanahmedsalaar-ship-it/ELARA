@@ -529,12 +529,12 @@ def status() -> dict[str, object]:
             "ready": core is not None,
             "engine": {"name": engine_name, "version": engine_version},
         },
+        # Expose aggregate health only. Alert messages can contain account
+        # activity and must not be broadcast through a shared status endpoint.
         "monitoring": {
             "healthy": monitoring.healthy if monitoring is not None else False,
             "agent_healthy": monitoring.agent.healthy if monitoring is not None else False,
             "server_healthy": monitoring.server.healthy if monitoring is not None else False,
-            "latest_alert": monitoring.latest_alert if monitoring is not None else None,
-            "alerts": monitoring.alerts if monitoring is not None else [],
         },
     }
 
