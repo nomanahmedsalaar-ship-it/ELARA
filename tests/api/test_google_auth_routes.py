@@ -102,6 +102,21 @@ def test_non_admin_cannot_approve_google_account(monkeypatch, tmp_path):
 
     monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("ELARA_JWT_SECRET", "test-jwt-secret-for-google-approval")
+    monkeypatch.setattr(auth, "_users_loaded", False)
+    monkeypatch.setattr(auth, "_users", {})
+    auth._get_or_create_google_user("admin@example.com", "Admin")
+    auth._get_or_create_google_user("reader@example.com", "Reader")
+    connection = auth._connect_users_db()
+    try:
+        connection.execute(
+            "UPDATE users SET role='reader', account_status='approved' WHERE email='reader@example.com'"
+        )
+        connection.commit()
+    finally:
+        connection.close()
+    with auth._users_lock:
+        auth._users["reader@example.com"]["role"] = "reader"
+        auth._users["reader@example.com"]["account_status"] = "approved"
     client = _client()
     token = auth._create_access_token("reader@example.com", "reader")
     response = client.get(
