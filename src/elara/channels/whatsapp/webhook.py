@@ -809,26 +809,32 @@ async def _process_account_message_once(runtime, payload: dict) -> dict:
 
 
 
-def _account_webhook_cache_path(runtime):
-    """Return the account-private SQLite idempotency cache path, if configured."""
+def _account_webhook_cache_directory(runtime):
+    """Create the per-account cache directory with owner-only access on POSIX."""
+    import os
     from pathlib import Path
 
     media_dir = getattr(runtime.settings, "media_dir", None)
     if not media_dir:
         return None
     directory = Path(media_dir)
-    directory.mkdir(parents=True, exist_ok=True)
-    return directory / "webhook_idempotency.sqlite3"
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if os.name == "posix":
+        os.chmod(directory, 0o700)
+    return directory
+
+
+def _account_webhook_cache_path(runtime):
+    """Return the account-private SQLite idempotency cache path, if configured."""
+    directory = _account_webhook_cache_directory(runtime)
+    return directory / "webhook_idempotency.sqlite3" if directory else None
 
 
 def _webhook_audio_cache_path(runtime, event_hash: str):
     """Return a deterministic, account-private path for one cached voice reply."""
-    from pathlib import Path
-    media_dir = getattr(runtime.settings, "media_dir", None)
-    if not media_dir:
+    directory = _account_webhook_cache_directory(runtime)
+    if directory is None:
         return None
-    directory = Path(media_dir)
-    directory.mkdir(parents=True, exist_ok=True)
     return directory / ("webhook-voice-" + event_hash + ".mp3")
 
 
@@ -952,6 +958,8 @@ def _save_persisted_webhook_result(runtime, event_key: str, result: dict) -> Non
                 "DELETE FROM webhook_results WHERE event_hash NOT IN "
                 "(SELECT event_hash FROM webhook_results ORDER BY created_at DESC LIMIT 128)"
             )
+        if os.name == "posix" and path.exists():
+            os.chmod(path, 0o600)
         _cleanup_webhook_audio_cache(runtime, now)
     except (OSError, sqlite3.Error, ValueError, TypeError):
         logger.warning("WhatsApp webhook idempotency cache write failed", exc_info=True)
