@@ -55,3 +55,57 @@ def test_dashboard_offers_google_signup_and_continue_actions():
     assert 'addEventListener("click", startGoogle)' in source
     assert 'window.location.assign("/v1/auth/google/start")' in source
     assert "signupButton.hidden = true" in source
+
+
+
+def test_new_google_accounts_wait_for_admin_approval(monkeypatch, tmp_path):
+    from elara.api import auth_routes as auth
+
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(auth, "_users_loaded", False)
+    monkeypatch.setattr(auth, "_users", {})
+    first = auth._get_or_create_google_user("first@example.com", "First")
+    second = auth._get_or_create_google_user("second@example.com", "Second")
+    assert first["role"] == "admin"
+    assert first["account_status"] == "approved"
+    assert second["role"] == "reader"
+    assert second["account_status"] == "pending"
+
+
+def test_admin_can_approve_pending_google_account(monkeypatch, tmp_path):
+    from elara.api import auth_routes as auth
+
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_JWT_SECRET", "test-jwt-secret-for-google-approval")
+    monkeypatch.setattr(auth, "_users_loaded", False)
+    monkeypatch.setattr(auth, "_users", {})
+    auth._get_or_create_google_user("first@example.com", "First")
+    auth._get_or_create_google_user("second@example.com", "Second")
+    client = _client()
+    admin_token = auth._create_access_token("first@example.com", "admin")
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    pending = client.get("/v1/admin/users/pending", headers=headers)
+    assert pending.status_code == 200
+    assert [user["email"] for user in pending.json()["users"]] == ["second@example.com"]
+    approved = client.post(
+        "/v1/admin/users/approve",
+        headers=headers,
+        json={"email": "second@example.com"},
+    )
+    assert approved.status_code == 200
+    assert approved.json()["approved"] is True
+    assert client.get("/v1/admin/users/pending", headers=headers).json()["users"] == []
+
+
+def test_non_admin_cannot_approve_google_account(monkeypatch, tmp_path):
+    from elara.api import auth_routes as auth
+
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_JWT_SECRET", "test-jwt-secret-for-google-approval")
+    client = _client()
+    token = auth._create_access_token("reader@example.com", "reader")
+    response = client.get(
+        "/v1/admin/users/pending",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 403
