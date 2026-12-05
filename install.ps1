@@ -112,7 +112,11 @@ if (-not (Test-Path $venvPython)) {
 }
 & $venvPython -m pip install --upgrade pip setuptools wheel
 if ($LASTEXITCODE -ne 0) { throw "pip upgrade failed." }
-& $venvPython -m pip install -e $InstallDir
+$packageSpec = $InstallDir
+if ($WithVoice) {
+    $packageSpec = "$($InstallDir)[voice]"
+}
+& $venvPython -m pip install -e $packageSpec
 if ($LASTEXITCODE -ne 0) { throw "ELARA installation failed." }
 
 if ($WithVoice) {
