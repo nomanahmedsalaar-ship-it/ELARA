@@ -387,9 +387,15 @@ async def on_message(client: NewClient, event: MessageEv):
         # Extract text content
         text = extract_text(msg)
         
-        # Determine message type
+        # Determine message type and distinguish push-to-talk voice notes
+        # from ordinary audio attachments where the protobuf exposes the PTT flag.
         msg_type = get_message_type(msg)
-        
+        audio_message = getattr(msg, "audioMessage", None) or getattr(msg, "AudioMessage", None)
+        is_voice_note = bool(
+            getattr(audio_message, "ptt", False)
+            or getattr(audio_message, "PTT", False)
+        )
+
         # Build message payload
         payload = {
             "chatId": chat_jid,
@@ -398,6 +404,7 @@ async def on_message(client: NewClient, event: MessageEv):
             "isGroup": is_group,
             "isSelfChat": False,  # No longer tracking self-chat; all users supported
             "type": msg_type,
+            "isVoiceNote": is_voice_note,
             "text": text,
             "timestamp": int(time.time()),
         }
