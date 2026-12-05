@@ -495,3 +495,65 @@ def test_voice_note_without_downloaded_media_never_reaches_ai():
 
     assert result["error"] == "voice_media_download_failed"
     assert core.calls == []
+
+@pytest.mark.asyncio
+async def test_token_routed_webhook_completes_voice_note_round_trip(tmp_path):
+    import base64
+    import json
+    import threading
+    from elara.channels.whatsapp.webhook import create_account_webhook_handler
+
+    class _STT:
+        def transcribe_file(self, path, language=None):
+            assert path == str(tmp_path / "incoming.ogg")
+            assert language is None
+            return "Assalam o alaikum"
+
+    class _VoiceEngine:
+        stt = _STT()
+
+        def synthesize_speech(self, text, output_path=None, language=None):
+            assert text == "Wa alaikum assalam"
+            assert language == "ur"
+            return b"round-trip-audio"
+
+    core = _ProcessingCore("Wa alaikum assalam")
+    registry = WhatsAppAccountRuntimeRegistry()
+    runtime = registry.register(
+        "voice-webhook-account",
+        core,
+        SimpleNamespace(
+            verify_token="voice-webhook-secret",
+            session_ttl_hours=24,
+            allowed_jids=[],
+            reply_prefix="ELARA: ",
+            max_message_length=4096,
+            chunk_delay_ms=300,
+            voice_enabled=True,
+        ),
+    )
+    runtime.voice_engine = _VoiceEngine()
+    handler = create_account_webhook_handler(registry)
+
+    class _Request:
+        headers = {"X-Verify-Token": "voice-webhook-secret"}
+
+        async def json(self):
+            return {
+                "chatId": "voice-round-trip-chat",
+                "senderId": "voice-round-trip-sender",
+                "type": "audio",
+                "isVoiceNote": True,
+                "text": "",
+                "mediaPath": str(tmp_path / "incoming.ogg"),
+            }
+
+    response = await handler(_Request())
+    payload = json.loads(response.body)
+    assert response.status_code == 200
+    assert payload["status"] == "processed"
+    assert payload["voice_reply"] is True
+    assert base64.b64decode(payload["response_audio"]) == b"round-trip-audio"
+    assert payload["response_audio_format"] == "mp3"
+    assert core.calls[0]["message"] == "Assalam o alaikum"
+
