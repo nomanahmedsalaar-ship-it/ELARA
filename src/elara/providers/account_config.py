@@ -219,3 +219,86 @@ class AccountProviderConfigStore:
             for item in self._vault_for(owner_id).list_credentials()
             if item["site"] == _VAULT_SITE and item["username"] in SUPPORTED_PROVIDERS
         )
+
+
+# A reserved, server-owned identity for the one provider configuration shared
+# by all family members in Central Server Mode. It is never derived from JWT
+# claims and must only be mutated through admin-authorized API routes.
+CENTRAL_PROVIDER_OWNER = "__elara_central_provider__"
+
+
+class CentralProviderConfigStore:
+    """Encrypted admin-managed provider configuration shared by all users.
+
+    Each user's Core is still constructed separately (including memory path),
+    but provider credentials/configuration come from this single vault.
+    """
+
+    def __init__(self, store: AccountProviderConfigStore | None = None, **store_kwargs):
+        self._store = store or AccountProviderConfigStore(**store_kwargs)
+
+    def set_provider(self, provider: str, config: dict[str, Any]) -> None:
+        self._store.set_provider(CENTRAL_PROVIDER_OWNER, provider, config)
+
+    def get_provider(self, provider: str) -> dict[str, Any] | None:
+        return self._store.get_provider(CENTRAL_PROVIDER_OWNER, provider)
+
+    def delete_provider(self, provider: str) -> bool:
+        return self._store.delete_provider(CENTRAL_PROVIDER_OWNER, provider)
+
+    def list_providers(self) -> list[str]:
+        return self._store.list_providers(CENTRAL_PROVIDER_OWNER)
+
+    def build_user_settings(
+        self,
+        user_id: str,
+        base_settings=None,
+        *,
+        default_provider: str | None = None,
+    ):
+        """Load shared provider credentials but allocate a private user workspace."""
+        import hashlib
+        from dataclasses import replace
+
+        if not str(user_id or "").strip():
+            raise ValueError("Authenticated user ID is required")
+        shared = self._store.build_account_settings(
+            CENTRAL_PROVIDER_OWNER,
+            base_settings,
+            default_provider=default_provider,
+        )
+        user_key = hashlib.sha256(str(user_id).strip().lower().encode("utf-8")).hexdigest()
+        data_dir = Path(
+            os.environ.get("ELARA_DATA_DIR", "data")
+        ).expanduser()
+        user_dir = data_dir / "users" / user_key
+        user_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        try:
+            user_dir.chmod(0o700)
+        except OSError:
+            pass
+        return replace(shared, memory_path=str(user_dir / "memories.json"))
+
+    def create_user_core(
+        self,
+        user_id: str,
+        base_settings=None,
+        *,
+        default_provider: str | None = None,
+        core_factory=None,
+    ):
+        """Create a distinct Core per user using the centrally managed provider."""
+        from elara.core import ElaraCore
+        from elara.providers import create_provider_router
+
+        settings = self.build_user_settings(
+            user_id,
+            base_settings,
+            default_provider=default_provider,
+        )
+        factory = core_factory or ElaraCore
+        return factory(
+            settings=settings,
+            provider_router=create_provider_router(settings),
+            memory_path=settings.memory_path,
+        )
