@@ -476,15 +476,30 @@ def _voice_error_message(error_code: str) -> str | None:
     return messages.get(error_code)
 
 
+MAX_WHATSAPP_VOICE_REPLY_BYTES = 15 * 1024 * 1024
+SUPPORTED_TTS_AUDIO_FORMATS = {"mp3", "wav", "ogg", "m4a", "aac", "flac"}
+
+
 def _send_voice_note(client, chat_id: str, audio_base64: str, audio_format: str = "mp3") -> bool:
-    """Decode synthesized speech and send it as a WhatsApp push-to-talk voice note."""
+    """Convert synthesized speech to WhatsApp-compatible Opus/OGG and send PTT."""
     source_path = None
     voice_path = None
     try:
-        audio_bytes = base64.b64decode(audio_base64, validate=True)
-        if not audio_bytes:
+        normalized_format = str(audio_format or "").strip().lower()
+        if normalized_format not in SUPPORTED_TTS_AUDIO_FORMATS:
+            logger.warning("Unsupported synthesized voice audio format")
             return False
-        with tempfile.NamedTemporaryFile(delete=False, suffix=f".{audio_format}") as source:
+        if not isinstance(audio_base64, str):
+            return False
+        # Bound decoded media size before writing to disk or invoking FFmpeg.
+        if len(audio_base64) > ((MAX_WHATSAPP_VOICE_REPLY_BYTES + 2) // 3) * 4 + 4:
+            logger.warning("Synthesized WhatsApp voice reply exceeds size limit")
+            return False
+        audio_bytes = base64.b64decode(audio_base64, validate=True)
+        if not audio_bytes or len(audio_bytes) > MAX_WHATSAPP_VOICE_REPLY_BYTES:
+            logger.warning("Synthesized WhatsApp voice reply is empty or too large")
+            return False
+        with tempfile.NamedTemporaryFile(delete=False, suffix=f".{normalized_format}") as source:
             source.write(audio_bytes)
             source_path = source.name
         with tempfile.NamedTemporaryFile(delete=False, suffix=".ogg") as target:
@@ -495,28 +510,30 @@ def _send_voice_note(client, chat_id: str, audio_base64: str, audio_format: str 
             try:
                 import imageio_ffmpeg
                 ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
-            except ImportError:
+            except (ImportError, RuntimeError):
                 ffmpeg = None
-        if ffmpeg:
-            subprocess.run(
-                [
-                    ffmpeg, "-y", "-i", source_path,
-                    "-vn", "-c:a", "libopus", "-b:a", "32k",
-                    "-vbr", "on", "-application", "voip",
-                    "-ac", "1", "-ar", "48000", voice_path,
-                ],
-                check=True,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.PIPE,
-                timeout=60,
-            )
-            send_path = voice_path
-        else:
-            # Neonize may accept MP3 directly; retain a safe fallback if ffmpeg
-            # is not installed, while still marking the message as PTT.
-            send_path = source_path
+        if not ffmpeg:
+            logger.warning("FFmpeg unavailable; refusing to send non-Opus audio as a WhatsApp voice note")
+            return False
 
-        client.send_audio(chat_id, send_path, ptt=True)
+        subprocess.run(
+            [
+                ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+                "-i", source_path, "-vn", "-map_metadata", "-1",
+                "-c:a", "libopus", "-b:a", "32k",
+                "-vbr", "on", "-application", "voip",
+                "-ac", "1", "-ar", "48000", "-f", "ogg", voice_path,
+            ],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            timeout=60,
+        )
+        if not os.path.isfile(voice_path) or os.path.getsize(voice_path) == 0:
+            logger.warning("FFmpeg produced an empty WhatsApp voice note")
+            return False
+
+        client.send_audio(chat_id, voice_path, ptt=True)
         logger.info("Sent synthesized WhatsApp voice note to %s", chat_id)
         return True
     except Exception:
