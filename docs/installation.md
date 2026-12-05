@@ -25,7 +25,9 @@ Optional components:
 curl -fsSL https://raw.githubusercontent.com/nomanahmedsalaar-ship-it/ELARA/security/p0-milestone/install.sh | bash -s -- --yes --with-voice --with-vision
 \`\`\`
 
-The voice option installs the Piper runtime and downloads the configured voice model. The vision option installs the Python OCR integration and requires the Tesseract system executable.
+The voice option installs the speech dependencies used by WhatsApp voice notes (Faster-Whisper for transcription, Edge TTS for speech synthesis, and a bundled FFmpeg runtime) and also installs the Piper runtime and downloads its configured offline voice model. The first Faster-Whisper use downloads its selected model, so allow time and disk space for that initial setup. The vision option installs the Python OCR integration and requires the Tesseract system executable.
+
+For WhatsApp voice-note replies, install ELARA with `--with-voice`. Incoming voice notes are transcribed, sent through the member's isolated ELARA Core, and answered as WhatsApp push-to-talk voice notes when TTS is available. Ordinary text messages continue to receive text replies.
 
 Default paths:
 - Application and virtual environment: ~/.local/share/elara
