@@ -865,7 +865,7 @@ def _save_persisted_webhook_result(runtime, event_key: str, result: dict) -> Non
         path = _account_webhook_cache_path(runtime)
         if path is None:
             return
-        event_hash = hashlib.sha256(message_id.encode("utf-8")).hexdigest()
+        event_hash = hashlib.sha256(event_key.encode("utf-8")).hexdigest()
         now = time.time()
         with sqlite3.connect(path, timeout=5) as db:
             db.execute(
