@@ -2,7 +2,26 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
-from elara.api import memory_routes
+from elara.api import memory_routes, auth_routes
+from elara.api import auth_routes
+
+def _activate_test_user(email: str, role: str) -> None:
+    auth_routes._get_or_create_google_user(email, email.split("@")[0])
+    connection = auth_routes._connect_users_db()
+    try:
+        connection.execute(
+            "UPDATE users SET role=?, account_status='approved' WHERE email=? COLLATE NOCASE",
+            (role, email),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+    with auth_routes._users_lock:
+        auth_routes._users[email]["role"] = role
+        auth_routes._users[email]["account_status"] = "approved"
+
+
+
 from elara.api.auth_routes import _create_access_token
 from elara.api.server import app
 
@@ -39,6 +58,9 @@ def test_memory_api_uses_jwt_subject_for_workspace(tmp_path, monkeypatch):
     monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("ELARA_JWT_SECRET", "memory-isolation-test-secret")
     memory_routes._layered_memories.clear()
+    monkeypatch.setattr(auth_routes, "_users_loaded", False)
+    monkeypatch.setattr(auth_routes, "_users", {})
+    _activate_test_user("alice@example.test", "reader")
 
     alice_memory = memory_routes.get_memory("alice@example.test")
     alice_memory.add_to_working("user", "Alice API-only content")
