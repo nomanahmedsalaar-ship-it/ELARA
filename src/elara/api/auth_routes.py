@@ -148,6 +148,10 @@ def _persist_user(user: dict[str, Any]) -> None:
                 int(bool(user.get("migrated_from_default"))),
             ),
         )
+        connection.commit()
+    finally:
+        connection.close()
+
 
 # ---------------------------------------------------------------------------
 # Rate limiting — per-session + per-IP (sliding-window)
