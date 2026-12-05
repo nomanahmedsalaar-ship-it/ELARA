@@ -39,14 +39,27 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq git python3 python3-venv python3-pip build-essential libssl-dev libffi-dev python3-dev pkg-config tesseract-ocr portaudio19-dev
+          sudo apt-get install -y -qq git python3 python3-venv python3-pip build-essential libssl-dev libffi-dev python3-dev pkg-config tesseract-ocr portaudio19-dev fish
 
       - name: Run installer (non-interactive)
         env:
           ELARA_INSTALL_DIR: ${{ runner.temp }}/elara-test
           ELARA_BIN_DIR: ${{ runner.temp }}/bin
+          SHELL: /usr/bin/fish
         run: |
+          mkdir -p "$HOME/.config/fish"
+          touch "$HOME/.config/fish/config.fish"
           bash install.sh --yes --with-voice --with-vision --skip-system-deps --install-dir "$ELARA_INSTALL_DIR" --bin-dir "$ELARA_BIN_DIR"
+
+      - name: Verify Fish PATH integration
+        env:
+          ELARA_BIN_DIR: ${{ runner.temp }}/bin
+        run: |
+          grep -Fq "fish_add_path \"$ELARA_BIN_DIR\"" "$HOME/.config/fish/config.fish"
+          if grep -Fq "export PATH=\"$ELARA_BIN_DIR" "$HOME/.config/fish/config.fish"; then
+            echo "Bash-style PATH entry was written to Fish config"
+            exit 1
+          fi
 
       - name: Verify installation
         env:
@@ -75,6 +88,10 @@ jobs:
           bash install.sh --yes --uninstall --install-dir "$ELARA_INSTALL_DIR" --bin-dir "$ELARA_BIN_DIR"
           test ! -d "$ELARA_INSTALL_DIR"
           test ! -f "$ELARA_BIN_DIR/elara"
+          if grep -Fq "$ELARA_BIN_DIR" "$HOME/.config/fish/config.fish"; then
+            echo "Installer PATH entry was not removed from Fish config"
+            exit 1
+          fi
           if [[ -f "$HOME/.bashrc" ]] && grep -Fq "$ELARA_BIN_DIR" "$HOME/.bashrc"; then
             echo "Installer PATH entry was not removed from .bashrc"
             exit 1
