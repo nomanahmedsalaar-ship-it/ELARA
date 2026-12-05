@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+from contextlib import contextmanager
 import json
 import logging
 import os
@@ -613,20 +614,26 @@ def _delivery_digest(key: str) -> str:
     return hashlib.sha256(key.encode("utf-8")).hexdigest()
 
 
+@contextmanager
 def _open_delivery_db():
+    """Open, commit, and reliably close the local delivery metadata database."""
     connection = sqlite3.connect(_delivery_db_path(), timeout=5)
-    connection.execute("PRAGMA busy_timeout = 5000")
-    connection.execute("PRAGMA journal_mode = WAL")
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS whatsapp_delivery_progress (
-            event_hash TEXT PRIMARY KEY,
-            updated_at REAL NOT NULL,
-            delivered_indices TEXT NOT NULL
+    try:
+        connection.execute("PRAGMA busy_timeout = 5000")
+        connection.execute("PRAGMA journal_mode = WAL")
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS whatsapp_delivery_progress (
+                event_hash TEXT PRIMARY KEY,
+                updated_at REAL NOT NULL,
+                delivered_indices TEXT NOT NULL
+            )
+            """
         )
-        """
-    )
-    return connection
+        with connection:
+            yield connection
+    finally:
+        connection.close()
 
 
 def _prune_delivery_db(connection, now: float) -> None:
