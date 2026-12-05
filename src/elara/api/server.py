@@ -190,6 +190,9 @@ def _is_public_endpoint(path: str) -> bool:
         "/v1/auth/google/start",
         "/v1/auth/google/callback",
         "/v1/auth/google/verify-otp",
+        # WhatsApp worker ingress is public at the HTTP layer but requires its
+        # per-account high-entropy X-Verify-Token in the handler.
+        "/whatsapp/webhook",
         "/onboarding",
     )
     public_prefixes = ("/api/help/",)
