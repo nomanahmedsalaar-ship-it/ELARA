@@ -693,7 +693,11 @@
             button.addEventListener("click", async () => {
               button.disabled = true;
               try {
-                await action();
+                const result = await action();
+                if (result?.cancelled) {
+                  button.disabled = false;
+                  return;
+                }
                 Toast.show("Account updated: " + user.email, "success");
                 await this.loadPendingUsers();
               } catch (err) {
@@ -709,6 +713,29 @@
             addAction("Enable", "btn btn-primary", () => ELARA.enableUser(user.email));
           } else if (user.email !== (ELARA.currentUserEmail || "")) {
             addAction("Disable", "btn btn-secondary", () => ELARA.disableUser(user.email));
+          }
+          if (
+            user.email !== (ELARA.currentUserEmail || "") &&
+            user.account_status !== "deletion_pending"
+          ) {
+            addAction("Review deletion", "btn btn-secondary", async () => {
+              const preview = await ELARA.previewAccountDeletion(user.email);
+              const data = preview.personal_data || {};
+              const whatsapp = preview.whatsapp || {};
+              const summary = [
+                "Prepare deletion for " + user.email + "?",
+                "",
+                "Personal files: " + (data.files ?? 0),
+                "Personal data size: " + (data.bytes ?? 0) + " bytes",
+                "WhatsApp runtime active: " + (whatsapp.runtime_active ? "yes" : "no"),
+                "WhatsApp auto-start enabled: " + (whatsapp.auto_start_enabled ? "yes" : "no"),
+                "",
+                "This blocks sign-in and attempts to stop WhatsApp. Personal data is NOT deleted.",
+                "A separate irreversible purge is not available yet."
+              ].join("\\n");
+              if (!window.confirm(summary)) return { cancelled: true };
+              return ELARA.prepareAccountDeletion(user.email);
+            });
           }
           row.append(details, actions);
           list.append(row);
