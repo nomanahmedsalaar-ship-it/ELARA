@@ -82,3 +82,52 @@ def test_backup_requires_strong_passphrase(tmp_path):
     manager = AccountBackupManager(tmp_path)
     with pytest.raises(AccountBackupError, match="at least 12"):
         manager.create_backup("alice@example.com", "short")
+
+def test_backup_rejects_symlinked_users_root(tmp_path):
+    manager = AccountBackupManager(tmp_path)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.txt").write_text("outside", encoding="utf-8")
+    manager.users_root.symlink_to(outside, target_is_directory=True)
+
+    with pytest.raises(AccountBackupError, match="root cannot be a symlink"):
+        manager.inventory("alice@example.com")
+    with pytest.raises(AccountBackupError, match="root cannot be a symlink"):
+        manager.create_backup("alice@example.com", "correct horse battery")
+
+
+def test_restore_rejects_duplicate_zip_paths(tmp_path):
+    import io
+    import json
+    import os
+    import zipfile
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    from elara.security import account_backup as backup_module
+
+    account = "alice@example.com"
+    account_key = account_directory_key(account)
+    manifest = {
+        "format": 1,
+        "account_key": account_key,
+        "created_at": "2026-12-05T00:00:00+00:00",
+        "hash": "sha256",
+    }
+    archive_buffer = io.BytesIO()
+    with pytest.warns(UserWarning, match="Duplicate name"):
+        with zipfile.ZipFile(archive_buffer, "w") as archive:
+            archive.writestr("manifest.json", json.dumps(manifest))
+            archive.writestr("account/data.txt", "first")
+            archive.writestr("account/data.txt", "second")
+
+    salt = os.urandom(backup_module._SALT_BYTES)
+    nonce = os.urandom(backup_module._NONCE_BYTES)
+    key = AccountBackupManager._derive_key("correct horse battery", salt)
+    encrypted = backup_module._MAGIC + salt + nonce + AESGCM(key).encrypt(
+        nonce, archive_buffer.getvalue(),
+        backup_module._MAGIC + account_key.encode(),
+    )
+
+    with pytest.raises(AccountBackupError, match="duplicate archive paths"):
+        AccountBackupManager(tmp_path).restore_backup(
+            account, "correct horse battery", encrypted
+        )
