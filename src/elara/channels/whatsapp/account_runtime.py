@@ -160,10 +160,20 @@ class WhatsAppAccountOptInStore:
         except OSError:
             pass
 
+    from contextlib import contextmanager as _contextmanager
+
+    @_contextmanager
     def _connect(self):
         db = self._sqlite3.connect(self.path, timeout=10)
-        db.execute("PRAGMA journal_mode=WAL")
-        return db
+        try:
+            db.execute("PRAGMA journal_mode=WAL")
+            yield db
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            db.close()
 
     def enable(self, owner_id: str) -> None:
         owner = str(owner_id or "").strip().lower()
