@@ -1135,7 +1135,11 @@
   }
 
   // ── Init ─────────────────────────────────────────────────────────────────
-  function init() {
+  async function init() {
+    // Do not initialize dashboard panels or protected sockets before sign-in.
+    const authenticated = await window.ELARA_AUTH_READY;
+    if (!authenticated) return;
+
     // Load settings
     Settings.load();
 
