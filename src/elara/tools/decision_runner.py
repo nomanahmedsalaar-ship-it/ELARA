@@ -157,12 +157,13 @@ class ToolDecisionRunner:
         from elara.tools.approval_manager import build_tool_approval
 
         approval = build_tool_approval(decision.tool_name, approval_decision)
+        pending_user_id = self._pending_user_id
         self._clear_pending()
         return self.executor.execute(
             tool_name=decision.tool_name,
             arguments=decision.arguments or {},
             approval=approval,
-            user_id=self._pending_user_id,
+            user_id=pending_user_id,
         )
 
     # ------------------------------------------------------------------
