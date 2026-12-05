@@ -303,15 +303,27 @@ async def _force_new_device():
 
 
 # Event handlers
+def _clear_qr_state() -> None:
+    """Invalidate both QR representations so an old pairing code is never reused."""
+    global _latest_qr_raw, _latest_qr
+    with _qr_lock:
+        _latest_qr_raw = None
+        _latest_qr = None
+
+
 async def on_connected(_client: NewClient, event: ConnectedEv):
     global _is_connected
+    # Publish connection and QR invalidation together with respect to QR readers.
     _is_connected = True
-    logger.info("WhatsApp connected!")
+    _clear_qr_state()
+    logger.info("WhatsApp connected; pairing QR invalidated")
 
 
 async def on_disconnected(_client: NewClient, event: DisconnectedEv):
     global _is_connected
     _is_connected = False
+    # A QR from the previous connection attempt must not survive a disconnect.
+    _clear_qr_state()
     logger.warning("WhatsApp disconnected: %s", event)
 
 
@@ -330,6 +342,11 @@ def on_qr_code(_client: NewClient, qr_data):
     not from the asyncio event loop.
     """
     global _latest_qr, _latest_qr_raw
+    # Neonize may deliver a delayed callback after ConnectedEv. Never let it
+    # repopulate a QR while the account is already connected.
+    if _is_connected:
+        _clear_qr_state()
+        return
     try:
         import segno, io
         # qr_data may be bytes or str — decode if bytes
