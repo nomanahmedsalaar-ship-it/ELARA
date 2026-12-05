@@ -1,4 +1,4 @@
-from .account_config import AccountProviderConfigStore
+from .account_config import AccountProviderConfigStore, CentralProviderConfigStore
 from .factory import create_provider_router
 from .freellm import FreeLLMAPIProvider
 from .gemini import GeminiProvider
@@ -9,6 +9,7 @@ from .router import AIProviderRouter
 __all__ = [
     "AIProviderRouter",
     "AccountProviderConfigStore",
+    "CentralProviderConfigStore",
     "FreeLLMAPIProvider",
     "GeminiProvider",
     "MagnitudeProvider",
