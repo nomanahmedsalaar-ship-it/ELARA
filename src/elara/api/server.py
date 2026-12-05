@@ -89,25 +89,22 @@ async def lifespan(app: FastAPI):
         )
         task_worker.start()
 
-    # WhatsApp channel (optional, independent)
-    whatsapp_worker = None
-    if core.settings.whatsapp.enabled:
-        from elara.channels.whatsapp.worker import WorkerSupervisor
-        from elara.channels.whatsapp.webhook import initialize as init_webhook
-        from elara.channels.whatsapp.webhook import create_routes as create_whatsapp_routes
-
-        whatsapp_worker = WorkerSupervisor(core.settings.whatsapp)
-        await whatsapp_worker.start()
-
-        # Initialize webhook handler with ELARA core
-        init_webhook(core, core.settings.whatsapp)
-
-        # Register WhatsApp routes on FastAPI app
-        create_whatsapp_routes(app)
-
-        # WhatsApp onboarding endpoints (QR/status/retry/disconnect/resume)
-        from elara.api.onboarding_whatsapp import register_routes as register_onboarding_whatsapp_routes
-        register_onboarding_whatsapp_routes(app)
+    # WhatsApp: one isolated worker, Core, session DB and QR pairing flow per account.
+    from dataclasses import replace as _dataclass_replace
+    from elara.channels.whatsapp.account_runtime import WhatsAppAccountService
+    from elara.channels.whatsapp.webhook import create_account_webhook_handler
+    account_whatsapp_settings = _dataclass_replace(core.settings.whatsapp, enabled=True)
+    whatsapp_account_service = WhatsAppAccountService(
+        account_whatsapp_settings,
+        core_factory=lambda owner_id: get_user_core(owner_id),
+    )
+    app.state.whatsapp_account_service = whatsapp_account_service
+    app.add_api_route(
+        "/whatsapp/webhook",
+        create_account_webhook_handler(whatsapp_account_service.registry),
+        methods=["POST"],
+        include_in_schema=False,
+    )
 
     try:
         yield
@@ -115,8 +112,9 @@ async def lifespan(app: FastAPI):
         if task_worker is not None:
             task_worker.stop()
             task_worker = None
-        if whatsapp_worker is not None:
-            await whatsapp_worker.stop()
+        if "whatsapp_account_service" in locals():
+            await whatsapp_account_service.stop_all()
+            app.state.whatsapp_account_service = None
         # Close audit writer on shutdown
         audit_writer.close()
 
@@ -380,6 +378,8 @@ register_improvement_routes(app)  # noqa: E402
 register_skill_routes(app)  # noqa: E402
 register_onboarding_routes(app)  # noqa: E402
 register_help_routes(app)  # noqa: E402
+from elara.api.whatsapp_account_routes import router as whatsapp_account_router  # noqa: E402
+app.include_router(whatsapp_account_router)  # noqa: E402
 
 register_cell_routes(app)  # noqa: E402
 register_memory_routes(app)  # noqa: E402
