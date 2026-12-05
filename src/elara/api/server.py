@@ -655,7 +655,16 @@ async def live(websocket: WebSocket) -> None:
 
             async def receive_client_messages() -> None:
                 while True:
-                    message = await websocket.receive_json()
+                    try:
+                        message = await asyncio.wait_for(websocket.receive_json(), timeout=15)
+                    except asyncio.TimeoutError:
+                        if _websocket_identity(websocket) is None:
+                            await websocket.close(code=4401, reason="Session revoked")
+                            return
+                        continue
+                    if _websocket_identity(websocket) is None:
+                        await websocket.close(code=4401, reason="Session revoked")
+                        return
                     message_type = message.get("type")
 
                     if message_type == "text":
@@ -836,6 +845,12 @@ async def live_v1(websocket: WebSocket) -> None:
         """Emit a periodic cell event to keep the stream alive."""
         while True:
             await asyncio.sleep(15)
+            if _websocket_identity(websocket) is None:
+                try:
+                    await websocket.close(code=4401, reason="Session revoked")
+                except Exception:
+                    pass
+                return
             try:
                 from elara.api.cell_routes import get_colony
                 registry, _ = get_colony()
