@@ -313,6 +313,46 @@ class TestWhatsAppHealthConnectionState:
         assert payload["connected"] is connected
         assert payload["qr_ready"] is qr
 
+    def test_connected_event_invalidates_both_qr_values(self, monkeypatch):
+        import asyncio
+        import elara.channels.whatsapp.worker_main as worker_main
+
+        monkeypatch.setattr(worker_main, "_is_connected", False)
+        monkeypatch.setattr(worker_main, "_latest_qr", "stale-png")
+        monkeypatch.setattr(worker_main, "_latest_qr_raw", "stale-raw")
+
+        asyncio.run(worker_main.on_connected(None, None))
+
+        assert worker_main._is_connected is True
+        assert worker_main._latest_qr is None
+        assert worker_main._latest_qr_raw is None
+
+    def test_disconnected_event_invalidates_previous_qr(self, monkeypatch):
+        import asyncio
+        import elara.channels.whatsapp.worker_main as worker_main
+
+        monkeypatch.setattr(worker_main, "_is_connected", True)
+        monkeypatch.setattr(worker_main, "_latest_qr", "old-png")
+        monkeypatch.setattr(worker_main, "_latest_qr_raw", "old-raw")
+
+        asyncio.run(worker_main.on_disconnected(None, object()))
+
+        assert worker_main._is_connected is False
+        assert worker_main._latest_qr is None
+        assert worker_main._latest_qr_raw is None
+
+    def test_delayed_qr_callback_cannot_restore_qr_after_connection(self, monkeypatch):
+        import elara.channels.whatsapp.worker_main as worker_main
+
+        monkeypatch.setattr(worker_main, "_is_connected", True)
+        monkeypatch.setattr(worker_main, "_latest_qr", "stale-png")
+        monkeypatch.setattr(worker_main, "_latest_qr_raw", "stale-raw")
+
+        worker_main.on_qr_code(None, "delayed-pairing-string")
+
+        assert worker_main._latest_qr is None
+        assert worker_main._latest_qr_raw is None
+
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v", "--tb=short"])
