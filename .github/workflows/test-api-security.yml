@@ -11,6 +11,9 @@ on:
       - "src/elara/pc_server.py"
       - "src/elara/cli/lifecycle.py"
       - "docs/installation.md"
+      - "ui/index.html"
+      - "ui/scripts/app.js"
+      - "ui/scripts/api.js"
       - "src/elara/api/server.py"
       - "src/elara/api/visual_routes.py"
       - "tests/api/test_visual_voice_isolation.py"
@@ -66,6 +69,9 @@ on:
       - main
     paths:
       - "src/elara/api/server.py"
+      - "ui/index.html"
+      - "ui/scripts/app.js"
+      - "ui/scripts/api.js"
       - "src/elara/api/visual_routes.py"
       - "tests/api/test_visual_voice_isolation.py"
       - "src/elara/api/agent_routes.py"
@@ -125,6 +131,12 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ".[whatsapp]"
           python -m pip install pytest pytest-asyncio
+      - name: Check dashboard JavaScript syntax
+        run: |
+          node --check ui/scripts/api.js
+          node --check ui/scripts/app.js
+          node --check ui/scripts/auth.js
+          node --check ui/scripts/main.js
       - name: Run API authentication security regressions
         env:
           PYTHONPATH: src
