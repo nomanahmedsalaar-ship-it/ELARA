@@ -37,11 +37,13 @@
     const email = params.get("otp_email");
     const form = gate.querySelector("#elara-otp-form");
     const button = gate.querySelector("#elara-google-signin");
+    const signupButton = gate.querySelector("#elara-google-signup");
     const description = gate.querySelector("#elara-auth-description");
     const error = gate.querySelector("#elara-auth-error");
 
     if (challenge) {
       button.hidden = true;
+      signupButton.hidden = true;
       form.hidden = false;
       description.textContent = "Enter the verification code sent to " + (email || "your verified email") + ". The code expires in 10 minutes.";
       form.addEventListener("submit", async event => {
