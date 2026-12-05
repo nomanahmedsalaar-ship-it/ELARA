@@ -150,6 +150,12 @@
     approveUser(email) { return this.post("/v1/admin/users/approve", { body: { email } }); }
     disableUser(email) { return this.post("/v1/admin/users/disable", { body: { email } }); }
     enableUser(email) { return this.post("/v1/admin/users/enable", { body: { email } }); }
+    previewAccountDeletion(email) {
+      return this.get("/v1/admin/users/deletion-preview", { query: { email } });
+    }
+    prepareAccountDeletion(email) {
+      return this.post("/v1/admin/users/prepare-deletion", { body: { email } });
+    }
     setAccessToken(token) {
       this.authHeader = token ? "Bearer " + token : null;
       if (token) sessionStorage.setItem("elara_access_token", token);
