@@ -146,7 +146,10 @@
     // ── Auth / user ────────────────────────────────────────────────────
     authCheck() { return this.get("/v1/auth/me"); }
     listPendingUsers() { return this.get("/v1/admin/users/pending"); }
+    listAdminUsers() { return this.get("/v1/admin/users"); }
     approveUser(email) { return this.post("/v1/admin/users/approve", { body: { email } }); }
+    disableUser(email) { return this.post("/v1/admin/users/disable", { body: { email } }); }
+    enableUser(email) { return this.post("/v1/admin/users/enable", { body: { email } }); }
     setAccessToken(token) {
       this.authHeader = token ? "Bearer " + token : null;
       if (token) sessionStorage.setItem("elara_access_token", token);
