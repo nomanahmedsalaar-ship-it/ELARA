@@ -276,12 +276,16 @@ class WhatsAppAccountService:
         """Return the private runtime for trusted server-side API handlers."""
         return self.registry.get_for_owner(owner_id)
 
-    async def restore_opted_in_accounts(self) -> dict[str, int]:
-        """Restart workers explicitly enabled before the previous app shutdown."""
+    async def restore_opted_in_accounts(self, *, owner_validator=None) -> dict[str, int]:
+        """Restart explicitly enabled workers, optionally checking account existence."""
         restored = 0
         failed = 0
         for owner_id in self.opt_in_store.list_enabled():
             try:
+                if owner_validator is not None and not owner_validator(owner_id):
+                    # A deleted account must never regain a background worker.
+                    self.opt_in_store.disable(owner_id)
+                    continue
                 if await self.start_for_user(owner_id):
                     restored += 1
                 else:
