@@ -828,13 +828,16 @@ async def process_account_message(runtime, payload: dict) -> dict:
             runtime._message_results.pop(message_id, None)
 
         result = await _process_account_message_once(runtime, payload)
-        runtime._message_results[message_id] = (time.monotonic(), dict(result))
+        # Voice replies can contain sizeable base64 audio. Cache only compact
+        # responses so retries cannot turn this in-memory guard into a RAM leak.
+        if len(repr(result)) <= 256 * 1024:
+            runtime._message_results[message_id] = (time.monotonic(), dict(result))
         # Bound memory usage and discard expired entries on every new message.
         cutoff = time.monotonic() - 300
         for key, (created, _value) in list(runtime._message_results.items()):
             if created < cutoff:
                 runtime._message_results.pop(key, None)
-        while len(runtime._message_results) > 512:
+        while len(runtime._message_results) > 128:
             oldest = min(runtime._message_results, key=lambda key: runtime._message_results[key][0])
             runtime._message_results.pop(oldest, None)
         return dict(result)
