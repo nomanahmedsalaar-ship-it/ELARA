@@ -30,6 +30,7 @@ import asyncio
 import logging
 import os
 import time
+import threading
 from collections import defaultdict, deque
 from datetime import datetime, timezone
 from typing import Any
@@ -117,7 +118,7 @@ _rate_limiter = ConnectionRateLimiter(
 visual_bridge: VisualEventBridge | None = None
 voice_controller: VoiceController | None = None  # legacy compatibility; routes never use this singleton
 _voice_controllers: dict[str, VoiceController] = {}
-_voice_controllers_lock = __import__("threading").RLock()
+_voice_controllers_lock = threading.RLock()
 hologram: HologramChoreography | None = None
 
 router = APIRouter(prefix="/v1/visuals", tags=["visuals"])
