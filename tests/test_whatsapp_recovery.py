@@ -5,6 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import hashlib
 
 from elara.channels.whatsapp.account_runtime import (
     WhatsAppAccountOptInStore,
@@ -37,7 +38,7 @@ class _WorkerManager:
 
     def get_or_create(self, owner_id):
         if owner_id not in self.workers:
-            account = self.root / "users" / str(abs(hash(owner_id)))
+            account = self.root / "users" / hashlib.sha256(owner_id.encode()).hexdigest()
             config = _WorkerConfig(
                 host="127.0.0.1",
                 port=19000 + len(self.workers),
@@ -96,7 +97,7 @@ def test_whatsapp_opt_in_store_persists_and_disables_accounts(tmp_path):
 @pytest.mark.asyncio
 async def test_app_shutdown_keeps_opt_in_and_new_service_restores_worker(tmp_path):
     store = WhatsAppAccountOptInStore(tmp_path)
-    first_manager = _WorkerManager(tmp_path / "first")
+    first_manager = _WorkerManager(tmp_path / "worker-data")
     first = _service(tmp_path, store, first_manager)
 
     assert await first.start_for_user("member@example.com") is True
@@ -108,7 +109,7 @@ async def test_app_shutdown_keeps_opt_in_and_new_service_restores_worker(tmp_pat
     assert store.list_enabled() == ["member@example.com"]
 
     # The next process gets fresh worker credentials but the same session DB.
-    second_manager = _WorkerManager(tmp_path / "second")
+    second_manager = _WorkerManager(tmp_path / "worker-data")
     second = _service(tmp_path, WhatsAppAccountOptInStore(tmp_path), second_manager)
     result = await second.restore_opted_in_accounts()
 
