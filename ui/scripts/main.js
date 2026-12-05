@@ -609,11 +609,12 @@
       this.renderConnection();
       try {
         const auth = await ELARA.authCheck();
-        if (auth.authenticated) {
+        if (auth?.email) {
+          const displayName = auth.name || auth.email;
           const userNameEl = $("#userName");
-          if (userNameEl) userNameEl.textContent = auth.username || "User";
+          if (userNameEl) userNameEl.textContent = displayName;
           const userNameDesktop = $("#userNameDesktop");
-          if (userNameDesktop) userNameDesktop.textContent = auth.username || "User";
+          if (userNameDesktop) userNameDesktop.textContent = displayName;
         } else {
           const userNameEl = $("#userName");
           if (userNameEl) userNameEl.textContent = "Login";
