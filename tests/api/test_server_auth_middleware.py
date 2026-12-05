@@ -112,6 +112,14 @@ async def test_protected_route_accepts_only_valid_signed_jwt(tmp_path, monkeypat
     monkeypatch.setattr(auth_routes, "_users", {})
     auth_routes._get_or_create_google_user("admin@example.test", "Admin")
     auth_routes._get_or_create_google_user("reader@example.test", "Reader")
+    connection = auth_routes._connect_users_db()
+    try:
+        connection.execute(
+            "UPDATE users SET role='reader', account_status='approved' WHERE email='reader@example.test'"
+        )
+        connection.commit()
+    finally:
+        connection.close()
     token = auth_routes._create_access_token("reader@example.test", "reader")
     accepted = await invoke(
         "/v1/system/metrics",
