@@ -1193,6 +1193,12 @@
     }
     setupUserMenu();
 
+    // Logout clears the session-scoped bearer token before returning to sign-in.
+    $("#menuLogout")?.addEventListener("click", () => {
+      ELARA?.setAccessToken(null);
+      window.location.reload();
+    });
+
     // Close mobile sidebar when clicking outside
     document.addEventListener("click", (e) => {
       if (state.mobileNavOpen && !els.app?.contains(e.target)) {
