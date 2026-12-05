@@ -44,6 +44,7 @@ logger = logging.getLogger("neonize.worker")
 
 # Global client instance
 _client: Optional[NewClient] = None
+_is_connected = False  # True only after the WhatsApp ConnectedEv arrives
 _app: Optional[web.Application] = None
 _runner: Optional[web.AppRunner] = None
 _shutdown_event = asyncio.Event()
@@ -83,10 +84,10 @@ async def auth_middleware(app, handler):
 
 async def health_handler(request: web.Request) -> web.Response:
     """Health check endpoint."""
-    global _client
+    global _client, _is_connected
     return web.json_response({
-        "status": "ok" if _client else "starting",
-        "connected": _client is not None,
+        "status": "connected" if _is_connected else ("starting" if _client else "starting"),
+        "connected": _is_connected,
         "service": "neonize-worker",
     })
 
@@ -229,13 +230,20 @@ async def send_media_handler(request: web.Request) -> web.Response:
 
 async def pair_handler(request: web.Request) -> web.Response:
     """Trigger QR re-pairing by reconnecting with new_device=True."""
-    global _client
+    global _client, _is_connected
     if not _client:
         return web.json_response({"error": "Client not initialized"}, status=503)
+    if _is_connected:
+        return web.json_response({"error": "WhatsApp is already connected"}, status=409)
 
     try:
         # Disconnect existing connection to force fresh QR
+        with _qr_lock:
+            global _latest_qr_raw, _latest_qr
+            _latest_qr_raw = None
+            _latest_qr = None
         _client.disconnect()
+        _is_connected = False
         # Wait a moment for disconnect to complete
         await asyncio.sleep(1)
         # Reconnect with new_device=True by creating fresh client
@@ -273,10 +281,14 @@ async def _force_new_device():
 
 # Event handlers
 async def on_connected(_client: NewClient, event: ConnectedEv):
+    global _is_connected
+    _is_connected = True
     logger.info("WhatsApp connected!")
 
 
 async def on_disconnected(_client: NewClient, event: DisconnectedEv):
+    global _is_connected
+    _is_connected = False
     logger.warning("WhatsApp disconnected: %s", event)
 
 
