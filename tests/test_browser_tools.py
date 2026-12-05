@@ -565,3 +565,20 @@ class TestBrowserToolsRegistry:
             "browser_session",
         }
         assert set(names) == expected_names
+
+class TestBrowserSessionPathSafety:
+    def test_rejects_path_traversal_session_id(self) -> None:
+        tool = BrowserSessionTool()
+        result = tool.execute(action="create", session_id="../outside")
+        assert result.success is False
+        assert "Invalid browser session ID" in (result.error or "")
+
+    def test_rejects_absolute_storage_path_outside_browser_root(self, tmp_path) -> None:
+        tool = BrowserSessionTool()
+        result = tool.execute(
+            action="create",
+            session_id="safe-session",
+            storage_path=str(tmp_path / "outside"),
+        )
+        assert result.success is False
+        assert "inside .elara_browser_sessions" in (result.error or "")
