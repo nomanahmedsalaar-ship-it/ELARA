@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 import hashlib
+import secrets
 
 from elara.channels.whatsapp.account_runtime import (
     WhatsAppAccountOptInStore,
@@ -42,8 +43,8 @@ class _WorkerManager:
             config = _WorkerConfig(
                 host="127.0.0.1",
                 port=19000 + len(self.workers),
-                verify_token=f"verify-{owner_id}-{len(self.workers)}",
-                access_token=f"access-{owner_id}-{len(self.workers)}",
+                verify_token=secrets.token_urlsafe(32),
+                access_token=secrets.token_urlsafe(32),
                 session_db=account / "session.db",
                 media_dir=account / "media",
             )
