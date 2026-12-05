@@ -61,6 +61,7 @@ class AccountBackupManager:
         return hashlib.scrypt(
             passphrase.encode("utf-8"), salt=salt, n=_SCRYPT_N,
             r=_SCRYPT_R, p=_SCRYPT_P, dklen=32,
+            maxmem=128 * 1024 * 1024,
         )
 
     def inventory(self, account_id: str) -> dict:
