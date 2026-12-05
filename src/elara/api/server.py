@@ -100,6 +100,18 @@ async def lifespan(app: FastAPI):
     )
     app.state.whatsapp_account_service = whatsapp_account_service
 
+    # Restore only accounts that explicitly enabled WhatsApp before shutdown.
+    # A missing provider configuration must not prevent the API from starting.
+    try:
+        recovery = await whatsapp_account_service.restore_opted_in_accounts()
+        if recovery["failed"]:
+            logging.getLogger(__name__).warning(
+                "WhatsApp startup recovery completed with %s account(s) not restored",
+                recovery["failed"],
+            )
+    except Exception:
+        logging.getLogger(__name__).exception("WhatsApp startup recovery failed")
+
     try:
         yield
     finally:
