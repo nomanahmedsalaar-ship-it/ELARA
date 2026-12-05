@@ -177,8 +177,20 @@ def test_non_admin_cannot_list_or_disable_accounts(monkeypatch, tmp_path):
     monkeypatch.setattr(auth, "_users", {})
     auth._get_or_create_google_user("admin@example.com", "Admin")
     auth._get_or_create_google_user("member@example.com", "Member")
+    auth._get_or_create_google_user("reader@example.com", "Reader")
+    connection = auth._connect_users_db()
+    try:
+        connection.execute(
+            "UPDATE users SET role='reader', account_status='approved' WHERE email='reader@example.com'"
+        )
+        connection.commit()
+    finally:
+        connection.close()
+    with auth._users_lock:
+        auth._users["reader@example.com"]["role"] = "reader"
+        auth._users["reader@example.com"]["account_status"] = "approved"
     client = _client()
-    token = auth._create_access_token("member@example.com", "reader")
+    token = auth._create_access_token("reader@example.com", "reader")
     headers = {"Authorization": f"Bearer {token}"}
     assert client.get("/v1/admin/users", headers=headers).status_code == 403
     assert client.post(
