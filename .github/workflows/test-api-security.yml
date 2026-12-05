@@ -18,6 +18,10 @@ on:
       - "ui/scripts/api.js"
       - "ui/scripts/main.js"
       - "src/elara/api/server.py"
+      - "src/elara/security/account_backup.py"
+      - "tests/security/test_account_backup.py"
+      - "src/elara/security/account_backup.py"
+      - "tests/security/test_account_backup.py"
       - "src/elara/api/visual_routes.py"
       - "tests/api/test_visual_voice_isolation.py"
       - "src/elara/api/whatsapp_account_routes.py"
@@ -172,3 +176,4 @@ jobs:
           tests/test_whatsapp_onboarding_auth.py
           tests/test_tool_executor.py
           tests/test_safety_policy.py
+          tests/security/test_account_backup.py
