@@ -17,7 +17,7 @@ def test_voice_controllers_are_isolated_by_account():
     assert first is visual_routes._get_voice("member-a")
     assert first is not second
 
-    first.set_language("ur", "ur")
+    first.set_language("ur")
     assert first.status.language.value == "ur"
     assert second.status.language.value == "en"
 
