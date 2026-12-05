@@ -19,6 +19,11 @@ from pydantic import BaseModel, Field
 from elara.api import auth_routes as auth
 
 
+class VerifyOTPRequest(BaseModel):
+    challenge_id: str = Field(min_length=20, max_length=128)
+    code: str = Field(pattern=r"^\d{6}$")
+
+
 def _db() -> sqlite3.Connection:
     connection = auth._connect_users_db()
     connection.execute(
@@ -179,10 +184,6 @@ def register_google_auth_routes(app: FastAPI) -> None:
             "/ui/?" + urlencode({"otp_challenge": challenge_id, "otp_email": email}),
             status_code=303,
         )
-
-    class VerifyOTPRequest(BaseModel):
-        challenge_id: str = Field(min_length=20, max_length=128)
-        code: str = Field(pattern=r"^\d{6}$")
 
     @app.post("/v1/auth/google/verify-otp", response_model=auth.TokenResponse)
     def verify_google_otp(body: VerifyOTPRequest):
