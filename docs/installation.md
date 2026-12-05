@@ -124,7 +124,7 @@ The ELARA server binds to all network interfaces by default so other devices on 
 - Keep Google OAuth and SMTP configured before inviting family members. Google OAuth redirect URIs must match the configured callback exactly; for non-localhost browser origins, use a trusted HTTPS hostname/certificate or a supported secure reverse proxy. A plain private-IP HTTP origin may be rejected by Google.
 - Do not configure router port forwarding for port 8000. ELARA is intended to be reachable only on a trusted LAN unless you deliberately deploy a properly secured HTTPS gateway.
 - To restrict ELARA to the server computer only, set `ELARA_HOST=127.0.0.1` before starting the service.
-- All dashboard/API access remains subject to Google sign-in, email OTP, and account approval. LAN access does not bypass authentication.
+- All dashboard/API access remains subject to Google sign-in, email OTP, and account approval. LAN access does not bypass authentication. Administrators can manage members from Settings → Manage accounts. Disabling an account increments its token version and invalidates its existing HTTP/WebSocket sessions; after re-enabling, the member must sign in again.
 
 ## Development and project plan
 
