@@ -697,7 +697,7 @@ async def _synthesize_account_voice(runtime, text: str) -> bytes:
     return audio if isinstance(audio, bytes) else b""
 
 
-async def process_account_message(runtime, payload: dict) -> dict:
+async def _process_account_message_once(runtime, payload: dict) -> dict:
     """Process a message using only the account runtime selected by its worker token.
 
     This path intentionally avoids every legacy module-level core, settings,
@@ -806,6 +806,38 @@ async def process_account_message(runtime, payload: dict) -> dict:
     except Exception:
         logger.exception("Account-scoped ELARA processing failed")
         return {"error": "Processing failed"}
+
+
+
+async def process_account_message(runtime, payload: dict) -> dict:
+    """Process each WhatsApp message ID at most once per live account runtime.
+
+    A worker retry after a lost HTTP response receives the cached result rather
+    than invoking the model again. The lock also coalesces concurrent retries.
+    """
+    message_id = str(payload.get("messageId") or "").strip()
+    if not message_id:
+        return await _process_account_message_once(runtime, payload)
+
+    async with runtime._message_lock:
+        now = time.monotonic()
+        cached = runtime._message_results.get(message_id)
+        if cached and now - cached[0] < 300:
+            return dict(cached[1])
+        if cached:
+            runtime._message_results.pop(message_id, None)
+
+        result = await _process_account_message_once(runtime, payload)
+        runtime._message_results[message_id] = (time.monotonic(), dict(result))
+        # Bound memory usage and discard expired entries on every new message.
+        cutoff = time.monotonic() - 300
+        for key, (created, _value) in list(runtime._message_results.items()):
+            if created < cutoff:
+                runtime._message_results.pop(key, None)
+        while len(runtime._message_results) > 512:
+            oldest = min(runtime._message_results, key=lambda key: runtime._message_results[key][0])
+            runtime._message_results.pop(oldest, None)
+        return dict(result)
 
 
 def create_account_webhook_handler(registry):
