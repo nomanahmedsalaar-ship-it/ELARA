@@ -4,6 +4,7 @@ import asyncio
 import base64
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,27 @@ from elara.tools.schema import ToolParameter, ToolSchema
 # Browser Session Manager (for persistent sessions)
 # =============================================================================
 
+_BROWSER_STORAGE_ROOT = (Path.cwd() / ".elara_browser_sessions").resolve()
+_SESSION_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+
+
+def _validate_session_id(session_id: str) -> str:
+    """Accept only opaque filename-safe browser session identifiers."""
+    if not isinstance(session_id, str) or not _SESSION_ID_PATTERN.fullmatch(session_id):
+        raise ValueError("Invalid browser session ID")
+    return session_id
+
+
+def _resolve_storage_path(storage_path: Path | None) -> Path:
+    """Keep browser state files inside ELARA's dedicated browser storage root."""
+    candidate = (storage_path or _BROWSER_STORAGE_ROOT).expanduser().resolve()
+    try:
+        candidate.relative_to(_BROWSER_STORAGE_ROOT)
+    except ValueError as exc:
+        raise ValueError("Browser storage path must be inside .elara_browser_sessions") from exc
+    return candidate
+
+
 class BrowserSession:
     """Persistent browser session with disk serialization."""
 
@@ -26,8 +48,8 @@ class BrowserSession:
         headless: bool = True,
         timeout: int = 30,
     ) -> None:
-        self.session_id = session_id
-        self.storage_path = storage_path or Path.cwd() / ".elara_browser_sessions"
+        self.session_id = _validate_session_id(session_id)
+        self.storage_path = _resolve_storage_path(storage_path)
         self.storage_path.mkdir(parents=True, exist_ok=True)
         self.headless = headless
         self.timeout = timeout
@@ -122,10 +144,12 @@ def get_or_create_session(
     timeout: int = 30,
 ) -> BrowserSession:
     """Get or create a persistent browser session."""
+    session_id = _validate_session_id(session_id)
+    safe_storage_path = _resolve_storage_path(storage_path)
     if session_id not in _sessions:
         _sessions[session_id] = BrowserSession(
             session_id=session_id,
-            storage_path=storage_path,
+            storage_path=safe_storage_path,
             headless=headless,
             timeout=timeout,
         )
@@ -134,6 +158,7 @@ def get_or_create_session(
 
 def close_session(session_id: str = "default") -> None:
     """Close and remove a session."""
+    session_id = _validate_session_id(session_id)
     if session_id in _sessions:
         _sessions[session_id].close()
         del _sessions[session_id]
