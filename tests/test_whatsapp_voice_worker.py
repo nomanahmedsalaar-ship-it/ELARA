@@ -156,3 +156,96 @@ def test_inbound_media_download_rejects_missing_or_invalid_media():
     with pytest.raises(ValueError, match="invalid data"):
         _download_message_media(InvalidMedia(), object())
 
+@pytest.mark.asyncio
+async def test_on_message_downloads_and_forwards_inbound_ptt_voice_note(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from pathlib import Path
+
+    from elara.channels.whatsapp import worker_main
+
+    message = SimpleNamespace(
+        audioMessage=SimpleNamespace(ptt=True),
+    )
+    event = SimpleNamespace(
+        Message=message,
+        Info=SimpleNamespace(
+            MessageSource=SimpleNamespace(
+                Chat=SimpleNamespace(User="self", Server="s.whatsapp.net"),
+                Sender=SimpleNamespace(User="self", Server="s.whatsapp.net"),
+                IsFromMe=False,
+            ),
+            ID="incoming-voice-id",
+        ),
+    )
+    forwarded = []
+
+    class Client:
+        def download_any(self, received):
+            assert received is message
+            return b"downloaded-voice-note"
+
+        def send_chat_presence(self, chat_id, state):
+            assert chat_id == "self@s.whatsapp.net"
+            assert state == "typing"
+
+    async def capture_payload(payload, client):
+        forwarded.append((payload, client))
+
+    monkeypatch.setenv("NEONIZE_MEDIA_DIR", str(tmp_path))
+    monkeypatch.setattr(worker_main, "get_message_type", lambda _msg: "audio")
+    monkeypatch.setattr(worker_main, "extract_text", lambda _msg: "")
+    monkeypatch.setattr(worker_main, "forward_to_webhook", capture_payload)
+
+    await worker_main.on_message(Client(), event)
+
+    assert len(forwarded) == 1
+    payload, _client = forwarded[0]
+    assert payload["type"] == "audio"
+    assert payload["isVoiceNote"] is True
+    assert payload["chatId"] == "self@s.whatsapp.net"
+    assert payload["senderId"] == "self@s.whatsapp.net"
+    assert Path(payload["mediaPath"]).read_bytes() == b"downloaded-voice-note"
+
+
+@pytest.mark.asyncio
+async def test_on_message_marks_voice_media_download_failure(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    from elara.channels.whatsapp import worker_main
+
+    message = SimpleNamespace(AudioMessage=SimpleNamespace(PTT=True))
+    event = SimpleNamespace(
+        Message=message,
+        Info=SimpleNamespace(
+            MessageSource=SimpleNamespace(
+                Chat=SimpleNamespace(User="self", Server="s.whatsapp.net"),
+                Sender=SimpleNamespace(User="self", Server="s.whatsapp.net"),
+                IsFromMe=False,
+            ),
+            ID="incoming-voice-failed",
+        ),
+    )
+    forwarded = []
+
+    class Client:
+        def download_any(self, _message):
+            raise RuntimeError("media unavailable")
+
+        def send_chat_presence(self, *_args, **_kwargs):
+            pass
+
+    async def capture_payload(payload, _client):
+        forwarded.append(payload)
+
+    monkeypatch.setenv("NEONIZE_MEDIA_DIR", str(tmp_path))
+    monkeypatch.setattr(worker_main, "get_message_type", lambda _msg: "audio")
+    monkeypatch.setattr(worker_main, "extract_text", lambda _msg: "")
+    monkeypatch.setattr(worker_main, "forward_to_webhook", capture_payload)
+
+    await worker_main.on_message(Client(), event)
+
+    assert len(forwarded) == 1
+    assert forwarded[0]["isVoiceNote"] is True
+    assert forwarded[0]["mediaDownloadError"] is True
+    assert "mediaPath" not in forwarded[0]
+
