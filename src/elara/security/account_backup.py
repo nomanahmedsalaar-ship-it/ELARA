@@ -54,6 +54,12 @@ class AccountBackupManager:
     def account_path(self, account_id: str) -> Path:
         return self.users_root / account_directory_key(account_id)
 
+    def _check_users_root(self) -> None:
+        # The account root is a security boundary. Never follow a replaceable
+        # symlink at "users", including during restore staging.
+        if self.users_root.is_symlink():
+            raise AccountBackupError("Account data root cannot be a symlink")
+
     @staticmethod
     def _derive_key(passphrase: str, salt: bytes) -> bytes:
         if not isinstance(passphrase, str) or len(passphrase) < 12:
@@ -66,8 +72,9 @@ class AccountBackupManager:
 
     def inventory(self, account_id: str) -> dict:
         """Return a metadata-only inventory; never returns file contents."""
+        self._check_users_root()
         directory = self.account_path(account_id)
-        if not directory.exists():
+        if not directory.exists()
             return {"account_key": account_directory_key(account_id), "files": 0, "bytes": 0}
         files = 0
         total = 0
@@ -82,6 +89,7 @@ class AccountBackupManager:
     def create_backup(self, account_id: str, passphrase: str) -> bytes:
         """Return an authenticated AES-GCM encrypted ZIP backup for one account."""
         account_key = account_directory_key(account_id)
+        self._check_users_root()
         source = self.account_path(account_id)
         if source.is_symlink():
             raise AccountBackupError("Account data directory cannot be a symlink")
@@ -145,8 +153,10 @@ class AccountBackupManager:
         if len(plaintext) > _MAX_ARCHIVE_BYTES:
             raise AccountBackupError("Backup archive exceeds the size limit")
 
+        self._check_users_root()
         destination = self.account_path(account_id)
         destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self._check_users_root()
         if destination.exists():
             raise AccountBackupError("Account data already exists; restore will not overwrite it")
         stage = Path(tempfile.mkdtemp(prefix=".elara-restore-", dir=destination.parent))
@@ -155,12 +165,19 @@ class AccountBackupManager:
                 entries = archive.infolist()
                 if len(entries) > _MAX_FILES + 1:
                     raise AccountBackupError("Backup contains too many entries")
+                names = [item.filename for item in entries]
+                if len(names) != len(set(names)):
+                    raise AccountBackupError("Backup contains duplicate archive paths")
                 manifest_info = next((item for item in entries if item.filename == "manifest.json"), None)
                 if manifest_info is None or manifest_info.file_size > 16_384:
                     raise AccountBackupError("Backup manifest is missing or invalid")
                 manifest = json.loads(archive.read(manifest_info))
-                if manifest.get("format") != 1 or not hmac.compare_digest(
-                    str(manifest.get("account_key", "")), account_key
+                if (
+                    not isinstance(manifest, dict)
+                    or manifest.get("format") != 1
+                    or manifest.get("hash") != "sha256"
+                    or not isinstance(manifest.get("created_at"), str)
+                    or not hmac.compare_digest(str(manifest.get("account_key", "")), account_key)
                 ):
                     raise AccountBackupError("Backup belongs to a different account")
                 extracted = 0
@@ -168,8 +185,16 @@ class AccountBackupManager:
                 for item in entries:
                     if item.filename == "manifest.json":
                         continue
+                    # Reject Windows separators and drive syntax as well as
+                    # POSIX traversal so archives remain safe cross-platform.
+                    if "\\" in item.filename or "\x00" in item.filename or ":" in item.filename:
+                        raise AccountBackupError("Backup contains an unsafe path")
                     name = PurePosixPath(item.filename)
-                    if name.is_absolute() or ".." in name.parts or not name.parts or name.parts[0] != "account":
+                    if (
+                        name.is_absolute() or ".." in name.parts or "." in name.parts
+                        or not name.parts or name.parts[0] != "account"
+                        or item.is_dir()
+                    ):
                         raise AccountBackupError("Backup contains an unsafe path")
                     if (item.external_attr >> 16) & 0o170000 == stat.S_IFLNK:
                         raise AccountBackupError("Backup symlinks are not allowed")
