@@ -20,8 +20,11 @@ import base64
 import logging
 import os
 import signal
+import subprocess
 import sys
+import tempfile
 import threading
+import shutil
 import time
 from pathlib import Path
 from typing import Optional
@@ -443,6 +446,55 @@ async def on_message(client: NewClient, event: MessageEv):
         logger.error("Message handler error: %s", e)
 
 
+def _send_voice_note(client, chat_id: str, audio_base64: str, audio_format: str = "mp3") -> bool:
+    """Decode synthesized speech and send it as a WhatsApp push-to-talk voice note."""
+    source_path = None
+    voice_path = None
+    try:
+        audio_bytes = base64.b64decode(audio_base64, validate=True)
+        if not audio_bytes:
+            return False
+        with tempfile.NamedTemporaryFile(delete=False, suffix=f".{audio_format}") as source:
+            source.write(audio_bytes)
+            source_path = source.name
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".ogg") as target:
+            voice_path = target.name
+
+        ffmpeg = shutil.which("ffmpeg")
+        if ffmpeg:
+            subprocess.run(
+                [
+                    ffmpeg, "-y", "-i", source_path,
+                    "-vn", "-c:a", "libopus", "-b:a", "32k",
+                    "-vbr", "on", "-application", "voip",
+                    "-ac", "1", "-ar", "48000", voice_path,
+                ],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                timeout=60,
+            )
+            send_path = voice_path
+        else:
+            # Neonize may accept MP3 directly; retain a safe fallback if ffmpeg
+            # is not installed, while still marking the message as PTT.
+            send_path = source_path
+
+        client.send_audio(chat_id, send_path, ptt=True)
+        logger.info("Sent synthesized WhatsApp voice note to %s", chat_id)
+        return True
+    except Exception:
+        logger.exception("Failed to send synthesized WhatsApp voice note")
+        return False
+    finally:
+        for path in (source_path, voice_path):
+            if path:
+                try:
+                    os.unlink(path)
+                except OSError:
+                    pass
+
+
 async def forward_to_webhook(payload: dict, client=None):
     """Forward message to FastAPI webhook endpoint and send response back."""
     import aiohttp
@@ -465,6 +517,21 @@ async def forward_to_webhook(payload: dict, client=None):
                 
                 result = await resp.json()
                 logger.debug("Webhook response: status=%s, has_response=%s", result.get("status"), bool(result.get("response")))
+
+                if (
+                    client
+                    and result.get("status") == "processed"
+                    and result.get("voice_reply")
+                    and result.get("response_audio")
+                ):
+                    if _send_voice_note(
+                        client,
+                        payload.get("chatId", ""),
+                        result["response_audio"],
+                        result.get("response_audio_format", "mp3"),
+                    ):
+                        return
+                    logger.warning("Voice-note delivery failed; falling back to text reply")
 
                 # Deliver every response chunk in order; never silently drop the tail.
                 response_chunks = result.get("response_chunks")
