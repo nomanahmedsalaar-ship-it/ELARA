@@ -453,6 +453,21 @@ async def on_message(client: NewClient, event: MessageEv):
         logger.error("Message handler error: %s", e)
 
 
+def _voice_error_message(error_code: str) -> str | None:
+    """Return a safe, actionable WhatsApp message for known voice pipeline errors."""
+    messages = {
+        "voice_transcription_failed": (
+            "Maazrat, main aapki voice note samajh nahi saki. "
+            "Dobara bhejein ya apna paigham text mein likh dein."
+        ),
+        "empty_voice_transcription": (
+            "Voice note mein awaaz wazeh nahi mili. "
+            "Meherbani karke dobara record karein ya text bhej dein."
+        ),
+    }
+    return messages.get(error_code)
+
+
 def _send_voice_note(client, chat_id: str, audio_base64: str, audio_format: str = "mp3") -> bool:
     """Decode synthesized speech and send it as a WhatsApp push-to-talk voice note."""
     source_path = None
@@ -530,6 +545,17 @@ async def forward_to_webhook(payload: dict, client=None):
                 
                 result = await resp.json()
                 logger.debug("Webhook response: status=%s, has_response=%s", result.get("status"), bool(result.get("response")))
+
+                # Known voice-processing failures should never leave the sender
+                # without feedback. Keep details private; do not expose internals.
+                if client and result.get("error"):
+                    voice_error = _voice_error_message(str(result.get("error")))
+                    if voice_error:
+                        try:
+                            client.send_message(payload.get("chatId", ""), voice_error)
+                        except Exception:
+                            logger.exception("Could not deliver WhatsApp voice error reply")
+                        return
 
                 if (
                     client
