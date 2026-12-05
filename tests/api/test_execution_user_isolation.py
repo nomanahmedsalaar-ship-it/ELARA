@@ -4,9 +4,33 @@ from fastapi.testclient import TestClient
 
 from elara.api.server import app, init_task_store
 from elara.api.auth_routes import _create_access_token
+from elara.api import auth_routes
+
+def _activate_test_user(email: str, role: str) -> None:
+    auth_routes._get_or_create_google_user(email, email.split("@")[0])
+    connection = auth_routes._connect_users_db()
+    try:
+        connection.execute(
+            "UPDATE users SET role=?, account_status='approved' WHERE email=? COLLATE NOCASE",
+            (role, email),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+    with auth_routes._users_lock:
+        auth_routes._users[email]["role"] = role
+        auth_routes._users[email]["account_status"] = "approved"
 
 
-def test_execution_views_expose_only_authenticated_users_tasks(tmp_path):
+
+
+
+def test_execution_views_expose_only_authenticated_users_tasks(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(auth_routes, "_users_loaded", False)
+    monkeypatch.setattr(auth_routes, "_users", {})
+    _activate_test_user("exec-a@example.test", "editor")
+    _activate_test_user("exec-b@example.test", "editor")
     init_task_store(str(tmp_path / "execution-isolation.db"))
     client = TestClient(app)
     headers_a = {"Authorization": f"Bearer {_create_access_token('exec-a@example.test', 'editor')}"}
