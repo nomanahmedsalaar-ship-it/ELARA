@@ -665,8 +665,13 @@ def _voice_language(text: str) -> str:
     """Choose an Urdu voice for Urdu script or common Roman Urdu phrasing."""
     if any("\u0600" <= char <= "\u06ff" for char in text):
         return "ur"
-    words = set(text.lower().split())
-    roman_urdu = {"hai", "hain", "kya", "kaise", "kaisa", "mera", "meri", "aap", "ap", "mujhe", "kar", "karo", "kyun", "nahi", "nahin", "acha", "theek", "aur"}
+    words = {word.strip(".,!?;:()[]{}\"'") for word in text.lower().split()}
+    roman_urdu = {
+        "hai", "hain", "kya", "kaise", "kaisa", "mera", "meri", "aap", "ap",
+        "mujhe", "kar", "karo", "kyun", "nahi", "nahin", "acha", "theek",
+        "aur", "main", "hoon", "hun", "hum", "tum", "assalam", "alaikum",
+        "shukriya", "ji", "bilkul", "wa",
+    }
     return "ur" if len(words & roman_urdu) >= 2 else "en"
 
 
