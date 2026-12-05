@@ -109,3 +109,75 @@ def test_non_admin_cannot_approve_google_account(monkeypatch, tmp_path):
         headers={"Authorization": f"Bearer {token}"},
     )
     assert response.status_code == 403
+
+
+
+def test_admin_can_disable_and_reenable_account_and_old_access_is_blocked(monkeypatch, tmp_path):
+    import pytest
+    from fastapi import HTTPException
+    from elara.api import auth_routes as auth
+
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_JWT_SECRET", "test-jwt-secret-for-account-management")
+    monkeypatch.setattr(auth, "_users_loaded", False)
+    monkeypatch.setattr(auth, "_users", {})
+    auth._get_or_create_google_user("admin@example.com", "Admin")
+    auth._get_or_create_google_user("member@example.com", "Member")
+    client = _client()
+    admin_token = auth._create_access_token("admin@example.com", "admin")
+    member_token = auth._create_access_token("member@example.com", "reader")
+    headers = {"Authorization": f"Bearer {admin_token}"}
+
+    disabled = client.post(
+        "/v1/admin/users/disable", headers=headers,
+        json={"email": "member@example.com"},
+    )
+    assert disabled.status_code == 200
+    with pytest.raises(HTTPException) as exc:
+        auth.validate_active_user_claims(auth._decode_access_token(member_token))
+    assert exc.value.status_code == 403
+
+    enabled = client.post(
+        "/v1/admin/users/enable", headers=headers,
+        json={"email": "member@example.com"},
+    )
+    assert enabled.status_code == 200
+    assert auth.validate_active_user_claims(auth._decode_access_token(member_token))["role"] == "reader"
+
+
+def test_admin_cannot_disable_self_or_last_admin(monkeypatch, tmp_path):
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_JWT_SECRET", "test-jwt-secret-for-account-management")
+    from elara.api import auth_routes as auth
+
+    monkeypatch.setattr(auth, "_users_loaded", False)
+    monkeypatch.setattr(auth, "_users", {})
+    auth._get_or_create_google_user("admin@example.com", "Admin")
+    client = _client()
+    token = auth._create_access_token("admin@example.com", "admin")
+    response = client.post(
+        "/v1/admin/users/disable",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"email": "admin@example.com"},
+    )
+    assert response.status_code == 409
+    assert "own administrator" in response.json()["detail"]
+
+
+def test_non_admin_cannot_list_or_disable_accounts(monkeypatch, tmp_path):
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_JWT_SECRET", "test-jwt-secret-for-account-management")
+    from elara.api import auth_routes as auth
+
+    monkeypatch.setattr(auth, "_users_loaded", False)
+    monkeypatch.setattr(auth, "_users", {})
+    auth._get_or_create_google_user("admin@example.com", "Admin")
+    auth._get_or_create_google_user("member@example.com", "Member")
+    client = _client()
+    token = auth._create_access_token("member@example.com", "reader")
+    headers = {"Authorization": f"Bearer {token}"}
+    assert client.get("/v1/admin/users", headers=headers).status_code == 403
+    assert client.post(
+        "/v1/admin/users/disable", headers=headers,
+        json={"email": "admin@example.com"},
+    ).status_code == 403
