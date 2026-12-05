@@ -117,6 +117,16 @@ On Linux/macOS, the current Bash uninstaller removes the application and runtime
 - **Provider unavailable:** complete onboarding and verify the configured provider endpoint and credentials.
 
 
+## Personal account backup and restore
+
+Each signed-in member can create an encrypted backup of their own account data through the authenticated API:
+
+- `GET /v1/account/backup/inventory` returns file count and byte count only; it never returns file contents.
+- `POST /v1/account/backup` with JSON `{"passphrase":"your-long-backup-passphrase"}` downloads an encrypted `.elarabk` archive.
+- `POST /v1/account/backup/restore` accepts the encrypted archive as the raw request body and the same passphrase in the `X-Backup-Passphrase` header.
+
+Use a unique passphrase of at least 12 characters and keep it somewhere safe; ELARA cannot recover it. Restore is restricted to the currently authenticated account, rejects backups encrypted for another account, and never overwrites an existing account data directory. Restore into a fresh account workspace or after an administrator has safely prepared an empty one. The current backup scope is the account's hashed `ELARA_DATA_DIR/users/<account-hash>` directory. It intentionally excludes the central provider vault, account database, global WhatsApp opt-in registry, and shared system data. This is local encrypted archive groundwork; Google Drive upload/sync is not implemented yet.
+
 ## Home Wi-Fi / LAN access
 
 The ELARA server binds to all network interfaces by default so other devices on the same trusted home network can open the dashboard. Find the server computer's private IPv4 address (for example, with `ip -4 addr` on Linux), then open `http://SERVER-LAN-IP:8000/ui/` from a phone, tablet, or computer connected to the same Wi-Fi. On startup, ELARA also attempts to detect the primary private IPv4 address and prints the dashboard URL in the server log; if the computer has multiple network adapters, confirm that the printed address belongs to the intended Wi-Fi network.
