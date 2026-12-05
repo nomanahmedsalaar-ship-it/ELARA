@@ -99,10 +99,13 @@ class ToolCallingLoop:
                         tool_calls=tool_calls,
                     )
 
-                result = self.decision_service.run_decision(
-                    resolved_decision,
-                    user_id=request.authenticated_user_id,
-                )
+                if request.authenticated_user_id is None:
+                    result = self.decision_service.run_decision(resolved_decision)
+                else:
+                    result = self.decision_service.run_decision(
+                        resolved_decision,
+                        user_id=request.authenticated_user_id,
+                    )
                 tool_calls += 1
                 self.logger.info("Tool %s executed: success=%s", resolved_decision.tool_name, result.success if result else None)
 
