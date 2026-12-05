@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
+import hashlib
 import base64
 import json
 import os
 import re
 import subprocess
 from pathlib import Path
+from contextlib import contextmanager
 from typing import Any
 
 from elara.tools.base import Tool, ToolResult
@@ -18,6 +21,29 @@ from elara.tools.schema import ToolParameter, ToolSchema
 # =============================================================================
 
 _BROWSER_STORAGE_ROOT = (Path.cwd() / ".elara_browser_sessions").resolve()
+_BROWSER_USER_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar("elara_browser_user_id", default=None)
+
+
+@contextmanager
+def browser_execution_context(user_id: str | None):
+    """Bind a verified transport identity to this tool call only."""
+    if not isinstance(user_id, str) or not user_id.strip():
+        raise ValueError("Authenticated user identity is required for browser tools")
+    token = _BROWSER_USER_ID.set(user_id.strip())
+    try:
+        yield
+    finally:
+        _BROWSER_USER_ID.reset(token)
+
+
+def _browser_owner() -> tuple[str, Path]:
+    user_id = _BROWSER_USER_ID.get()
+    if not user_id:
+        raise ValueError("Authenticated user identity is required for browser tools")
+    owner_key = hashlib.sha256(user_id.encode("utf-8")).hexdigest()
+    return owner_key, _BROWSER_STORAGE_ROOT / owner_key
+
+
 _SESSION_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 
 
@@ -28,11 +54,12 @@ def _validate_session_id(session_id: str) -> str:
     return session_id
 
 
-def _resolve_storage_path(storage_path: Path | None) -> Path:
-    """Keep browser state files inside ELARA's dedicated browser storage root."""
-    candidate = (storage_path or _BROWSER_STORAGE_ROOT).expanduser().resolve()
+def _resolve_storage_path(storage_path: Path | None, owner_root: Path) -> Path:
+    """Keep browser state files inside the authenticated user's storage root."""
+    owner_root.mkdir(parents=True, exist_ok=True)
+    candidate = (storage_path or owner_root).expanduser().resolve()
     try:
-        candidate.relative_to(_BROWSER_STORAGE_ROOT)
+        candidate.relative_to(owner_root.resolve())
     except ValueError as exc:
         raise ValueError("Browser storage path must be inside .elara_browser_sessions") from exc
     return candidate
@@ -49,7 +76,8 @@ class BrowserSession:
         timeout: int = 30,
     ) -> None:
         self.session_id = _validate_session_id(session_id)
-        self.storage_path = _resolve_storage_path(storage_path)
+        _, owner_root = _browser_owner()
+        self.storage_path = _resolve_storage_path(storage_path, owner_root)
         self.storage_path.mkdir(parents=True, exist_ok=True)
         self.headless = headless
         self.timeout = timeout
@@ -145,30 +173,36 @@ def get_or_create_session(
 ) -> BrowserSession:
     """Get or create a persistent browser session."""
     session_id = _validate_session_id(session_id)
-    safe_storage_path = _resolve_storage_path(storage_path)
-    if session_id not in _sessions:
-        _sessions[session_id] = BrowserSession(
+    owner_key, owner_root = _browser_owner()
+    session_key = (owner_key, session_id)
+    safe_storage_path = _resolve_storage_path(storage_path, owner_root)
+    if session_key not in _sessions:
+        _sessions[session_key] = BrowserSession(
             session_id=session_id,
             storage_path=safe_storage_path,
             headless=headless,
             timeout=timeout,
         )
-    return _sessions[session_id]
+    return _sessions[session_key]
 
 
 def close_session(session_id: str = "default") -> None:
     """Close and remove a session."""
     session_id = _validate_session_id(session_id)
-    if session_id in _sessions:
-        _sessions[session_id].close()
-        del _sessions[session_id]
+    owner_key, _ = _browser_owner()
+    session_key = (owner_key, session_id)
+    if session_key in _sessions:
+        _sessions[session_key].close()
+        del _sessions[session_key]
 
 
 def close_all_sessions() -> None:
-    """Close all sessions."""
-    for session in _sessions.values():
-        session.close()
-    _sessions.clear()
+    """Close only the authenticated user's browser sessions."""
+    owner_key, _ = _browser_owner()
+    for key, session in list(_sessions.items()):
+        if key[0] == owner_key:
+            session.close()
+            del _sessions[key]
 
 
 # =============================================================================
@@ -1609,17 +1643,21 @@ class BrowserSessionTool(Tool):
 
             elif action == "list":
                 sessions_info = []
-                for sid, session in _sessions.items():
+                owner_key, owner_root = _browser_owner()
+                for (session_owner, sid), session in _sessions.items():
+                    if session_owner != owner_key:
+                        continue
                     sessions_info.append({
                         "session_id": sid,
                         "initialized": session._initialized,
                         "storage_path": str(session.storage_path),
                     })
                 # Also check for saved sessions on disk
-                if storage:
-                    for f in storage.glob("*.json"):
+                scan_root = storage or owner_root
+                if scan_root.exists():
+                    for f in scan_root.glob("*.json"):
                         sid = f.stem
-                        if sid not in _sessions:
+                        if (owner_key, sid) not in _sessions:
                             sessions_info.append({
                                 "session_id": sid,
                                 "initialized": False,
@@ -1629,8 +1667,10 @@ class BrowserSessionTool(Tool):
                 return ToolResult(success=True, output=json.dumps(sessions_info, indent=2))
 
             elif action == "save":
-                if session_id in _sessions:
-                    _sessions[session_id].save_state()
+                owner_key, _ = _browser_owner()
+                session_key = (owner_key, session_id)
+                if session_key in _sessions:
+                    _sessions[session_key].save_state()
                     return ToolResult(success=True, output=f"Saved session: {session_id}")
                 return ToolResult(success=False, output="", error=f"Session not found: {session_id}")
 
@@ -1641,9 +1681,11 @@ class BrowserSessionTool(Tool):
                 return ToolResult(success=True, output=f"Loaded session: {session_id} (state restored: {loaded})")
 
             elif action == "close":
-                if session_id in _sessions:
-                    _sessions[session_id].close()
-                    del _sessions[session_id]
+                owner_key, _ = _browser_owner()
+                session_key = (owner_key, session_id)
+                if session_key in _sessions:
+                    _sessions[session_key].close()
+                    del _sessions[session_key]
                     return ToolResult(success=True, output=f"Closed session: {session_id}")
                 return ToolResult(success=False, output="", error=f"Session not found: {session_id}")
 
