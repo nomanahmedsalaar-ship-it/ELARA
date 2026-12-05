@@ -29,6 +29,8 @@ The voice option installs the speech dependencies used by WhatsApp voice notes (
 
 For WhatsApp voice-note replies, install ELARA with `--with-voice`. Incoming voice notes are transcribed, sent through the member's isolated ELARA Core, and answered as WhatsApp push-to-talk voice notes when TTS is available. Ordinary text messages continue to receive text replies. Incoming WhatsApp voice-note media is limited to 15 MiB per message; oversized or unavailable voice notes are rejected with a retry/text fallback message, and temporary voice-note files are removed after processing.
 
+WhatsApp reply delivery progress is stored in a small SQLite database under the worker media directory (`delivery_progress.sqlite3`), retaining hashed event identifiers and chunk indexes only. If a send call fails after WhatsApp may already have accepted it, ELARA marks that chunk as outcome-uncertain and skips it on automatic retry to avoid a duplicate. This is an at-most-once safety trade-off: that individual reply chunk may need manual follow-up if WhatsApp did not actually deliver it. Records expire after one hour and are capped at 512 events. This does not provide a WhatsApp-side exactly-once guarantee.
+
 Default paths:
 - Application and virtual environment: ~/.local/share/elara
 - Launcher: ~/.local/bin/elara
