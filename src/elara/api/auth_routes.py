@@ -528,52 +528,76 @@ def register_routes(app: FastAPI) -> None:
     @app.post("/v1/auth/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
     def register(request: Request, body: RegisterRequest) -> TokenResponse:
         email = body.email.strip().lower()
-        # Elevated roles must only be assigned by an existing administrator.
-        # Otherwise an anonymous caller could self-register as an editor.
-        if body.role in {"admin", "editor"}:
-            token = request.headers.get("Authorization", "")
-            if token.startswith("Bearer "):
-                token = token[len("Bearer "):].strip()
-            if not token:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Elevated-role registration requires existing admin authorization. Contact an administrator.",
-                )
-            try:
-                claims = _decode_access_token(token)
-            except HTTPException:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Elevated-role registration requires existing admin authorization. Contact an administrator.",
-                ) from None
-            if claims.get("role") != "admin":
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Elevated-role registration requires existing admin authorization. Contact an administrator.",
-                )
         _ensure_users_loaded()
-        with _users_lock:
-            if email in _users:
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail="Email already registered",
-                )
+
+        # Validate any supplied privilege elevation before entering the
+        # transaction. The first account is bootstrapped as admin regardless
+        # of the public registration payload; later elevations require an
+        # already-authenticated administrator.
+        admin_authorized = False
+        auth_header = request.headers.get("Authorization", "")
+        if auth_header.startswith("Bearer "):
+            try:
+                claims = _decode_access_token(auth_header[len("Bearer "):].strip())
+                admin_authorized = claims.get("role") == "admin"
+            except HTTPException:
+                admin_authorized = False
+
+        connection = _connect_users_db()
+        try:
+            # BEGIN IMMEDIATE serializes first-account registration across
+            # processes, not just threads in this Python worker.
+            connection.execute("BEGIN IMMEDIATE")
+            account_count = connection.execute(
+                "SELECT COUNT(*) FROM users"
+            ).fetchone()[0]
+            if account_count == 0:
+                assigned_role = "admin"
+            else:
+                if body.role in {"admin", "editor"} and not admin_authorized:
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="Elevated-role registration requires existing admin authorization. Contact an administrator.",
+                    )
+                assigned_role = body.role
+
             user = {
                 "email": email,
                 "password": _hash_password(body.password),
-                "role": body.role,
+                "role": assigned_role,
                 "name": body.name or email.split("@")[0],
                 "created_at": datetime.now(timezone.utc).isoformat(),
             }
-            _persist_user(user)
+            try:
+                connection.execute(
+                    """INSERT INTO users
+                       (email, password, role, name, created_at,
+                        password_change_required, migrated_from_default)
+                       VALUES (?, ?, ?, ?, ?, 0, 0)""",
+                    (user["email"], user["password"], user["role"],
+                     user["name"], user["created_at"]),
+                )
+            except sqlite3.IntegrityError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Email already registered",
+                ) from exc
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+        with _users_lock:
             _users[email] = user
-        token = _create_access_token(email, body.role)
-        logger.info("Registered new user: %s (role=%s)", email, body.role)
+        token = _create_access_token(email, assigned_role)
+        logger.info("Registered new user: %s (role=%s)", email, assigned_role)
         return TokenResponse(
             access_token=token,
-            role=body.role,
+            role=assigned_role,
             email=email,
-            name=_users[email]["name"],
+            name=user["name"],
         )
 
     @app.post("/v1/auth/login", response_model=TokenResponse)
