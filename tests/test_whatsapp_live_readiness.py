@@ -313,6 +313,51 @@ class TestWhatsAppHealthConnectionState:
         assert payload["connected"] is connected
         assert payload["qr_ready"] is qr
 
+    def test_disconnect_reports_reconnecting_during_grace(self, monkeypatch):
+        import asyncio
+        import time
+        import elara.channels.whatsapp.worker_main as worker_main
+
+        monkeypatch.setattr(worker_main, "_client", object())
+        monkeypatch.setattr(worker_main, "_is_connected", False)
+        monkeypatch.setattr(worker_main, "_latest_qr", None)
+        monkeypatch.setattr(worker_main, "_last_disconnected_at", time.monotonic())
+
+        response = asyncio.run(worker_main.health_handler(None))
+        payload = json.loads(response.text)
+
+        assert payload["connection_state"] == "reconnecting"
+        assert payload["connected"] is False
+        assert payload["qr_ready"] is False
+
+    def test_disconnect_reports_terminal_state_after_grace(self, monkeypatch):
+        import asyncio
+        import elara.channels.whatsapp.worker_main as worker_main
+
+        monkeypatch.setattr(worker_main, "_client", object())
+        monkeypatch.setattr(worker_main, "_is_connected", False)
+        monkeypatch.setattr(worker_main, "_latest_qr", None)
+        monkeypatch.setattr(worker_main, "_last_disconnected_at", 1.0)
+
+        response = asyncio.run(worker_main.health_handler(None))
+        payload = json.loads(response.text)
+
+        assert payload["connection_state"] == "disconnected"
+        assert payload["connected"] is False
+        assert payload["qr_ready"] is False
+
+    def test_connected_event_resets_disconnect_timer(self, monkeypatch):
+        import asyncio
+        import elara.channels.whatsapp.worker_main as worker_main
+
+        monkeypatch.setattr(worker_main, "_is_connected", False)
+        monkeypatch.setattr(worker_main, "_last_disconnected_at", 1.0)
+
+        asyncio.run(worker_main.on_connected(None, None))
+
+        assert worker_main._is_connected is True
+        assert worker_main._last_disconnected_at is None
+
     def test_connected_event_invalidates_both_qr_values(self, monkeypatch):
         import asyncio
         import elara.channels.whatsapp.worker_main as worker_main
