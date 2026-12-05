@@ -651,9 +651,19 @@ def _account_voice_engine(runtime):
     with runtime._voice_lock:
         if runtime.voice_engine is None:
             from elara.voice.engine import VoiceConfig, VoiceEngine
+            stt_provider = os.getenv(
+                "ELARA_WHATSAPP_STT_PROVIDER", "faster-whisper"
+            ).strip().lower()
+            configured_language = os.getenv("ELARA_WHATSAPP_STT_LANGUAGE", "").strip()
+            # Faster-Whisper detects Urdu, English, and mixed speech automatically
+            # unless the administrator explicitly pins a language. Vosk requires
+            # a concrete language/model and therefore keeps its English default.
+            stt_language = configured_language or (
+                None if stt_provider == "faster-whisper" else "en"
+            )
             runtime.voice_engine = VoiceEngine(VoiceConfig(
-                stt_provider=os.getenv("ELARA_WHATSAPP_STT_PROVIDER", "faster-whisper"),
-                stt_language="en",
+                stt_provider=stt_provider,
+                stt_language=stt_language,
                 stt_model_size=os.getenv("ELARA_WHATSAPP_STT_MODEL", "tiny"),
                 tts_provider=os.getenv("ELARA_WHATSAPP_TTS_PROVIDER", "edge"),
                 wakeword_enabled=False,
