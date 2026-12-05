@@ -11,6 +11,8 @@ on:
       - "src/elara/api/server.py"
       - "src/elara/api/whatsapp_account_routes.py"
       - "tests/api/test_whatsapp_account_routes.py"
+      - "src/elara/api/system_routes.py"
+      - "tests/api/test_system_user_isolation.py"
       - "src/elara/api/execution_routes.py"
       - "tests/api/test_execution_user_isolation.py"
       - "src/elara/api/central_provider_routes.py"
@@ -111,6 +113,7 @@ jobs:
           tests/api/test_server_auth_middleware.py
           tests/api/test_whatsapp_account_routes.py
           tests/api/test_execution_user_isolation.py
+          tests/api/test_system_user_isolation.py
           tests/test_central_provider_routes.py
           tests/api/test_auth_routes.py
           tests/api/test_memory_user_isolation.py
