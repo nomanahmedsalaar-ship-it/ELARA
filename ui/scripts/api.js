@@ -164,6 +164,13 @@
     setPassword(password) { return this.post("/v1/auth/change-password", { body: { password } }); }
     verifyPassword(password) { return this.get("/v1/auth/me"); }
 
+    // ── Per-account WhatsApp ─────────────────────────────────────────
+    whatsappAccountStart() { return this.post("/v1/whatsapp/account/start"); }
+    whatsappAccountStatus() { return this.get("/v1/whatsapp/account/status"); }
+    whatsappAccountStop() { return this.post("/v1/whatsapp/account/stop"); }
+    whatsappAccountQR() { return this.get("/v1/whatsapp/account/qr"); }
+    whatsappAccountRefreshQR() { return this.post("/v1/whatsapp/account/qr/refresh"); }
+
     // ── Notifications (best effort — endpoint optional in API) ────────
     listNotifications() { return this.get("/v1/system/alerts"); }
     markNotificationRead(id) { return this.post("/v1/notifications/" + encodeURIComponent(id) + "/read"); }
