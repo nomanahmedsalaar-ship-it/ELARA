@@ -174,12 +174,11 @@ def register_google_auth_routes(app: FastAPI) -> None:
             connection.commit()
         finally:
             connection.close()
-        return {
-            "status": "otp_required",
-            "challenge_id": challenge_id,
-            "email": email,
-            "expires_in": 600,
-        }
+        from urllib.parse import urlencode
+        return RedirectResponse(
+            "/ui/?" + urlencode({"otp_challenge": challenge_id, "otp_email": email}),
+            status_code=303,
+        )
 
     class VerifyOTPRequest(BaseModel):
         challenge_id: str = Field(min_length=20, max_length=128)
