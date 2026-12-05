@@ -741,3 +741,65 @@ async def test_concurrent_duplicate_whatsapp_message_id_is_processed_once():
 
     assert first == second
     assert len(core.calls) == 1
+
+@pytest.mark.asyncio
+async def test_compact_webhook_result_survives_runtime_restart(tmp_path):
+    from types import SimpleNamespace
+    from elara.channels.whatsapp.webhook import process_account_message
+
+    media_dir = tmp_path / "private-account-media"
+    payload = {
+        "messageId": "durable-whatsapp-event-123",
+        "chatId": "restart-chat",
+        "senderId": "restart-sender",
+        "type": "text",
+        "text": "Do not process this twice",
+    }
+
+    first_core = _ProcessingCore("Persisted answer")
+    first_runtime = WhatsAppAccountRuntimeRegistry().register(
+        "restart-account-a",
+        first_core,
+        SimpleNamespace(
+            verify_token="restart-secret-a",
+            session_ttl_hours=24,
+            allowed_jids=[],
+            reply_prefix="ELARA: ",
+            max_message_length=4096,
+            chunk_delay_ms=0,
+            voice_enabled=False,
+            media_dir=media_dir,
+        ),
+    )
+    first_result = await process_account_message(first_runtime, payload)
+
+    # Simulate an app restart: a fresh registry/runtime, same account storage.
+    second_core = _ProcessingCore("This must never be generated")
+    second_runtime = WhatsAppAccountRuntimeRegistry().register(
+        "restart-account-a",
+        second_core,
+        SimpleNamespace(
+            verify_token="restart-secret-b",
+            session_ttl_hours=24,
+            allowed_jids=[],
+            reply_prefix="ELARA: ",
+            max_message_length=4096,
+            chunk_delay_ms=0,
+            voice_enabled=False,
+            media_dir=media_dir,
+        ),
+    )
+    second_result = await process_account_message(second_runtime, payload)
+
+    assert second_result == first_result
+    assert second_core.calls == []
+    assert len(first_core.calls) == 1
+    database = media_dir / "webhook_idempotency.sqlite3"
+    assert database.exists()
+    import sqlite3
+    with sqlite3.connect(database) as db:
+        stored = db.execute("SELECT event_hash, result_json FROM webhook_results").fetchone()
+    assert stored is not None
+    assert payload["messageId"] not in stored[0]
+    assert payload["messageId"] not in stored[1]
+
