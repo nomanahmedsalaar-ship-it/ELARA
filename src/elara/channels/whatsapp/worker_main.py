@@ -54,6 +54,10 @@ _shutdown_event = asyncio.Event()
 _latest_qr_raw: Optional[str] = None  # Raw pairing string from neonize callback
 _latest_qr: Optional[str] = None  # Base64 PNG
 _sent_message_ids: set[str] = set()  # Track ELARA's own replies to avoid loops
+_delivery_progress: dict[str, tuple[float, set[int]]] = {}
+_delivery_progress_lock = threading.Lock()
+_DELIVERY_PROGRESS_TTL_SECONDS = 3600
+_DELIVERY_PROGRESS_MAX_ENTRIES = 512
 _qr_lock = threading.Lock()
 
 # Auth token
@@ -584,6 +588,39 @@ def _send_voice_note(client, chat_id: str, audio_base64: str, audio_format: str 
                     pass
 
 
+
+def _delivery_key(payload: dict) -> str | None:
+    message_id = str(payload.get("messageId") or "").strip()
+    chat_id = str(payload.get("chatId") or "").strip()
+    return f"{chat_id}:{message_id}" if message_id and chat_id else None
+
+
+def _delivery_indices(key: str) -> set[int]:
+    """Return a snapshot of chunks already acknowledged by WhatsApp."""
+    now = time.monotonic()
+    with _delivery_progress_lock:
+        for old_key, (created, _indices) in list(_delivery_progress.items()):
+            if now - created > _DELIVERY_PROGRESS_TTL_SECONDS:
+                _delivery_progress.pop(old_key, None)
+        record = _delivery_progress.get(key)
+        if record is None:
+            return set()
+        _delivery_progress[key] = (now, record[1])
+        return set(record[1])
+
+
+def _mark_delivery_index(key: str, index: int) -> None:
+    now = time.monotonic()
+    with _delivery_progress_lock:
+        record = _delivery_progress.get(key)
+        indices = set(record[1]) if record else set()
+        indices.add(index)
+        _delivery_progress[key] = (now, indices)
+        while len(_delivery_progress) > _DELIVERY_PROGRESS_MAX_ENTRIES:
+            oldest = min(_delivery_progress, key=lambda item: _delivery_progress[item][0])
+            _delivery_progress.pop(oldest, None)
+
+
 async def forward_to_webhook(payload: dict, client=None):
     """Forward message to FastAPI webhook endpoint and send response back."""
     import aiohttp
@@ -624,12 +661,18 @@ async def forward_to_webhook(payload: dict, client=None):
                     and result.get("voice_reply")
                     and result.get("response_audio")
                 ):
+                    delivery_key = _delivery_key(payload)
+                    delivered = _delivery_indices(delivery_key) if delivery_key else set()
+                    if -1 in delivered:
+                        return
                     if _send_voice_note(
                         client,
                         payload.get("chatId", ""),
                         result["response_audio"],
                         result.get("response_audio_format", "mp3"),
                     ):
+                        if delivery_key:
+                            _mark_delivery_index(delivery_key, -1)
                         return
                     logger.warning("Voice-note delivery failed; falling back to text reply")
 
@@ -641,9 +684,15 @@ async def forward_to_webhook(payload: dict, client=None):
                 if client and result.get("status") == "processed" and response_chunks:
                     chat_id = payload.get("chatId")
                     chunk_delay = max(0, int(result.get("chunk_delay_ms", 300))) / 1000
+                    delivery_key = _delivery_key(payload)
+                    delivered_indices = _delivery_indices(delivery_key) if delivery_key else set()
                     for index, reply in enumerate(response_chunks):
+                        if index in delivered_indices:
+                            continue
                         try:
                             sent_res = client.send_message(chat_id, reply)
+                            if delivery_key:
+                                _mark_delivery_index(delivery_key, index)
                             logger.info(
                                 "Sent reply chunk %d/%d to %s",
                                 index + 1, len(response_chunks), chat_id,
