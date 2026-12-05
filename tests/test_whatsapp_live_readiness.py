@@ -268,22 +268,13 @@ class TestConfigFiles:
         assert "whatsapp" in data["project"]["optional-dependencies"]
         assert "neonize>=0.10.0,<0.11" in data["project"]["optional-dependencies"]["whatsapp"]
 
-    def test_env_file_has_whatsapp_config(self):
-        env_path = Path(__file__).parent.parent / ".env"
-        assert env_path.exists()
-        content = env_path.read_text()
-        assert "ELARA_WHATSAPP_ENABLED=true" in content
-        assert "ELARA_WHATSAPP_VERIFY_TOKEN=" in content
-        assert "ELARA_WHATSAPP_ACCESS_TOKEN=" in content
-
-    def test_implementation_docs_exist(self):
-        docs = [
-            Path(__file__).parent.parent.parent / "ELARA-WHATSAPP-INTEGRATION-PLAN.md",
-            Path(__file__).parent.parent / "ELARA-WHATSAPP-IMPLEMENTATION-COMPLETE.md",
-        ]
-        for d in docs:
-            assert d.exists(), f"Missing doc: {d}"
-            assert d.stat().st_size > 1000, f"Doc too small: {d}"
+    def test_implementation_document_exists(self):
+        # Resolve paths from the repository root; CI does not carry a developer's
+        # private .env file and must not require local credentials or setup state.
+        repo_root = Path(__file__).resolve().parents[1]
+        implementation_doc = repo_root / "ELARA-WHATSAPP-IMPLEMENTATION-COMPLETE.md"
+        assert implementation_doc.exists(), f"Missing implementation document: {implementation_doc}"
+        assert implementation_doc.stat().st_size > 1000
 
 
 class TestWhatsAppHealthConnectionState:
