@@ -74,7 +74,7 @@ class AccountBackupManager:
         """Return a metadata-only inventory; never returns file contents."""
         self._check_users_root()
         directory = self.account_path(account_id)
-        if not directory.exists()
+        if not directory.exists():
             return {"account_key": account_directory_key(account_id), "files": 0, "bytes": 0}
         files = 0
         total = 0
