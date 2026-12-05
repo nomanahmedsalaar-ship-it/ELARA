@@ -129,3 +129,73 @@ def test_create_account_core_uses_account_settings_and_distinct_factory(tmp_path
     assert captured["settings"].gemini_api_key == "account-a-key"
     assert captured["settings"].memory_path.endswith("memories.json")
     assert captured["provider_router"].default_provider == "gemini"
+
+
+
+def test_central_provider_config_is_shared_but_user_memory_isolated(tmp_path):
+    from elara.config import ElaraSettings
+    from elara.providers.account_config import CentralProviderConfigStore
+
+    base_store = _store(tmp_path)
+    central = CentralProviderConfigStore(store=base_store)
+    central.set_provider("gemini", {
+        "api_key": "central-secret",
+        "model": "gemini-2.5-flash",
+    })
+
+    first = central.build_user_settings(
+        "member-a@example.com",
+        ElaraSettings(gemini_api_key="GLOBAL-SECRET"),
+    )
+    second = central.build_user_settings(
+        "member-b@example.com",
+        ElaraSettings(gemini_api_key="GLOBAL-SECRET"),
+    )
+
+    assert first.gemini_api_key == second.gemini_api_key == "central-secret"
+    assert first.memory_path != second.memory_path
+    assert first.whatsapp.enabled is False
+    assert first.freellm_api_key == ""
+    assert central.list_providers() == ["gemini"]
+
+
+def test_central_provider_core_factory_creates_user_scoped_cores(tmp_path):
+    from elara.config import ElaraSettings
+    from elara.providers.account_config import CentralProviderConfigStore
+
+    central = CentralProviderConfigStore(store=_store(tmp_path))
+    central.set_provider("freellm", {
+        "base_url": "https://llm.example.test/v1",
+        "model": "family-model",
+        "api_key": "shared-secret",
+    })
+    captured = []
+
+    def factory(**kwargs):
+        captured.append(kwargs)
+        return object()
+
+    central.create_user_core(
+        "one@example.com",
+        ElaraSettings(),
+        core_factory=factory,
+    )
+    central.create_user_core(
+        "two@example.com",
+        ElaraSettings(),
+        core_factory=factory,
+    )
+
+    assert len(captured) == 2
+    assert captured[0]["settings"].freellm_api_key == "shared-secret"
+    assert captured[1]["settings"].freellm_api_key == "shared-secret"
+    assert captured[0]["settings"].memory_path != captured[1]["settings"].memory_path
+
+
+def test_central_provider_store_rejects_blank_user_identity(tmp_path):
+    from elara.providers.account_config import CentralProviderConfigStore
+
+    central = CentralProviderConfigStore(store=_store(tmp_path))
+    central.set_provider("ollama", {"url": "http://127.0.0.1:11434"})
+    with pytest.raises(ValueError, match="Authenticated user ID"):
+        central.build_user_settings("")
