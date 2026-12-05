@@ -94,6 +94,7 @@ class AccountBackupManager:
         }
         buffer = io.BytesIO()
         count = 0
+        total_source_bytes = 0
         with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             archive.writestr("manifest.json", json.dumps(manifest, sort_keys=True))
             if source.exists():
@@ -109,8 +110,12 @@ class AccountBackupManager:
                     count += 1
                     if count > _MAX_FILES:
                         raise AccountBackupError("Account data contains too many files")
-                    if path.stat().st_size > _MAX_MEMBER_BYTES:
+                    file_size = path.stat().st_size
+                    if file_size > _MAX_MEMBER_BYTES:
                         raise AccountBackupError("An account data file exceeds the backup size limit")
+                    total_source_bytes += file_size
+                    if total_source_bytes > _MAX_ARCHIVE_BYTES:
+                        raise AccountBackupError("Expanded account data exceeds the backup size limit")
                     archive.write(path, "account/" + relative)
         plaintext = buffer.getvalue()
         if len(plaintext) > _MAX_ARCHIVE_BYTES:
