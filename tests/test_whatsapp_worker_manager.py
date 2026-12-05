@@ -201,3 +201,20 @@ async def test_supervisor_records_failed_worker_restart(tmp_path, monkeypatch):
         "pid": None,
     }
     assert notifications == [{"healthy": False, "reason": "restart_failed", "pid": None}]
+
+@pytest.mark.parametrize(
+    ("supplied", "expected", "matches"),
+    [
+        ("correct-token", "correct-token", True),
+        ("wrong-token", "correct-token", False),
+        ("correct-token-suffix", "correct-token", False),
+        ("", "correct-token", False),
+        ("correct-token", "", False),
+        ("ٹیسٹ", "ٹیسٹ", True),
+        ("ٹیسٹ", "test", False),
+    ],
+)
+def test_worker_bearer_token_comparison_is_exact_and_unicode_safe(supplied, expected, matches):
+    from elara.channels.whatsapp.worker import constant_time_token_matches
+
+    assert constant_time_token_matches(supplied, expected) is matches
