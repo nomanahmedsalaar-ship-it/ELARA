@@ -21,6 +21,7 @@ def create_task(
     goal: str,
     priority: int = 0,
     metadata: dict[str, Any] | None = None,
+    owner_id: str | None = None,
 ) -> Task:
     """Create a new pending task."""
     if not goal or not goal.strip():
@@ -33,6 +34,7 @@ def create_task(
         goal=goal.strip(),
         priority=priority,
         metadata=metadata or {},
+        owner_id=owner_id,
     )
     return store.create(task)
 

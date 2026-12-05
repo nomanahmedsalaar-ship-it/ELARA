@@ -55,12 +55,13 @@ class ToolDecisionRunner:
         self.approval_manager = approval_manager
         self._pending_request: ApprovalRequest | None = None
         self._pending_decision: ToolDecision | None = None
+        self._pending_user_id: str | None = None
 
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
 
-    def run(self, decision: ToolDecision) -> ToolResult | None:
+    def run(self, decision: ToolDecision, user_id: str | None = None) -> ToolResult | None:
         """Validate *decision* and execute it when it passes validation.
 
         Returns ``None`` for plain response decisions, a :class:`ToolResult`
@@ -102,6 +103,7 @@ class ToolDecisionRunner:
             )
             self._pending_request = request
             self._pending_decision = decision
+            self._pending_user_id = user_id
             return ToolResult(
                 success=False,
                 output="",
@@ -118,6 +120,7 @@ class ToolDecisionRunner:
             tool_name=tool_name,
             arguments=arguments,
             approval=approval,
+            user_id=user_id,
         )
 
     def provide_approval(self, user_response: str) -> ToolResult:
@@ -154,11 +157,13 @@ class ToolDecisionRunner:
         from elara.tools.approval_manager import build_tool_approval
 
         approval = build_tool_approval(decision.tool_name, approval_decision)
+        pending_user_id = self._pending_user_id
         self._clear_pending()
         return self.executor.execute(
             tool_name=decision.tool_name,
             arguments=decision.arguments or {},
             approval=approval,
+            user_id=pending_user_id,
         )
 
     # ------------------------------------------------------------------
@@ -168,6 +173,7 @@ class ToolDecisionRunner:
     def _clear_pending(self):
         self._pending_request = None
         self._pending_decision = None
+        self._pending_user_id = None
 
     def _is_controlled_tool(self, tool_name: str) -> bool:
         if tool_name is None:

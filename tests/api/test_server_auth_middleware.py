@@ -42,6 +42,39 @@ def make_request(
     )
 
 
+def make_websocket(
+    path: str,
+    query: str = "",
+    headers: dict[str, str] | None = None,
+) -> server.WebSocket:
+    raw_headers = [
+        (key.lower().encode("latin-1"), value.encode("latin-1"))
+        for key, value in (headers or {}).items()
+    ]
+    async def receive():
+        return {"type": "websocket.connect"}
+
+    async def send(_message):
+        return None
+
+    return server.WebSocket(
+        {
+            "type": "websocket",
+            "asgi": {"version": "3.0", "spec_version": "2.3"},
+            "scheme": "ws",
+            "path": path,
+            "raw_path": path.encode("utf-8"),
+            "query_string": query.encode("ascii"),
+            "headers": raw_headers,
+            "client": ("203.0.113.10", 12345),
+            "server": ("testserver", 80),
+            "subprotocols": [],
+        },
+        receive,
+        send,
+    )
+
+
 async def allow_request(_request: Request) -> Response:
     return Response("allowed", status_code=204)
 
@@ -147,7 +180,6 @@ async def test_public_auth_allowlist_is_exact_not_a_broad_prefix() -> None:
         "/v1/auth/register",
         "/v1/auth/change-password",
         "/api/help/docs",
-        "/onboarding/status",
     ):
         response = await invoke(path)
         assert response.status_code == 204, path
@@ -156,6 +188,37 @@ async def test_public_auth_allowlist_is_exact_not_a_broad_prefix() -> None:
         "/v1/auth/me",
         "/v1/auth/logout",
         "/v1/service/internal",
+    ):
+        response = await invoke(path)
+        assert response.status_code == 401, path
+
+
+@pytest.mark.asyncio
+async def test_websocket_identity_requires_valid_signed_token() -> None:
+    assert server._websocket_identity(make_websocket("/ws/live")) is None
+    assert server._websocket_identity(
+        make_websocket("/ws/live", query="token=not-a-jwt")
+    ) is None
+
+    token = auth_routes._create_access_token("admin@example.test", "admin")
+    identity = server._websocket_identity(
+        make_websocket("/ws/live", query=f"token={token}")
+    )
+    assert identity is not None
+    assert identity["sub"] == "admin@example.test"
+    assert identity["role"] == "admin"
+
+
+@pytest.mark.asyncio
+async def test_routes_outside_v1_prefix_are_protected_by_default() -> None:
+    for path in (
+        "/chat",
+        "/tasks",
+        "/tasks/task-123",
+        "/schedules",
+        "/status",
+        "/onboarding/status",
+        "/ws/live",
     ):
         response = await invoke(path)
         assert response.status_code == 401, path

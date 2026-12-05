@@ -57,6 +57,90 @@ class _StoreFixture:
             pass
 
 
+class TestTaskAndScheduleOwnership(_StoreFixture):
+    def test_task_queries_are_scoped_to_owner(self, store):
+        from elara.tasks import create_task
+
+        task_a = create_task(store, "private A", owner_id="user-a")
+        task_b = create_task(store, "private B", owner_id="user-b")
+        legacy = create_task(store, "legacy system task")
+
+        assert store.get_for_owner(task_a.id, "user-a").id == task_a.id
+        assert store.get_for_owner(task_a.id, "user-b") is None
+        assert store.get_for_owner(legacy.id, "user-a") is None
+        assert [t.id for t in store.list_for_owner("user-a")] == [task_a.id]
+        assert store.count_for_owner("user-a") == 1
+        assert store.count_for_owner("user-b") == 1
+        assert task_b.owner_id == "user-b"
+
+    def test_task_owner_is_immutable_during_updates(self, store):
+        from elara.tasks import create_task
+
+        task = create_task(store, "owned", owner_id="user-a")
+        task.owner_id = "user-b"
+        store.update(task)
+
+        assert store.get_for_owner(task.id, "user-a") is not None
+        assert store.get_for_owner(task.id, "user-b") is None
+
+    def test_schedules_are_scoped_to_owner(self, store):
+        store.create_schedule(
+            "schedule-a", "goal-a", "* * * * *", owner_id="user-a"
+        )
+        store.create_schedule(
+            "schedule-b", "goal-b", "* * * * *", owner_id="user-b"
+        )
+        store.create_schedule(
+            "schedule-legacy", "legacy", "* * * * *"
+        )
+
+        assert store.get_schedule_for_owner("schedule-a", "user-a") is not None
+        assert store.get_schedule_for_owner("schedule-a", "user-b") is None
+        assert store.get_schedule_for_owner("schedule-legacy", "user-a") is None
+        assert [s["id"] for s in store.list_schedules_for_owner("user-a")] == [
+            "schedule-a"
+        ]
+        assert not store.delete_schedule_for_owner("schedule-a", "user-b")
+        assert store.delete_schedule_for_owner("schedule-a", "user-a")
+
+    def test_legacy_database_migration_keeps_owner_null(self, tmp_path):
+        import sqlite3
+        from elara.tasks.repository import TaskStore
+
+        db_path = tmp_path / "legacy.db"
+        conn = sqlite3.connect(db_path)
+        conn.execute("""
+            CREATE TABLE tasks (
+                id TEXT PRIMARY KEY, goal TEXT NOT NULL, status TEXT NOT NULL,
+                priority INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL, started_at TEXT, completed_at TEXT,
+                result TEXT, error TEXT, metadata TEXT NOT NULL DEFAULT '{}'
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE schedules (
+                id TEXT PRIMARY KEY, name TEXT, task_template TEXT NOT NULL,
+                cron_expression TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
+                proactive INTEGER NOT NULL DEFAULT 0, chat_id TEXT,
+                created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+                last_run_at TEXT, next_run_at TEXT
+            )
+        """)
+        conn.commit()
+        conn.close()
+
+        store = TaskStore(db_path=db_path)
+        with store._connect() as migrated:
+            task_columns = {
+                row["name"] for row in migrated.execute("PRAGMA table_info(tasks)")
+            }
+            schedule_columns = {
+                row["name"] for row in migrated.execute("PRAGMA table_info(schedules)")
+            }
+        assert "owner_id" in task_columns
+        assert "owner_id" in schedule_columns
+
+
 # =============================================================================
 # Phase 6 — SECURITY + HARDENING
 # =============================================================================

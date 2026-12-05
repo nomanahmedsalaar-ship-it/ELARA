@@ -89,25 +89,16 @@ async def lifespan(app: FastAPI):
         )
         task_worker.start()
 
-    # WhatsApp channel (optional, independent)
-    whatsapp_worker = None
-    if core.settings.whatsapp.enabled:
-        from elara.channels.whatsapp.worker import WorkerSupervisor
-        from elara.channels.whatsapp.webhook import initialize as init_webhook
-        from elara.channels.whatsapp.webhook import create_routes as create_whatsapp_routes
-
-        whatsapp_worker = WorkerSupervisor(core.settings.whatsapp)
-        await whatsapp_worker.start()
-
-        # Initialize webhook handler with ELARA core
-        init_webhook(core, core.settings.whatsapp)
-
-        # Register WhatsApp routes on FastAPI app
-        create_whatsapp_routes(app)
-
-        # WhatsApp onboarding endpoints (QR/status/retry/disconnect/resume)
-        from elara.api.onboarding_whatsapp import register_routes as register_onboarding_whatsapp_routes
-        register_onboarding_whatsapp_routes(app)
+    # WhatsApp: one isolated worker, Core, session DB and QR pairing flow per account.
+    from dataclasses import replace as _dataclass_replace
+    from elara.channels.whatsapp.account_runtime import WhatsAppAccountService
+    from elara.channels.whatsapp.webhook import create_account_webhook_handler
+    account_whatsapp_settings = _dataclass_replace(core.settings.whatsapp, enabled=True)
+    whatsapp_account_service = WhatsAppAccountService(
+        account_whatsapp_settings,
+        core_factory=lambda owner_id: get_user_core(owner_id),
+    )
+    app.state.whatsapp_account_service = whatsapp_account_service
 
     try:
         yield
@@ -115,8 +106,9 @@ async def lifespan(app: FastAPI):
         if task_worker is not None:
             task_worker.stop()
             task_worker = None
-        if whatsapp_worker is not None:
-            await whatsapp_worker.stop()
+        if "whatsapp_account_service" in locals():
+            await whatsapp_account_service.stop_all()
+            app.state.whatsapp_account_service = None
         # Close audit writer on shutdown
         audit_writer.close()
 
@@ -125,6 +117,22 @@ app = FastAPI(
     title="ELARA API",
     version="0.1.0",
     lifespan=lifespan,
+)
+
+async def _account_whatsapp_webhook(request: Request):
+    """Resolve the current account registry without capturing a stale lifespan instance."""
+    service = getattr(request.app.state, "whatsapp_account_service", None)
+    if service is None:
+        return JSONResponse(status_code=503, content={"error": "WhatsApp account service unavailable"})
+    from elara.channels.whatsapp.webhook import create_account_webhook_handler
+    return await create_account_webhook_handler(service.registry)(request)
+
+
+app.add_api_route(
+    "/whatsapp/webhook",
+    _account_whatsapp_webhook,
+    methods=["POST"],
+    include_in_schema=False,
 )
 
 # Mount static files for the dashboard UI and the 3D visual layer
@@ -189,9 +197,15 @@ def _is_public_endpoint(path: str) -> bool:
         "/v1/auth/login",
         "/v1/auth/register",
         "/v1/auth/change-password",
+        "/v1/auth/google/start",
+        "/v1/auth/google/callback",
+        "/v1/auth/google/verify-otp",
+        # WhatsApp worker ingress is public at the HTTP layer but requires its
+        # per-account high-entropy X-Verify-Token in the handler.
+        "/whatsapp/webhook",
         "/onboarding",
     )
-    public_prefixes = ("/api/help/", "/onboarding/")
+    public_prefixes = ("/api/help/",)
     return path in public_exact or any(path.startswith(prefix) for prefix in public_prefixes)
 
 
@@ -215,8 +229,9 @@ async def api_key_middleware(request: Request, call_next):
     if _is_public_endpoint(path):
         return await call_next(request)
 
-    protected_prefixes = ("/v1/", "/static/")
-    if not path.startswith(protected_prefixes):
+    # CORS preflight requests carry no application credentials. All actual
+    # HTTP routes are protected by default, not just selected URL prefixes.
+    if request.method == "OPTIONS":
         return await call_next(request)
 
     if not _auth_enabled(request):
@@ -257,7 +272,11 @@ async def api_key_middleware(request: Request, call_next):
 # Audit Middleware — logs every request with identity, status, duration
 # Registered AFTER api_key_middleware so it runs inside (after auth decision)
 # ---------------------------------------------------------------------------
-from elara.api.auth_routes import get_current_identity, get_current_user
+from elara.api.auth_routes import (
+    _decode_access_token,
+    get_current_identity,
+    get_current_user,
+)
 
 
 @app.middleware("http")
@@ -309,6 +328,7 @@ init_task_store()
 # Phase 15 — new route modules (register system routes BEFORE cell routes
 # so /v1/cells/health-scores isn't swallowed by /v1/cells/{cell_id})
 from elara.api.auth_routes import register_routes as register_auth_routes  # noqa: E402
+from elara.api.google_auth_routes import register_google_auth_routes  # noqa: E402
 from elara.api.system_routes import register_routes as register_system_routes  # noqa: E402
 from elara.api.agent_routes import register_routes as register_agent_routes  # noqa: E402
 from elara.api.improvement_routes import register_routes as register_improvement_routes  # noqa: E402
@@ -316,13 +336,63 @@ from elara.api.skill_routes import register_routes as register_skill_routes  # n
 from elara.api.onboarding_consolidated import register_onboarding_routes  # noqa: E402
 from elara.api.help_routes import register_help_routes  # noqa: E402
 
+
+# Central family provider: only administrators may change shared credentials.
+from elara.providers.account_config import CentralProviderConfigStore  # noqa: E402
+
+_central_provider_store = CentralProviderConfigStore()
+
+
+class CentralProviderRequest(BaseModel):
+    provider: str = Field(min_length=1, max_length=32)
+    config: dict[str, Any]
+
+
+@app.get("/v1/admin/provider")
+def list_central_provider(request: Request) -> dict[str, Any]:
+    claims = get_current_user(request)
+    if claims.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Administrator role required")
+    return {"providers": _central_provider_store.list_providers()}
+
+
+@app.put("/v1/admin/provider")
+def set_central_provider(request: Request, body: CentralProviderRequest) -> dict[str, str]:
+    claims = get_current_user(request)
+    if claims.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Administrator role required")
+    try:
+        _central_provider_store.set_provider(body.provider, body.config)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    get_user_core.cache_clear()
+    return {"message": "Central provider configuration saved"}
+
+
+@app.delete("/v1/admin/provider/{provider}")
+def delete_central_provider(request: Request, provider: str) -> dict[str, Any]:
+    claims = get_current_user(request)
+    if claims.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Administrator role required")
+    try:
+        deleted = _central_provider_store.delete_provider(provider)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    get_user_core.cache_clear()
+    return {"deleted": deleted}
+
 register_auth_routes(app)  # noqa: E402
+register_google_auth_routes(app)  # noqa: E402
+from elara.api.central_provider_routes import register_routes as register_central_provider_routes  # noqa: E402
+register_central_provider_routes(app)  # noqa: E402
 register_system_routes(app)  # noqa: E402
 register_agent_routes(app)  # noqa: E402
 register_improvement_routes(app)  # noqa: E402
 register_skill_routes(app)  # noqa: E402
 register_onboarding_routes(app)  # noqa: E402
 register_help_routes(app)  # noqa: E402
+from elara.api.whatsapp_account_routes import router as whatsapp_account_router  # noqa: E402
+app.include_router(whatsapp_account_router)  # noqa: E402
 
 register_cell_routes(app)  # noqa: E402
 register_memory_routes(app)  # noqa: E402
@@ -444,13 +514,25 @@ def status() -> dict[str, object]:
     }
 
 
+@lru_cache(maxsize=256)
+def get_user_core(user_id: str) -> ElaraCore:
+    """Return one isolated Core per authenticated user, using central provider config."""
+    if not user_id or not user_id.strip():
+        raise ValueError("Authenticated user identity is required")
+    return _central_provider_store.create_user_core(
+        user_id,
+        ElaraSettings.from_environment(),
+    )
+
+
 @app.post("/chat", response_model=ChatResponse)
-def chat(request: ChatRequest) -> ChatResponse:
+def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
     try:
-        response = get_core().process(
-            request.message.strip(),
-            task_type=request.task_type.strip().lower(),
-        )
+        claims = get_current_user(http_request)
+        authenticated_user_id = str(claims["sub"])
+        process_kwargs = {"task_type": request.task_type.strip().lower()}
+        process_kwargs["authenticated_user_id"] = authenticated_user_id
+        response = get_user_core(authenticated_user_id).process(request.message.strip(), **process_kwargs)
     except Exception as exc:
         return ChatResponse(
             content=f"LLM temporarily unavailable: {exc}",
@@ -463,8 +545,43 @@ def chat(request: ChatRequest) -> ChatResponse:
     )
 
 
+def _websocket_identity(websocket: WebSocket) -> dict[str, Any] | None:
+    """Validate a WebSocket bearer credential before accepting the connection.
+
+    Browser clients may use the token query parameter when they cannot set an
+    Authorization header. Prefer Authorization or the HttpOnly cookie when
+    available; query-string tokens should be migrated away because URLs can
+    be captured by access logs and intermediaries.
+    """
+    authorization = websocket.headers.get("authorization", "")
+    token = (
+        authorization[len("Bearer "):].strip()
+        if authorization.startswith("Bearer ")
+        else ""
+    )
+    if not token:
+        token = websocket.cookies.get("elara_access_token", "")
+    if not token:
+        token = websocket.query_params.get("token", "")
+
+    if not token:
+        return None
+
+    try:
+        claims = _decode_access_token(token)
+    except (HTTPException, RuntimeError, ValueError):
+        return None
+
+    if not claims.get("sub") or not claims.get("role"):
+        return None
+    return claims
+
+
 @app.websocket("/ws/live")
 async def live(websocket: WebSocket) -> None:
+    if _websocket_identity(websocket) is None:
+        await websocket.close(code=4401, reason="Authentication required")
+        return
     await websocket.accept()
     settings = ElaraSettings.from_environment()
 
@@ -649,7 +766,16 @@ _root_logger.addHandler(_ws_handler)
 
 @app.websocket("/v1/live")
 async def live_v1(websocket: WebSocket) -> None:
-    """WebSocket endpoint that streams log lines and synthetic cell events."""
+    """Authenticated WebSocket endpoint for log lines and cell events."""
+    identity = _websocket_identity(websocket)
+    if identity is None:
+        await websocket.close(code=4401, reason="Authentication required")
+        return
+    # This stream contains process-wide logs; restrict it to admins until logs
+    # can be safely partitioned by user.
+    if identity.get("role") != "admin":
+        await websocket.close(code=4403, reason="Administrator role required")
+        return
     await log_broadcaster.connect(websocket)
     # Send a welcome message with current colony snapshot
     try:

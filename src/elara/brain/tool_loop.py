@@ -99,9 +99,13 @@ class ToolCallingLoop:
                         tool_calls=tool_calls,
                     )
 
-                result = self.decision_service.run_decision(
-                    resolved_decision
-                )
+                if request.authenticated_user_id is None:
+                    result = self.decision_service.run_decision(resolved_decision)
+                else:
+                    result = self.decision_service.run_decision(
+                        resolved_decision,
+                        user_id=request.authenticated_user_id,
+                    )
                 tool_calls += 1
                 self.logger.info("Tool %s executed: success=%s", resolved_decision.tool_name, result.success if result else None)
 
@@ -154,6 +158,7 @@ class ToolCallingLoop:
                     personality_context=request.personality_context,
                     state_context=request.state_context,
                     execution_feedback=request.execution_feedback,
+                    authenticated_user_id=request.authenticated_user_id,
                     tool_protocol=(
                         request.tool_protocol
                         + "\n\nPOST-TOOL RULE:\n"

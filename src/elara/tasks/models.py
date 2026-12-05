@@ -97,6 +97,7 @@ class Task:
     result: str | None = None
     error: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
+    owner_id: str | None = None
 
     def update_timestamp(self) -> None:
         self.updated_at = datetime.now(timezone.utc)

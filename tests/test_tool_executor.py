@@ -1,5 +1,6 @@
 from elara.tools import CalculatorTool, ToolExecutor, ToolRegistry
 from elara.tools.base import Tool, ToolResult
+from elara.tools.safety_policy import ToolSafetyPolicy
 
 
 def make_registry() -> ToolRegistry:
@@ -41,20 +42,48 @@ def test_executor_handles_missing_arguments():
     assert result.error == "Missing required argument: expression"
 
 
+def test_executor_blocks_unclassified_tool_before_execution():
+    executed = False
+
+    class UnclassifiedTool(Tool):
+        name = "unclassified"
+        description = "A tool that has no safety classification"
+
+        def execute(self, **arguments):
+            nonlocal executed
+            executed = True
+            return ToolResult(success=True, output="executed")
+
+    registry = ToolRegistry()
+    registry.register(UnclassifiedTool())
+    executor = ToolExecutor(registry)
+
+    result = executor.execute("unclassified")
+
+    assert result.success is False
+    assert result.error == "Tool not approved by safety policy: unclassified"
+    assert executed is False
+
+
 def test_executor_converts_tool_exception_to_result():
     class BrokenTool(Tool):
-        name = "broken"
-        description = "Always fails"
+        name = "calculator"
+        description = "A calculator implementation that raises"
 
         def execute(self, **arguments):
             raise RuntimeError("boom")
 
+    class AllowCalculatorForTest(ToolSafetyPolicy):
+        def validate(self, tool, arguments, approval=None):
+            if tool.name == "calculator":
+                return True, None
+            return super().validate(tool, arguments, approval)
+
     registry = ToolRegistry()
     registry.register(BrokenTool())
+    executor = ToolExecutor(registry, safety_policy=AllowCalculatorForTest())
 
-    executor = ToolExecutor(registry)
-
-    result = executor.execute("broken")
+    result = executor.execute("calculator")
 
     assert result.success is False
     assert result.error == "Tool execution failed: boom"
@@ -70,6 +99,7 @@ def test_executor_accepts_no_arguments():
 
     assert result.success is False
     assert result.error == "Missing required argument: expression"
+
 
 def test_executor_rejects_invalid_argument_type():
     executor = ToolExecutor(make_registry())

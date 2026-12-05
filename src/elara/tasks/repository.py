@@ -43,7 +43,8 @@ class TaskStore:
                     completed_at TEXT,
                     result TEXT,
                     error TEXT,
-                    metadata TEXT NOT NULL DEFAULT '{}'
+                    metadata TEXT NOT NULL DEFAULT '{}',
+                    owner_id TEXT
                 )
             """)
             conn.execute("""
@@ -58,7 +59,8 @@ class TaskStore:
                                 created_at TEXT NOT NULL,
                                 updated_at TEXT NOT NULL,
                                 last_run_at TEXT,
-                                next_run_at TEXT
+                                next_run_at TEXT,
+                                owner_id TEXT
                             )
                         """)
             conn.execute("""
@@ -84,6 +86,22 @@ class TaskStore:
                     created_at TEXT NOT NULL
                 )
             """)
+            # Backward-compatible migration for databases created before ownership.
+            task_columns = {row["name"] for row in conn.execute("PRAGMA table_info(tasks)")}
+            if "owner_id" not in task_columns:
+                conn.execute("ALTER TABLE tasks ADD COLUMN owner_id TEXT")
+            schedule_columns = {row["name"] for row in conn.execute("PRAGMA table_info(schedules)")}
+            if "owner_id" not in schedule_columns:
+                conn.execute("ALTER TABLE schedules ADD COLUMN owner_id TEXT")
+
+            conn.execute("""
+                CREATE INDEX IF NOT EXISTS idx_tasks_owner_status
+                ON tasks(owner_id, status)
+            """)
+            conn.execute("""
+                CREATE INDEX IF NOT EXISTS idx_schedules_owner
+                ON schedules(owner_id)
+            """)
             conn.execute("""
                 CREATE INDEX IF NOT EXISTS idx_tasks_status
                 ON tasks(status)
@@ -100,8 +118,8 @@ class TaskStore:
             conn.execute(
                 """INSERT INTO tasks
                    (id, goal, status, priority, created_at, updated_at,
-                    started_at, completed_at, result, error, metadata)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    started_at, completed_at, result, error, metadata, owner_id)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     task.id,
                     task.goal,
@@ -114,6 +132,7 @@ class TaskStore:
                     task.result,
                     task.error,
                     _fmt_json(task.metadata),
+                    task.owner_id,
                 ),
             )
             conn.commit()
@@ -123,6 +142,15 @@ class TaskStore:
         with self._connect() as conn:
             row = conn.execute(
                 "SELECT * FROM tasks WHERE id = ?", (task_id,)
+            ).fetchone()
+        return _row_to_task(row) if row else None
+
+    def get_for_owner(self, task_id: str, owner_id: str) -> Task | None:
+        """Fetch only a task belonging to the authenticated account."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM tasks WHERE id = ? AND owner_id = ?",
+                (task_id, owner_id),
             ).fetchone()
         return _row_to_task(row) if row else None
 
@@ -155,6 +183,66 @@ class TaskStore:
             rows = conn.execute(query, params).fetchall()
 
         return [_row_to_task(row) for row in rows]
+
+    def list_for_owner(
+        self,
+        owner_id: str,
+        status: TaskStatus | None = None,
+        priority_min: int | None = None,
+        priority_max: int | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[Task]:
+        """List a user's tasks in SQL before pagination; legacy NULL rows stay private."""
+        query = "SELECT * FROM tasks WHERE owner_id = ?"
+        params: list[Any] = [owner_id]
+        if status is not None:
+            query += " AND status = ?"
+            params.append(status.value)
+        if priority_min is not None:
+            query += " AND priority >= ?"
+            params.append(priority_min)
+        if priority_max is not None:
+            query += " AND priority <= ?"
+            params.append(priority_max)
+        query += " ORDER BY priority DESC, created_at ASC LIMIT ? OFFSET ?"
+        params.extend([limit, offset])
+        with self._connect() as conn:
+            rows = conn.execute(query, params).fetchall()
+        return [_row_to_task(row) for row in rows]
+
+    def count_recoverable_for_owner(self, owner_id: str) -> int:
+        """Count only this account's tasks eligible for restart recovery."""
+        with self._connect() as conn:
+            row = conn.execute(
+                """SELECT COUNT(*) FROM tasks
+                   WHERE owner_id = ?
+                     AND status IN ('pending', 'running', 'waiting_approval')""",
+                (owner_id,),
+            ).fetchone()
+        return int(row[0]) if row else 0
+
+    def count_for_owner(
+        self,
+        owner_id: str,
+        status: TaskStatus | None = None,
+        priority_min: int | None = None,
+        priority_max: int | None = None,
+    ) -> int:
+        query = "SELECT COUNT(*) FROM tasks WHERE owner_id = ?"
+        params: list[Any] = [owner_id]
+        if status is not None:
+            query += " AND status = ?"
+            params.append(status.value)
+        if priority_min is not None:
+            query += " AND priority >= ?"
+            params.append(priority_min)
+        if priority_max is not None:
+            query += " AND priority <= ?"
+            params.append(priority_max)
+        with self._connect() as conn:
+            row = conn.execute(query, params).fetchone()
+        return int(row[0]) if row else 0
 
     def update(self, task: Task) -> Task:
         with self._connect() as conn:
@@ -237,14 +325,15 @@ class TaskStore:
             self, schedule_id: str, task_template: str,
             cron_expression: str, name: str | None = None,
             proactive: bool = False, chat_id: str | None = None,
+            owner_id: str | None = None,
         ) -> None:
             with self._connect() as conn:
                 now = datetime.now(timezone.utc)
                 conn.execute(
                     """INSERT INTO schedules
                        (id, name, task_template, cron_expression, enabled, proactive, chat_id,
-                        created_at, updated_at, last_run_at, next_run_at)
-                       VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, NULL, NULL)""",
+                        created_at, updated_at, last_run_at, next_run_at, owner_id)
+                       VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, NULL, NULL, ?)""",
                     (
                         schedule_id,
                         name,
@@ -254,9 +343,71 @@ class TaskStore:
                         chat_id,
                         _fmt(now),
                         _fmt(now),
+                        owner_id,
                     ),
                 )
                 conn.commit()
+
+    def get_schedule_for_owner(
+        self, schedule_id: str, owner_id: str
+    ) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM schedules WHERE id = ? AND owner_id = ?",
+                (schedule_id, owner_id),
+            ).fetchone()
+        return _row_to_schedule(row) if row else None
+
+    def list_schedules_for_owner(
+        self, owner_id: str, enabled_only: bool = True
+    ) -> list[dict[str, Any]]:
+        query = "SELECT * FROM schedules WHERE owner_id = ?"
+        params: list[Any] = [owner_id]
+        if enabled_only:
+            query += " AND enabled = 1"
+        query += " ORDER BY created_at DESC"
+        with self._connect() as conn:
+            rows = conn.execute(query, params).fetchall()
+        return [_row_to_schedule(row) for row in rows]
+
+    def update_schedule_for_owner(
+        self, schedule_id: str, owner_id: str, **changes: Any
+    ) -> dict[str, Any] | None:
+        allowed = {
+            "name": "name",
+            "task_template": "task_template",
+            "cron_expression": "cron_expression",
+            "enabled": "enabled",
+            "proactive": "proactive",
+            "chat_id": "chat_id",
+        }
+        sets: list[str] = []
+        params: list[Any] = []
+        for key, column in allowed.items():
+            value = changes.get(key)
+            if value is not None:
+                sets.append(f"{column} = ?")
+                params.append((1 if value else 0) if key in {"enabled", "proactive"} else value)
+        if sets:
+            sets.append("updated_at = ?")
+            params.append(_fmt(datetime.now(timezone.utc)))
+            params.extend([schedule_id, owner_id])
+            with self._connect() as conn:
+                conn.execute(
+                    f"UPDATE schedules SET {', '.join(sets)} WHERE id = ? AND owner_id = ?",
+                    params,
+                )
+                conn.commit()
+        return self.get_schedule_for_owner(schedule_id, owner_id)
+
+    def delete_schedule_for_owner(self, schedule_id: str, owner_id: str) -> bool:
+        with self._connect() as conn:
+            result = conn.execute(
+                "DELETE FROM schedules WHERE id = ? AND owner_id = ?",
+                (schedule_id, owner_id),
+            ).rowcount
+            conn.commit()
+        return result > 0
 
     def get_schedule(self, schedule_id: str) -> dict[str, Any] | None:
         with self._connect() as conn:
@@ -583,6 +734,7 @@ def _row_to_task(row: sqlite3.Row) -> Task:
         result=row["result"],
         error=row["error"],
         metadata=json.loads(row["metadata"]) if row["metadata"] else {},
+        owner_id=row["owner_id"] if "owner_id" in row.keys() else None,
     )
 
 
@@ -591,6 +743,7 @@ def _row_to_schedule(row: sqlite3.Row) -> dict[str, Any]:
         "id": row["id"],
         "name": row["name"],
         "task_template": row["task_template"],
+        "owner_id": row["owner_id"] if "owner_id" in row.keys() else None,
         "cron_expression": row["cron_expression"],
         "enabled": bool(row["enabled"]),
         "proactive": bool(row["proactive"]) if "proactive" in row.keys() else False,

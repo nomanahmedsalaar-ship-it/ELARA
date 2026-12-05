@@ -179,6 +179,7 @@ class TaskScheduler:
                 goal=goal,
                 priority=0,
                 metadata=metadata,
+                owner_id=schedule.get("owner_id"),
             )
 
             # Update schedule state
