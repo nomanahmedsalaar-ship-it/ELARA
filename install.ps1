@@ -38,6 +38,11 @@ if ($Uninstall) {
     if (Test-Path $InstallDir) { Remove-Item -Recurse -Force $InstallDir }
     $launcher = Join-Path $BinDir "elara.cmd"
     if (Test-Path $launcher) { Remove-Item -Force $launcher }
+    $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+    if ($userPath) {
+        $cleanPath = ($userPath -split ";" | Where-Object { $_.TrimEnd("\") -ine $BinDir.TrimEnd("\") }) -join ";"
+        [Environment]::SetEnvironmentVariable("Path", $cleanPath, "User")
+    }
     Write-Host "ELARA application removed. User data outside the install directory was preserved."
     exit 0
 }
@@ -113,6 +118,16 @@ $elaraExe = Join-Path (Split-Path $venvPython) "elara.exe"
 "@ | Set-Content -Encoding ASCII $launcher
 & $venvPython -c "import elara"
 if ($LASTEXITCODE -ne 0) { throw "ELARA import verification failed." }
+$userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+$pathEntries = @()
+if ($userPath) { $pathEntries = @($userPath -split ";" | Where-Object { $_ }) }
+if (-not ($pathEntries | Where-Object { $_.TrimEnd("\") -ieq $BinDir.TrimEnd("\") })) {
+    $pathEntries += $BinDir
+    [Environment]::SetEnvironmentVariable("Path", ($pathEntries -join ";"), "User")
+}
+if (($env:Path -split ";") -notcontains $BinDir) {
+    $env:Path = "$BinDir;$env:Path"
+}
 Write-Host "ELARA installed successfully."
 Write-Host "Launcher: $launcher"
-Write-Host "Add $BinDir to your user PATH if needed."
+Write-Host "The ELARA launcher directory was added to your user PATH. Open a new terminal if needed."
