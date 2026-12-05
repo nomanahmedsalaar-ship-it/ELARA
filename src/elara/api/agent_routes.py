@@ -165,10 +165,10 @@ def register_routes(app: FastAPI) -> None:
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Agent not found",
             )
-        agents[body.agent_id]["x"] = request.x
-        agents[request.agent_id]["y"] = request.y
-        agents[request.agent_id]["last_seen"] = time.time()
-        agents[request.agent_id]["status"] = "moving"
+        agents[body.agent_id]["x"] = body.x
+        agents[body.agent_id]["y"] = body.y
+        agents[body.agent_id]["last_seen"] = time.time()
+        agents[body.agent_id]["status"] = "moving"
         logger.debug("Moved agent %s to (%.2f, %.2f)", body.agent_id, body.x, body.y)
         return MoveResponse(
             agent_id=body.agent_id,
