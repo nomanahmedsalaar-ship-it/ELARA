@@ -826,8 +826,15 @@ def _account_webhook_cache_directory(runtime):
 
 def _account_webhook_cache_path(runtime):
     """Return the account-private SQLite idempotency cache path, if configured."""
+    import os
+
     directory = _account_webhook_cache_directory(runtime)
-    return directory / "webhook_idempotency.sqlite3" if directory else None
+    if directory is None:
+        return None
+    path = directory / "webhook_idempotency.sqlite3"
+    if os.name == "posix" and path.exists():
+        os.chmod(path, 0o600)
+    return path
 
 
 def _webhook_audio_cache_path(runtime, event_hash: str):
