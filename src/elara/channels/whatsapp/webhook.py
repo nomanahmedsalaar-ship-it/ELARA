@@ -821,12 +821,41 @@ def _account_webhook_cache_path(runtime):
     return directory / "webhook_idempotency.sqlite3"
 
 
+def _webhook_audio_cache_path(runtime, event_hash: str):
+    """Return a deterministic, account-private path for one cached voice reply."""
+    from pathlib import Path
+    media_dir = getattr(runtime.settings, "media_dir", None)
+    if not media_dir:
+        return None
+    directory = Path(media_dir)
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory / ("webhook-voice-" + event_hash + ".mp3")
+
+
+def _cleanup_webhook_audio_cache(runtime, now: float) -> None:
+    """Bound cached voice files to the same five-minute/128-event window."""
+    from pathlib import Path
+    media_dir = getattr(runtime.settings, "media_dir", None)
+    if not media_dir:
+        return
+    directory = Path(media_dir)
+    try:
+        files = sorted(directory.glob("webhook-voice-*.mp3"), key=lambda item: item.stat().st_mtime, reverse=True)
+        for index, item in enumerate(files):
+            try:
+                if now - item.stat().st_mtime >= 300 or index >= 128:
+                    item.unlink(missing_ok=True)
+            except OSError:
+                logger.warning("WhatsApp voice cache cleanup failed", exc_info=True)
+    except OSError:
+        logger.warning("WhatsApp voice cache listing failed", exc_info=True)
+
+
 def _load_persisted_webhook_result(runtime, event_key: str):
-    """Load a compact cached result without storing raw WhatsApp message IDs."""
+    """Load cached result and rehydrate a bounded voice sidecar, if present."""
     import hashlib
     import json
     import sqlite3
-
     path = _account_webhook_cache_path(runtime)
     if path is None:
         return None
@@ -846,26 +875,68 @@ def _load_persisted_webhook_result(runtime, event_key: str):
             if time.time() - float(row[0]) >= 300:
                 db.execute("DELETE FROM webhook_results WHERE event_hash = ?", (event_hash,))
                 return None
-            return json.loads(row[1])
+            result = json.loads(row[1])
+        audio_name = result.pop("_response_audio_file", None)
+        if audio_name:
+            expected_name = "webhook-voice-" + event_hash + ".mp3"
+            if audio_name != expected_name:
+                return None
+            audio_path = _webhook_audio_cache_path(runtime, event_hash)
+            if audio_path is None or not audio_path.is_file():
+                return None
+            import base64
+            audio_bytes = audio_path.read_bytes()
+            if not audio_bytes or len(audio_bytes) > 15 * 1024 * 1024:
+                return None
+            result["response_audio"] = base64.b64encode(audio_bytes).decode("ascii")
+        return result
     except (OSError, sqlite3.Error, ValueError, TypeError):
         logger.warning("WhatsApp webhook idempotency cache read failed", exc_info=True)
         return None
 
 
 def _save_persisted_webhook_result(runtime, event_key: str, result: dict) -> None:
-    """Persist only small results; audio-heavy replies remain memory-only."""
+    """Persist compact results and bounded voice audio in a private sidecar."""
+    import base64
     import hashlib
     import json
+    import os
     import sqlite3
-
+    import tempfile
+    from pathlib import Path
     try:
-        encoded = json.dumps(result, separators=(",", ":"), ensure_ascii=False)
-        if len(encoded.encode("utf-8")) > 256 * 1024:
-            return
         path = _account_webhook_cache_path(runtime)
         if path is None:
             return
         event_hash = hashlib.sha256(event_key.encode("utf-8")).hexdigest()
+        stored = dict(result)
+        audio_text = stored.pop("response_audio", None)
+        audio_path = _webhook_audio_cache_path(runtime, event_hash)
+        if audio_text:
+            audio_bytes = base64.b64decode(audio_text, validate=True)
+            if not audio_bytes or len(audio_bytes) > 15 * 1024 * 1024 or audio_path is None:
+                return
+            directory = Path(audio_path.parent)
+            fd, temporary = tempfile.mkstemp(prefix=".webhook-voice-", suffix=".tmp", dir=str(directory))
+            try:
+                os.fchmod(fd, 0o600)
+                with os.fdopen(fd, "wb") as stream:
+                    stream.write(audio_bytes)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.replace(temporary, audio_path)
+            except Exception:
+                try:
+                    os.unlink(temporary)
+                except OSError:
+                    pass
+                raise
+            stored["_response_audio_file"] = audio_path.name
+        encoded = json.dumps(stored, separators=(",", ":"), ensure_ascii=False)
+        if len(encoded.encode("utf-8")) > 256 * 1024:
+            if audio_path is not None and audio_path.exists():
+                audio_path.unlink(missing_ok=True)
+            return
         now = time.time()
         with sqlite3.connect(path, timeout=5) as db:
             db.execute(
@@ -881,9 +952,9 @@ def _save_persisted_webhook_result(runtime, event_key: str, result: dict) -> Non
                 "DELETE FROM webhook_results WHERE event_hash NOT IN "
                 "(SELECT event_hash FROM webhook_results ORDER BY created_at DESC LIMIT 128)"
             )
+        _cleanup_webhook_audio_cache(runtime, now)
     except (OSError, sqlite3.Error, ValueError, TypeError):
         logger.warning("WhatsApp webhook idempotency cache write failed", exc_info=True)
-
 
 async def process_account_message(runtime, payload: dict) -> dict:
     """Process each WhatsApp message ID once across retries and app restarts.
