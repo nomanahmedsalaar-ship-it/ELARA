@@ -394,7 +394,7 @@ async def test_forward_to_webhook_falls_back_to_all_text_chunks_when_voice_send_
 
 
 @pytest.mark.asyncio
-async def test_forward_to_webhook_retry_skips_chunks_already_sent(monkeypatch):
+async def test_forward_to_webhook_retry_skips_chunks_already_sent(monkeypatch, tmp_path):
     import sys
     from types import SimpleNamespace
     from elara.channels.whatsapp import worker_main
