@@ -834,6 +834,12 @@
         this.checkAuth();
         this.initWhatsAppControls();
         this.loadWhatsAppStatus();
+        if (!this.whatsAppStatusTimer) {
+          this.whatsAppStatusTimer = setInterval(() => {
+            const panel = $("#settings-api");
+            if (panel && !panel.hidden) this.loadWhatsAppStatus();
+          }, 5000);
+        }
       }
     },
     initWhatsAppControls() {
@@ -881,7 +887,8 @@
       try {
         const data = await ELARA_API.whatsappAccountStatus();
         const running = !!(data.running && data.worker?.running);
-        const connected = !!data.health?.worker_info?.connected;
+        const connected = !!(data.connected || data.health?.worker_info?.connected);
+
         this.setWhatsAppStatus(connected ? "Connected to WhatsApp" : running ? "Waiting for QR scan" : "Not connected", connected ? "ok" : "");
         if (start) start.disabled = running;
         if (refresh) refresh.disabled = !running || connected;
