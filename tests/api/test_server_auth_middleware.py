@@ -106,7 +106,12 @@ async def test_protected_route_rejects_missing_and_invalid_bearer() -> None:
 
 
 @pytest.mark.asyncio
-async def test_protected_route_accepts_only_valid_signed_jwt() -> None:
+async def test_protected_route_accepts_only_valid_signed_jwt(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(auth_routes, "_users_loaded", False)
+    monkeypatch.setattr(auth_routes, "_users", {})
+    auth_routes._get_or_create_google_user("admin@example.test", "Admin")
+    auth_routes._get_or_create_google_user("reader@example.test", "Reader")
     token = auth_routes._create_access_token("reader@example.test", "reader")
     accepted = await invoke(
         "/v1/system/metrics",
@@ -194,7 +199,11 @@ async def test_public_auth_allowlist_is_exact_not_a_broad_prefix() -> None:
 
 
 @pytest.mark.asyncio
-async def test_websocket_identity_requires_valid_signed_token() -> None:
+async def test_websocket_identity_requires_valid_signed_token(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(auth_routes, "_users_loaded", False)
+    monkeypatch.setattr(auth_routes, "_users", {})
+    auth_routes._get_or_create_google_user("admin@example.test", "Admin")
     assert server._websocket_identity(make_websocket("/ws/live")) is None
     assert server._websocket_identity(
         make_websocket("/ws/live", query="token=not-a-jwt")
