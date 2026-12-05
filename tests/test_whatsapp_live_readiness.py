@@ -329,6 +329,8 @@ class TestWhatsAppHealthConnectionState:
         monkeypatch.setattr(worker_main, "_is_connected", False)
         monkeypatch.setattr(worker_main, "_latest_qr", None)
         monkeypatch.setattr(worker_main, "_last_disconnected_at", 1.0)
+        # Worker watchdog timestamps use monotonic time, not wall-clock time.
+        monkeypatch.setattr(worker_main.time, "monotonic", lambda: 1.0 + worker_main._RECONNECT_GRACE_SECONDS + 1)
 
         response = asyncio.run(worker_main.health_handler(None))
         payload = json.loads(response.text)
