@@ -466,32 +466,33 @@ async def forward_to_webhook(payload: dict, client=None):
                 result = await resp.json()
                 logger.debug("Webhook response: status=%s, has_response=%s", result.get("status"), bool(result.get("response")))
 
-                # If webhook returned a response, send it back via neonize client
-                if client and result.get("status") == "processed" and result.get("response"):
+                # Deliver every response chunk in order; never silently drop the tail.
+                response_chunks = result.get("response_chunks")
+                if not isinstance(response_chunks, list) or not response_chunks:
+                    response_chunks = [result.get("response", "")]
+                response_chunks = [str(part) for part in response_chunks if str(part)]
+                if client and result.get("status") == "processed" and response_chunks:
                     chat_id = payload.get("chatId")
-                    response_text = result.get("response")
-                    # Prepend ELARA header so every reply has a branded identifier
-                    reply = response_text
-                    try:
-                        sent_res = client.send_message(chat_id, reply)
-
-                        logger.info("Sent reply to %s: %s...", chat_id, response_text[:50])
-                        # Track message ID AND text to avoid reply loop
+                    chunk_delay = max(0, int(result.get("chunk_delay_ms", 300))) / 1000
+                    for index, reply in enumerate(response_chunks):
                         try:
-                            msg_id = getattr(sent_res, "id", None) or getattr(sent_res, "MessageID", None)
-                            if msg_id:
-                                _sent_message_ids.add(msg_id)
-                            # Track the full reply text (fallback when ID isn't readable)
-                            _sent_message_ids.add(reply)
-                        except Exception:
-                            pass
-                        # Handle multiple chunks with delay
-                        chunks = result.get("chunks", 1)
-                        chunk_delay = result.get("chunk_delay_ms", 300)
-                        if chunks > 1:
-                            logger.info("Response has %d chunks, delay %dms", chunks, chunk_delay)
-                    except Exception as e:
-                        logger.error("Failed to send reply: %s", e)
+                            sent_res = client.send_message(chat_id, reply)
+                            logger.info(
+                                "Sent reply chunk %d/%d to %s",
+                                index + 1, len(response_chunks), chat_id,
+                            )
+                            try:
+                                msg_id = getattr(sent_res, "id", None) or getattr(sent_res, "MessageID", None)
+                                if msg_id:
+                                    _sent_message_ids.add(msg_id)
+                                _sent_message_ids.add(reply)
+                            except Exception:
+                                pass
+                        except Exception as e:
+                            logger.error("Failed to send reply chunk %d/%d: %s", index + 1, len(response_chunks), e)
+                            break
+                        if index < len(response_chunks) - 1 and chunk_delay:
+                            await asyncio.sleep(chunk_delay)
 
     except Exception as e:
         logger.error("Webhook forward failed: %s", e)
