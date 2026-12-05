@@ -61,7 +61,22 @@ async def start_account(request: Request) -> dict[str, Any]:
 async def account_status(request: Request) -> dict[str, Any]:
     service = _service(request)
     owner_id = _owner(request)
-    return service.status_for_user(owner_id)
+    status = service.status_for_user(owner_id)
+    worker = status.get("worker") or {}
+    if not worker.get("running"):
+        return {**status, "connected": False, "pairing": False}
+    supervisor = service.worker_manager.get_or_create(owner_id)
+    health_status, health = await _worker_request(supervisor, "GET", "/health")
+    if health_status != 200:
+        return {**status, "connected": False, "pairing": False, "worker_reachable": False}
+    connected = bool(health.get("connected"))
+    return {
+        **status,
+        "connected": connected,
+        "pairing": not connected,
+        "worker_reachable": True,
+        "worker_health": health,
+    }
 
 
 @router.post("/stop")
