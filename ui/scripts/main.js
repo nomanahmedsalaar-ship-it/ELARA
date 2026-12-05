@@ -610,6 +610,7 @@
       let auth = null;
       try {
         auth = await ELARA.authCheck();
+        ELARA.currentUserEmail = auth?.email || "";
         if (auth?.email) {
           const displayName = auth.name || auth.email;
           const userNameEl = $("#userName");
