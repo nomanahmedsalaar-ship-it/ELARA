@@ -1,0 +1,199 @@
+"""Encrypted, strictly account-scoped backup and restore primitives.
+
+Backups contain only data/users/<sha256(account-id)>; the account database,
+central provider vault, global WhatsApp opt-in database and shared data are
+intentionally excluded. A user-supplied passphrase protects the portable
+archive so it can later be stored in that user's own Drive.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import io
+import json
+import os
+import shutil
+import stat
+import tempfile
+import zipfile
+from datetime import datetime, timezone
+from pathlib import Path, PurePosixPath
+
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+_MAGIC = b"ELARABK1"
+_SALT_BYTES = 16
+_NONCE_BYTES = 12
+_SCRYPT_N = 2**15
+_SCRYPT_R = 8
+_SCRYPT_P = 1
+_MAX_FILES = 20_000
+_MAX_ARCHIVE_BYTES = 512 * 1024 * 1024
+_MAX_MEMBER_BYTES = 128 * 1024 * 1024
+
+
+def account_directory_key(account_id: str) -> str:
+    account = str(account_id or "").strip().lower()
+    if not account:
+        raise ValueError("Authenticated account identity is required")
+    return hashlib.sha256(account.encode("utf-8")).hexdigest()
+
+
+class AccountBackupError(ValueError):
+    """Raised when a backup is invalid, unsafe, or belongs to another account."""
+
+
+class AccountBackupManager:
+    """Create and restore encrypted per-account backups without cross-user writes."""
+
+    def __init__(self, data_dir: str | Path | None = None) -> None:
+        root = data_dir if data_dir is not None else os.environ.get("ELARA_DATA_DIR", "data")
+        self.root = Path(root).expanduser().resolve()
+        self.users_root = self.root / "users"
+
+    def account_path(self, account_id: str) -> Path:
+        return self.users_root / account_directory_key(account_id)
+
+    @staticmethod
+    def _derive_key(passphrase: str, salt: bytes) -> bytes:
+        if not isinstance(passphrase, str) or len(passphrase) < 12:
+            raise AccountBackupError("Backup passphrase must be at least 12 characters")
+        return hashlib.scrypt(
+            passphrase.encode("utf-8"), salt=salt, n=_SCRYPT_N,
+            r=_SCRYPT_R, p=_SCRYPT_P, dklen=32,
+        )
+
+    def inventory(self, account_id: str) -> dict:
+        """Return a metadata-only inventory; never returns file contents."""
+        directory = self.account_path(account_id)
+        if not directory.exists():
+            return {"account_key": account_directory_key(account_id), "files": 0, "bytes": 0}
+        files = 0
+        total = 0
+        for path in directory.rglob("*"):
+            if path.is_symlink():
+                raise AccountBackupError("Symlinks are not allowed in account data")
+            if path.is_file():
+                files += 1
+                total += path.stat().st_size
+        return {"account_key": account_directory_key(account_id), "files": files, "bytes": total}
+
+    def create_backup(self, account_id: str, passphrase: str) -> bytes:
+        """Return an authenticated AES-GCM encrypted ZIP backup for one account."""
+        account_key = account_directory_key(account_id)
+        source = self.account_path(account_id)
+        if source.is_symlink():
+            raise AccountBackupError("Account data directory cannot be a symlink")
+        salt = os.urandom(_SALT_BYTES)
+        nonce = os.urandom(_NONCE_BYTES)
+        manifest = {
+            "format": 1,
+            "account_key": account_key,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "hash": "sha256",
+        }
+        buffer = io.BytesIO()
+        count = 0
+        with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("manifest.json", json.dumps(manifest, sort_keys=True))
+            if source.exists():
+                for path in sorted(source.rglob("*")):
+                    if path.is_symlink():
+                        raise AccountBackupError("Symlinks are not allowed in account data")
+                    if not path.is_file():
+                        continue
+                    relative = path.relative_to(source).as_posix()
+                    safe = PurePosixPath(relative)
+                    if safe.is_absolute() or ".." in safe.parts:
+                        raise AccountBackupError("Unsafe account data path")
+                    count += 1
+                    if count > _MAX_FILES:
+                        raise AccountBackupError("Account data contains too many files")
+                    if path.stat().st_size > _MAX_MEMBER_BYTES:
+                        raise AccountBackupError("An account data file exceeds the backup size limit")
+                    archive.write(path, "account/" + relative)
+        plaintext = buffer.getvalue()
+        if len(plaintext) > _MAX_ARCHIVE_BYTES:
+            raise AccountBackupError("Account backup exceeds the size limit")
+        key = self._derive_key(passphrase, salt)
+        ciphertext = AESGCM(key).encrypt(nonce, plaintext, _MAGIC + account_key.encode())
+        return _MAGIC + salt + nonce + ciphertext
+
+    def restore_backup(self, account_id: str, passphrase: str, payload: bytes) -> dict:
+        """Restore only into the matching account directory; never overwrite existing data."""
+        account_key = account_directory_key(account_id)
+        if not isinstance(payload, (bytes, bytearray)) or len(payload) < len(_MAGIC) + 28:
+            raise AccountBackupError("Backup file is incomplete")
+        if not bytes(payload).startswith(_MAGIC):
+            raise AccountBackupError("Unsupported backup format")
+        offset = len(_MAGIC)
+        salt = bytes(payload[offset:offset + _SALT_BYTES])
+        nonce = bytes(payload[offset + _SALT_BYTES:offset + _SALT_BYTES + _NONCE_BYTES])
+        ciphertext = bytes(payload[offset + _SALT_BYTES + _NONCE_BYTES:])
+        try:
+            plaintext = AESGCM(self._derive_key(passphrase, salt)).decrypt(
+                nonce, ciphertext, _MAGIC + account_key.encode()
+            )
+        except Exception as exc:
+            raise AccountBackupError("Backup authentication failed or passphrase/account is incorrect") from exc
+        if len(plaintext) > _MAX_ARCHIVE_BYTES:
+            raise AccountBackupError("Backup archive exceeds the size limit")
+
+        destination = self.account_path(account_id)
+        destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if destination.exists():
+            raise AccountBackupError("Account data already exists; restore will not overwrite it")
+        stage = Path(tempfile.mkdtemp(prefix=".elara-restore-", dir=destination.parent))
+        try:
+            with zipfile.ZipFile(io.BytesIO(plaintext), "r") as archive:
+                entries = archive.infolist()
+                if len(entries) > _MAX_FILES + 1:
+                    raise AccountBackupError("Backup contains too many entries")
+                manifest_info = next((item for item in entries if item.filename == "manifest.json"), None)
+                if manifest_info is None or manifest_info.file_size > 16_384:
+                    raise AccountBackupError("Backup manifest is missing or invalid")
+                manifest = json.loads(archive.read(manifest_info))
+                if manifest.get("format") != 1 or not hmac.compare_digest(
+                    str(manifest.get("account_key", "")), account_key
+                ):
+                    raise AccountBackupError("Backup belongs to a different account")
+                extracted = 0
+                total = 0
+                for item in entries:
+                    if item.filename == "manifest.json":
+                        continue
+                    name = PurePosixPath(item.filename)
+                    if name.is_absolute() or ".." in name.parts or not name.parts or name.parts[0] != "account":
+                        raise AccountBackupError("Backup contains an unsafe path")
+                    if (item.external_attr >> 16) & 0o170000 == stat.S_IFLNK:
+                        raise AccountBackupError("Backup symlinks are not allowed")
+                    if item.file_size > _MAX_MEMBER_BYTES:
+                        raise AccountBackupError("Backup member exceeds the size limit")
+                    total += item.file_size
+                    if total > _MAX_ARCHIVE_BYTES:
+                        raise AccountBackupError("Expanded backup exceeds the size limit")
+                    relative = Path(*name.parts[1:])
+                    if not relative.parts:
+                        continue
+                    target = stage.joinpath(*relative.parts)
+                    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+                    with archive.open(item, "r") as src, target.open("xb") as dst:
+                        shutil.copyfileobj(src, dst)
+                    try:
+                        target.chmod(0o600)
+                    except OSError:
+                        pass
+                    extracted += 1
+            try:
+                stage.chmod(0o700)
+            except OSError:
+                pass
+            stage.rename(destination)
+            return {"restored": True, "files": extracted, "account_key": account_key}
+        except AccountBackupError:
+            raise
+        except Exception as exc:
+            raise AccountBackupError("Backup archive is invalid") from exc
+        finally:
+            if stage.exists():
+                shutil.rmtree(stage, ignore_errors=True)
