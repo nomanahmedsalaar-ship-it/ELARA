@@ -206,7 +206,7 @@ async def test_on_message_downloads_and_forwards_inbound_ptt_voice_note(monkeypa
     assert payload["isVoiceNote"] is True
     assert payload["chatId"] == "self@s.whatsapp.net"
     assert payload["senderId"] == "self@s.whatsapp.net"
-    assert Path(payload["mediaPath"]).read_bytes() == b"downloaded-voice-note"
+    assert not Path(payload["mediaPath"]).exists()
 
 
 @pytest.mark.asyncio
