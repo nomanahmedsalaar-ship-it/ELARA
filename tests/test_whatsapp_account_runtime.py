@@ -663,3 +663,81 @@ async def test_token_routed_webhook_completes_voice_note_round_trip(tmp_path):
     assert payload["response_audio_format"] == "mp3"
     assert core.calls[0]["message"] == "Assalam o alaikum"
 
+
+
+@pytest.mark.asyncio
+async def test_duplicate_whatsapp_message_id_reuses_cached_response():
+    from types import SimpleNamespace
+    from elara.channels.whatsapp.webhook import process_account_message
+
+    core = _ProcessingCore("Only one answer")
+    runtime = WhatsAppAccountRuntimeRegistry().register(
+        "idempotent-account",
+        core,
+        SimpleNamespace(
+            verify_token="idempotent-secret",
+            session_ttl_hours=24,
+            allowed_jids=[],
+            reply_prefix="ELARA: ",
+            max_message_length=4096,
+            chunk_delay_ms=0,
+            voice_enabled=False,
+        ),
+    )
+    payload = {
+        "messageId": "whatsapp-inbound-unique-id",
+        "chatId": "idempotent-chat",
+        "senderId": "idempotent-sender",
+        "type": "text",
+        "text": "Please do this once",
+    }
+
+    first = await process_account_message(runtime, payload)
+    second = await process_account_message(runtime, payload)
+
+    assert first == second
+    assert len(core.calls) == 1
+    assert len(runtime.get_history("idempotent-chat")) == 2
+
+
+@pytest.mark.asyncio
+async def test_concurrent_duplicate_whatsapp_message_id_is_processed_once():
+    import asyncio
+    from types import SimpleNamespace
+    from elara.channels.whatsapp.webhook import process_account_message
+
+    class _SlowCore(_ProcessingCore):
+        def process(self, **kwargs):
+            import time
+            time.sleep(0.03)
+            return super().process(**kwargs)
+
+    core = _SlowCore("Single concurrent answer")
+    runtime = WhatsAppAccountRuntimeRegistry().register(
+        "concurrent-idempotent-account",
+        core,
+        SimpleNamespace(
+            verify_token="concurrent-idempotent-secret",
+            session_ttl_hours=24,
+            allowed_jids=[],
+            reply_prefix="ELARA: ",
+            max_message_length=4096,
+            chunk_delay_ms=0,
+            voice_enabled=False,
+        ),
+    )
+    payload = {
+        "messageId": "same-inbound-event",
+        "chatId": "concurrent-chat",
+        "senderId": "concurrent-sender",
+        "type": "text",
+        "text": "Run once",
+    }
+
+    first, second = await asyncio.gather(
+        process_account_message(runtime, payload),
+        process_account_message(runtime, payload),
+    )
+
+    assert first == second
+    assert len(core.calls) == 1
