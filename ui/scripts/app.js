@@ -842,6 +842,63 @@
         }
       }
     },
+    async loadPendingUsers() {
+      const list = $("#pendingUsersList");
+      const status = $("#pendingUsersStatus");
+      const refresh = $("#btnRefreshPendingUsers");
+      if (!list) return;
+      if (refresh) refresh.disabled = true;
+      if (status) status.textContent = "Loading pending accounts…";
+      list.replaceChildren();
+      try {
+        const data = await ELARA_API.listPendingUsers();
+        const users = Array.isArray(data?.users) ? data.users : [];
+        if (!users.length) {
+          if (status) status.textContent = "No accounts are waiting for approval.";
+          return;
+        }
+        if (status) status.textContent = users.length + " account(s) waiting";
+        users.forEach(user => {
+          const row = document.createElement("div");
+          row.className = "setting-group";
+          row.style.display = "flex";
+          row.style.alignItems = "center";
+          row.style.justifyContent = "space-between";
+          row.style.gap = "12px";
+          row.style.flexWrap = "wrap";
+          const details = document.createElement("div");
+          const email = document.createElement("strong");
+          email.textContent = user.email || "Unknown email";
+          const name = document.createElement("div");
+          name.className = "setting-help";
+          name.textContent = user.name || "Google account";
+          details.append(email, name);
+          const approve = document.createElement("button");
+          approve.type = "button";
+          approve.className = "btn btn-primary";
+          approve.textContent = "Approve";
+          approve.addEventListener("click", async () => {
+            approve.disabled = true;
+            try {
+              await ELARA_API.approveUser(user.email);
+              Toast.show("Account approved: " + user.email, "success");
+              await this.loadPendingUsers();
+            } catch (err) {
+              approve.disabled = false;
+              Toast.show("Approval failed: " + err.message, "error");
+            }
+          });
+          row.append(details, approve);
+          list.append(row);
+        });
+      } catch (err) {
+        if (status) status.textContent = err.status === 403
+          ? "Admin permission is required."
+          : "Could not load pending accounts: " + err.message;
+      } finally {
+        if (refresh) refresh.disabled = false;
+      }
+    },
     initWhatsAppControls() {
       const start = $("#btnWhatsAppStart");
       const refresh = $("#btnWhatsAppRefreshQR");
@@ -1489,16 +1546,21 @@
       });
     });
 
+    const refreshPending = $("#btnRefreshPendingUsers");
+    if (refreshPending) refreshPending.addEventListener("click", () => PanelSettings.loadPendingUsers());
+
     // Settings category nav
-    $$(".setting-category").forEach(cat => {
+    $(".setting-category").forEach(cat => {
       cat.addEventListener("click", () => {
         $$(".setting-category").forEach(c => c.classList.remove("active"));
         cat.classList.add("active");
-        const target = cat.getAttribute("data-target");
-        $$(".settings-panel").forEach(p => {
+        const category = cat.getAttribute("data-category") || "";
+        const target = "settings-" + category;
+        $(".settings-panel").forEach(p => {
           p.classList.toggle("active", p.id === target);
           p.hidden = p.id !== target;
         });
+        if (category === "admin-users") PanelSettings.loadPendingUsers();
       });
     });
 
@@ -1699,6 +1761,8 @@
 
     // Auth check
     ELARA_API.authCheck().then(info => {
+      const adminNav = $("#adminUsersNavItem");
+      if (adminNav) adminNav.hidden = info?.role !== "admin";
       if (info?.username) {
         const avatars = $$(".user-avatar");
         avatars.forEach(a => { a.textContent = info.username.charAt(0).toUpperCase(); });
