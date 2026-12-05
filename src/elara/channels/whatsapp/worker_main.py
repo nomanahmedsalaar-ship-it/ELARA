@@ -332,56 +332,54 @@ async def on_pair_status(_client: NewClient, event: PairStatusEv):
 
 
 def on_qr_code(_client: NewClient, qr_data):
-    """Called from neonize Go/ctypes callback (synchronous context).
+    """Render and publish a pairing QR unless the client is already connected.
 
-    qr_data is the raw bytes that go into the QR code (the WhatsApp
-    pairing string). We render it to a PNG via segno so it can be
-    displayed as an image.
-
-    MUST be synchronous — neonize fires this from a C/Go callback,
-    not from the asyncio event loop.
+    Neonize invokes this from a synchronous Go/ctypes callback. Rendering is
+    done before taking the lock; the final connected check and publication are
+    atomic with ConnectedEv's QR invalidation.
     """
     global _latest_qr, _latest_qr_raw
-    # Neonize may deliver a delayed callback after ConnectedEv. Never let it
-    # repopulate a QR while the account is already connected.
-    if _is_connected:
-        _clear_qr_state()
-        return
     try:
         import segno, io
-        # qr_data may be bytes or str — decode if bytes
-        if isinstance(qr_data, bytes):
-            qr_str = qr_data.decode('utf-8', errors='replace')
-        else:
-            qr_str = str(qr_data)
-        # Store the raw pairing string for onboarding QR preview
-        with _qr_lock:
-            _latest_qr_raw = qr_str
-
-        # Render QR to PNG
+        qr_str = (
+            qr_data.decode("utf-8", errors="replace")
+            if isinstance(qr_data, bytes)
+            else str(qr_data)
+        )
         qr = segno.make_qr(qr_str)
         buf = io.BytesIO()
-        qr.save(buf, kind='png', scale=6)
+        qr.save(buf, kind="png", scale=6)
         png_data = buf.getvalue()
+        encoded = base64.b64encode(png_data).decode("ascii")
         with _qr_lock:
-            _latest_qr = base64.b64encode(png_data).decode('ascii')
+            if _is_connected:
+                _latest_qr_raw = None
+                _latest_qr = None
+                return
+            _latest_qr_raw = qr_str
+            _latest_qr = encoded
         logger.info(
             "QR code rendered (%d PNG bytes -> %d b64 chars), ready for pairing",
             len(png_data),
-            len(_latest_qr),
+            len(encoded),
         )
     except Exception as e:
         logger.error("Failed to render QR code: %s", e)
-        # Fallback: store raw data as string
+        raw = (
+            qr_data.decode("utf-8", errors="replace")
+            if isinstance(qr_data, bytes)
+            else str(qr_data)
+        )
+        fallback = base64.b64encode(
+            qr_data if isinstance(qr_data, bytes) else raw.encode()
+        ).decode("ascii")
         with _qr_lock:
-            _latest_qr = base64.b64encode(
-                qr_data if isinstance(qr_data, bytes) else qr_data.encode()
-            ).decode('ascii')
-            _latest_qr_raw = (
-                qr_data.decode('utf-8', errors='replace')
-                if isinstance(qr_data, bytes)
-                else str(qr_data)
-            )
+            if _is_connected:
+                _latest_qr_raw = None
+                _latest_qr = None
+                return
+            _latest_qr = fallback
+            _latest_qr_raw = raw
 
 
 def _is_voice_note_message(message) -> bool:
