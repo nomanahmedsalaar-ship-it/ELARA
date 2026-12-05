@@ -189,6 +189,9 @@ def _is_public_endpoint(path: str) -> bool:
         "/v1/auth/login",
         "/v1/auth/register",
         "/v1/auth/change-password",
+        "/v1/auth/google/start",
+        "/v1/auth/google/callback",
+        "/v1/auth/google/verify-otp",
         "/onboarding",
     )
     public_prefixes = ("/api/help/",)
@@ -314,6 +317,7 @@ init_task_store()
 # Phase 15 — new route modules (register system routes BEFORE cell routes
 # so /v1/cells/health-scores isn't swallowed by /v1/cells/{cell_id})
 from elara.api.auth_routes import register_routes as register_auth_routes  # noqa: E402
+from elara.api.google_auth_routes import register_google_auth_routes  # noqa: E402
 from elara.api.system_routes import register_routes as register_system_routes  # noqa: E402
 from elara.api.agent_routes import register_routes as register_agent_routes  # noqa: E402
 from elara.api.improvement_routes import register_routes as register_improvement_routes  # noqa: E402
@@ -322,6 +326,7 @@ from elara.api.onboarding_consolidated import register_onboarding_routes  # noqa
 from elara.api.help_routes import register_help_routes  # noqa: E402
 
 register_auth_routes(app)  # noqa: E402
+register_google_auth_routes(app)  # noqa: E402
 register_system_routes(app)  # noqa: E402
 register_agent_routes(app)  # noqa: E402
 register_improvement_routes(app)  # noqa: E402
