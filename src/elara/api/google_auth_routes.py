@@ -28,6 +28,10 @@ class AdminApprovalRequest(BaseModel):
     email: str = Field(min_length=3, max_length=320)
 
 
+class AdminDeletionRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+
+
 def _require_admin(request: Request) -> str:
     header = request.headers.get("Authorization", "")
     if not header.startswith("Bearer "):
@@ -235,6 +239,103 @@ def register_google_auth_routes(app: FastAPI) -> None:
             if email in auth._users:
                 auth._users[email]["account_status"] = "approved"
         return {"approved": True, "email": email}
+
+    @app.get("/v1/admin/users/deletion-preview")
+    def preview_account_deletion(request: Request, email: str = Query(min_length=3, max_length=320)):
+        _require_admin(request)
+        normalized = email.strip().lower()
+        connection = _db()
+        try:
+            row = connection.execute(
+                "SELECT email, role, account_status, created_at FROM users WHERE email=? COLLATE NOCASE",
+                (normalized,),
+            ).fetchone()
+            if row is None:
+                raise HTTPException(status_code=404, detail="Account not found")
+        finally:
+            connection.close()
+
+        from elara.security.account_backup import AccountBackupManager
+        try:
+            inventory = AccountBackupManager().inventory(normalized)
+        except (ValueError, OSError) as exc:
+            raise HTTPException(status_code=409, detail="Account data inventory is unavailable") from exc
+
+        service = getattr(request.app.state, "whatsapp_account_service", None)
+        whatsapp_active = bool(service and service.runtime_for_user(normalized))
+        whatsapp_auto_start = bool(
+            service and normalized in service.opt_in_store.list_enabled()
+        )
+        return {
+            "account": dict(row),
+            "personal_data": {
+                "files": inventory["files"],
+                "bytes": inventory["bytes"],
+            },
+            "whatsapp": {
+                "runtime_active": whatsapp_active,
+                "auto_start_enabled": whatsapp_auto_start,
+            },
+            "purge_performed": False,
+        }
+
+    @app.post("/v1/admin/users/prepare-deletion")
+    async def prepare_account_deletion(request: Request, body: AdminDeletionRequest):
+        admin_email = _require_admin(request)
+        email = body.email.strip().lower()
+        if email == admin_email.lower():
+            raise HTTPException(status_code=409, detail="You cannot prepare deletion of your own administrator account")
+        connection = _db()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            target = connection.execute(
+                "SELECT role, account_status FROM users WHERE email=? COLLATE NOCASE", (email,)
+            ).fetchone()
+            if target is None:
+                raise HTTPException(status_code=404, detail="Account not found")
+            if target["role"] == "admin" and target["account_status"] == "approved":
+                admins = connection.execute(
+                    "SELECT COUNT(*) FROM users WHERE role='admin' AND account_status='approved'"
+                ).fetchone()[0]
+                if admins <= 1:
+                    raise HTTPException(status_code=409, detail="The last active administrator cannot be deleted")
+            if target["account_status"] != "deletion_pending":
+                connection.execute(
+                    "UPDATE users SET account_status='deletion_pending', token_version=token_version+1 "
+                    "WHERE email=? COLLATE NOCASE",
+                    (email,),
+                )
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+        auth._ensure_users_loaded()
+        with auth._users_lock:
+            if email in auth._users:
+                auth._users[email]["account_status"] = "deletion_pending"
+
+        worker_cleanup = "not_configured"
+        service = getattr(request.app.state, "whatsapp_account_service", None)
+        if service is not None:
+            try:
+                await service.stop_for_user(email)
+                worker_cleanup = "stopped_and_auto_start_disabled"
+            except Exception:
+                # Keep the account blocked. Cleanup can be retried before purge.
+                worker_cleanup = "pending_retry"
+
+        return {
+            "prepared": True,
+            "email": email,
+            "sessions_revoked": True,
+            "account_data_preserved": True,
+            "whatsapp_cleanup": worker_cleanup,
+            "purge_performed": False,
+            "message": "Account access is blocked and WhatsApp cleanup was attempted; personal data has not been deleted.",
+        }
 
     @app.get("/v1/admin/users")
     def list_admin_users(request: Request):
