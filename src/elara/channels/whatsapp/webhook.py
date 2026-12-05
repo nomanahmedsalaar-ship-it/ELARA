@@ -654,7 +654,7 @@ def _account_voice_engine(runtime):
             runtime.voice_engine = VoiceEngine(VoiceConfig(
                 stt_provider=os.getenv("ELARA_WHATSAPP_STT_PROVIDER", "faster-whisper"),
                 stt_language="en",
-                stt_model_size=os.getenv("ELARA_WHATSAPP_STT_MODEL", "small"),
+                stt_model_size=os.getenv("ELARA_WHATSAPP_STT_MODEL", "tiny"),
                 tts_provider=os.getenv("ELARA_WHATSAPP_TTS_PROVIDER", "edge"),
                 wakeword_enabled=False,
             ))
