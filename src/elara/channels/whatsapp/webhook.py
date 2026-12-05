@@ -821,7 +821,7 @@ def _account_webhook_cache_path(runtime):
     return directory / "webhook_idempotency.sqlite3"
 
 
-def _load_persisted_webhook_result(runtime, message_id: str):
+def _load_persisted_webhook_result(runtime, event_key: str):
     """Load a compact cached result without storing raw WhatsApp message IDs."""
     import hashlib
     import json
@@ -830,7 +830,7 @@ def _load_persisted_webhook_result(runtime, message_id: str):
     path = _account_webhook_cache_path(runtime)
     if path is None:
         return None
-    event_hash = hashlib.sha256(message_id.encode("utf-8")).hexdigest()
+    event_hash = hashlib.sha256(event_key.encode("utf-8")).hexdigest()
     try:
         with sqlite3.connect(path, timeout=5) as db:
             db.execute(
@@ -852,7 +852,7 @@ def _load_persisted_webhook_result(runtime, message_id: str):
         return None
 
 
-def _save_persisted_webhook_result(runtime, message_id: str, result: dict) -> None:
+def _save_persisted_webhook_result(runtime, event_key: str, result: dict) -> None:
     """Persist only small results; audio-heavy replies remain memory-only."""
     import hashlib
     import json
@@ -893,26 +893,30 @@ async def process_account_message(runtime, payload: dict) -> dict:
     remain memory-only to avoid unbounded SQLite growth.
     """
     message_id = str(payload.get("messageId") or "").strip()
+    chat_id = str(payload.get("chatId") or "").strip()
     if not message_id:
         return await _process_account_message_once(runtime, payload)
 
+    # WhatsApp event IDs are scoped to a chat; include both values to avoid
+    # collisions if a provider reuses an ID in another conversation.
+    event_key = f"{chat_id}:{message_id}"
     async with runtime._message_lock:
         now = time.monotonic()
-        cached = runtime._message_results.get(message_id)
+        cached = runtime._message_results.get(event_key)
         if cached and now - cached[0] < 300:
             return dict(cached[1])
         if cached:
-            runtime._message_results.pop(message_id, None)
+            runtime._message_results.pop(event_key, None)
 
-        persisted = _load_persisted_webhook_result(runtime, message_id)
+        persisted = _load_persisted_webhook_result(runtime, event_key)
         if persisted is not None:
-            runtime._message_results[message_id] = (now, dict(persisted))
+            runtime._message_results[event_key] = (now, dict(persisted))
             return dict(persisted)
 
         result = await _process_account_message_once(runtime, payload)
         if len(repr(result)) <= 256 * 1024:
-            runtime._message_results[message_id] = (time.monotonic(), dict(result))
-            _save_persisted_webhook_result(runtime, message_id, result)
+            runtime._message_results[event_key] = (time.monotonic(), dict(result))
+            _save_persisted_webhook_result(runtime, event_key, result)
         cutoff = time.monotonic() - 300
         for key, (created, _value) in list(runtime._message_results.items()):
             if created < cutoff:
