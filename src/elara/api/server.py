@@ -455,11 +455,15 @@ def status() -> dict[str, object]:
 
 
 @app.post("/chat", response_model=ChatResponse)
-def chat(request: ChatRequest) -> ChatResponse:
+def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
     try:
+        authenticated_user_id = None
+        if http_request.headers.get("Authorization", "").startswith("Bearer "):
+            authenticated_user_id = str(get_current_user(http_request)["sub"])
         response = get_core().process(
             request.message.strip(),
             task_type=request.task_type.strip().lower(),
+            authenticated_user_id=authenticated_user_id,
         )
     except Exception as exc:
         return ChatResponse(
