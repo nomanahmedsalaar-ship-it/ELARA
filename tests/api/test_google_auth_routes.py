@@ -45,3 +45,13 @@ def test_otp_verification_rejects_unknown_challenge(monkeypatch, tmp_path):
         json={"challenge_id": "x" * 32, "code": "123456"},
     )
     assert response.status_code == 401
+
+
+def test_dashboard_offers_google_signup_and_continue_actions():
+    auth_script = Path(__file__).resolve().parents[2] / "ui" / "scripts" / "auth.js"
+    source = auth_script.read_text(encoding="utf-8")
+    assert 'id="elara-google-signup"' in source
+    assert 'id="elara-google-signin"' in source
+    assert 'addEventListener("click", startGoogle)' in source
+    assert 'window.location.assign("/v1/auth/google/start")' in source
+    assert "signupButton.hidden = true" in source
