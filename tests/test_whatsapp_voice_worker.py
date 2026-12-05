@@ -112,3 +112,47 @@ def test_voice_note_rejects_oversized_audio_before_conversion(monkeypatch):
         b"x" * (worker_main.MAX_WHATSAPP_VOICE_REPLY_BYTES + 1)
     ).decode()
     assert worker_main._send_voice_note(Client(), "chat", oversized) is False
+
+def test_inbound_voice_note_detection_supports_neonize_protobuf_field_names():
+    from types import SimpleNamespace
+
+    from elara.channels.whatsapp.worker_main import _is_voice_note_message
+
+    assert _is_voice_note_message(SimpleNamespace(audioMessage=SimpleNamespace(ptt=True)))
+    assert _is_voice_note_message(SimpleNamespace(AudioMessage=SimpleNamespace(PTT=True)))
+    assert not _is_voice_note_message(SimpleNamespace(audioMessage=SimpleNamespace(ptt=False)))
+    assert not _is_voice_note_message(SimpleNamespace())
+
+
+def test_inbound_media_download_uses_neonize_download_any():
+    from elara.channels.whatsapp.worker_main import _download_message_media
+
+    message = object()
+    calls = []
+
+    class Client:
+        def download_any(self, received):
+            calls.append(received)
+            return bytearray(b"voice-note-bytes")
+
+    assert _download_message_media(Client(), message) == b"voice-note-bytes"
+    assert calls == [message]
+
+
+def test_inbound_media_download_rejects_missing_or_invalid_media():
+    import pytest
+
+    from elara.channels.whatsapp.worker_main import _download_message_media
+
+    class MissingApi:
+        pass
+
+    class InvalidMedia:
+        def download_any(self, _message):
+            return None
+
+    with pytest.raises(RuntimeError, match="download_any"):
+        _download_message_media(MissingApi(), object())
+    with pytest.raises(ValueError, match="invalid data"):
+        _download_message_media(InvalidMedia(), object())
+
