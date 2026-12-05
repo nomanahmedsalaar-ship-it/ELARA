@@ -461,3 +461,37 @@ def test_account_voice_engine_uses_multilingual_auto_detection(
     assert engine is runtime.voice_engine
     assert captured["config"].stt_provider == provider
     assert captured["config"].stt_language == expected_language
+
+
+
+def test_voice_note_without_downloaded_media_never_reaches_ai():
+    import asyncio
+    from types import SimpleNamespace
+    from elara.channels.whatsapp.webhook import process_account_message
+
+    core = _ProcessingCore("must not be called")
+    runtime = WhatsAppAccountRuntimeRegistry().register(
+        "voice-media-missing",
+        core,
+        SimpleNamespace(
+            verify_token="voice-media-secret",
+            session_ttl_hours=24,
+            allowed_jids=[],
+            reply_prefix="ELARA: ",
+            max_message_length=4096,
+            chunk_delay_ms=300,
+            voice_enabled=True,
+        ),
+    )
+
+    result = asyncio.run(process_account_message(runtime, {
+        "chatId": "voice-chat",
+        "senderId": "voice-sender",
+        "type": "audio",
+        "isVoiceNote": True,
+        "mediaDownloadError": True,
+        "text": "",
+    }))
+
+    assert result["error"] == "voice_media_download_failed"
+    assert core.calls == []
