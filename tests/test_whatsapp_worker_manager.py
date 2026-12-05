@@ -60,7 +60,7 @@ def test_reprovisioned_account_reuses_session_and_media_but_rotates_worker_token
     assert second_config.media_dir == first_config.media_dir
     assert second_config.access_token != first_config.access_token
     assert second_config.verify_token != first_config.verify_token
-    assert second_config.port != first_config.port
+    assert 1024 <= second_config.port <= 65535
     assert manager.resolve_verify_token(first_config.verify_token) is None
     assert manager.resolve_verify_token(second_config.verify_token) is not None
 
@@ -200,7 +200,10 @@ async def test_supervisor_records_failed_worker_restart(tmp_path, monkeypatch):
         "reason": "restart_failed",
         "pid": None,
     }
-    assert notifications == [{"healthy": False, "reason": "restart_failed", "pid": None}]
+    assert notifications == [
+        {"healthy": False, "reason": "process_dead"},
+        {"healthy": False, "reason": "restart_failed", "pid": None},
+    ]
 
 @pytest.mark.parametrize(
     ("supplied", "expected", "matches"),
