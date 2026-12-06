@@ -62,3 +62,57 @@ def test_visual_websocket_uses_sanitized_snapshot():
     source = inspect.getsource(visual_routes.register_routes)
     assert '"data": _account_safe_town_snapshot()' in source
     assert '"data": snap.to_dict()' not in source
+
+
+def test_account_visual_bridges_subscribe_only_to_their_own_event_bus(monkeypatch):
+    from elara.events import EventBusRegistry
+
+    registry = EventBusRegistry()
+    monkeypatch.setattr(visual_routes, "_event_bus_registry", registry)
+    monkeypatch.setattr(visual_routes, "_account_bridges", {})
+    bridge_a = visual_routes._get_account_bridge("member-a")
+    bridge_b = visual_routes._get_account_bridge("member-b")
+    received = []
+    bridge_a.subscribe(received.append)
+
+    registry.for_owner("member-a").publish(
+        DomainEvent(
+            event_type="private.activity",
+            source="member-a",
+            message="member A event",
+        )
+    )
+    registry.for_owner("member-b").publish(
+        DomainEvent(
+            event_type="private.activity",
+            source="member-b",
+            message="member B event",
+        )
+    )
+
+    assert bridge_a is not bridge_b
+    assert bridge_a.event_bus is registry.for_owner("member-a")
+    assert bridge_b.event_bus is registry.for_owner("member-b")
+    assert received == []  # Non-visual event types are not broadcast.
+
+    from elara.events import TaskCreated
+    registry.for_owner("member-a").publish(
+        TaskCreated(
+            source="member-a",
+            message="task created",
+            task_id="task-a",
+            goal="private goal A",
+        )
+    )
+    assert len(received) == 1
+    assert b"private goal A" in received[0]
+
+    bridge_a.close()
+    bridge_b.close()
+
+
+def test_visual_route_registration_accepts_account_event_bus_registry():
+    import inspect
+
+    signature = inspect.signature(visual_routes.register_routes)
+    assert "event_bus_registry" in signature.parameters
