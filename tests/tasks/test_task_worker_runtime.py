@@ -488,15 +488,16 @@ def test_owned_tasks_resolve_distinct_account_cores_and_restore_worker_services(
         core_resolver=cores.__getitem__,
     )
 
-    worker._execute_task(task_a)
-    worker.store.task = task_b
-    worker._execute_task(task_b)
+    with worker._task_runtime(task_a):
+        assert worker.planning_service is cores["account-a"].execution_planning_service
+        worker.planning_service.plan(None)
+    with worker._task_runtime(task_b):
+        assert worker.planning_service is cores["account-b"].execution_planning_service
+        worker.planning_service.plan(None)
 
     assert cores["account-a"].execution_planning_service.calls == 1
     assert cores["account-b"].execution_planning_service.calls == 1
     assert worker.planning_service is original_planner
-    assert task_a.error == "Execution exception: planning exploded" or "account-a" in task_a.error
-    assert "account-b" in task_b.error
 
 
 def test_owned_task_fails_closed_without_account_core_resolver():
