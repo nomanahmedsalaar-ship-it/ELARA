@@ -62,6 +62,7 @@ class TaskWorker:
         self.core_resolver = core_resolver
         from elara.events import get_event_bus
         self.event_bus = get_event_bus()
+        self._active_owner_id: str | None = None
         self._runtime_lock = threading.RLock()
         self.poll_interval = poll_interval_seconds
         self.checkpoint_store = checkpoint_store or CheckpointStore()
@@ -156,6 +157,7 @@ class TaskWorker:
                      "tool_decision_service", "tool_loop", "agent_orchestrator")
             previous = {name: getattr(self, name) for name in names}
             previous_event_bus = self.event_bus
+            previous_owner_id = self._active_owner_id
             resolved = {
                 "planning_service": getattr(core, "execution_planning_service", None),
                 "execution_service": getattr(core, "execution_service", None),
@@ -171,8 +173,10 @@ class TaskWorker:
                 for name, value in resolved.items():
                     setattr(self, name, value)
                 self.event_bus = core.event_bus
+                self._active_owner_id = owner_id.strip().lower()
                 yield
             finally:
+                self._active_owner_id = previous_owner_id
                 self.event_bus = previous_event_bus
                 for name, value in previous.items():
                     setattr(self, name, value)
@@ -671,7 +675,12 @@ class TaskWorker:
         """Publish lifecycle events only to the task owner's active EventBus."""
         from elara.events import DomainEvent, TaskCreated, TaskCompleted, TaskFailed
 
-        owner_id = getattr(task, "owner_id", None) or "system"
+        task_owner = getattr(task, "owner_id", None)
+        if task_owner and self._active_owner_id != str(task_owner).strip().lower():
+            # Never publish an owned task's failure to the process-wide bus
+            # when account runtime resolution did not complete.
+            return
+        owner_id = task_owner or "system"
         try:
             common = {
                 "source": str(owner_id),
