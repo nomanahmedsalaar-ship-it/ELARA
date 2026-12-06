@@ -288,6 +288,7 @@ class CentralProviderConfigStore:
         *,
         default_provider: str | None = None,
         core_factory=None,
+        event_bus=None,
     ):
         """Create a distinct Core per user using the centrally managed provider."""
         from elara.core import ElaraCore
@@ -303,4 +304,5 @@ class CentralProviderConfigStore:
             settings=settings,
             provider_router=create_provider_router(settings),
             memory_path=settings.memory_path,
+            **({"event_bus": event_bus} if event_bus is not None else {}),
         )
