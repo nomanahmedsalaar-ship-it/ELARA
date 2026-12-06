@@ -60,8 +60,8 @@ def test_visual_websocket_uses_sanitized_snapshot():
     import inspect
 
     source = inspect.getsource(visual_routes.register_routes)
-    assert '"data": _account_safe_town_snapshot()' in source
-    assert '"data": snap.to_dict()' not in source
+    assert '"data": account_bridge.town().snapshot().to_dict()' in source
+    assert '"data": _account_safe_town_snapshot()' not in source
 
 
 def test_account_visual_bridges_subscribe_only_to_their_own_event_bus(monkeypatch):
