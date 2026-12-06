@@ -526,3 +526,41 @@ def test_owned_task_fails_closed_without_account_core_resolver():
     assert task.status == TaskStatus.FAILED
     assert "without an account Core resolver" in task.error
     assert recording_bus.events == []
+
+
+def test_owned_task_lifecycle_event_uses_resolved_account_event_bus():
+    class RecordingBus:
+        def __init__(self):
+            self.events = []
+
+        def publish(self, event):
+            self.events.append(event)
+
+    task = Task(id="owned-event", goal="private goal", owner_id="member-a")
+    account_bus = RecordingBus()
+    core = SimpleNamespace(
+        execution_planning_service=object(),
+        execution_service=object(),
+        execution_bridge=object(),
+        tool_decision_service=object(),
+        tool_loop=None,
+        agent_orchestrator=None,
+        event_bus=account_bus,
+    )
+    worker = TaskWorker(
+        store=FakeStore(task),
+        planning_service=object(),
+        execution_service=object(),
+        bridge=object(),
+        tool_decision_service=object(),
+        tool_loop=None,
+        core_resolver=lambda owner_id: core,
+    )
+
+    with worker._task_runtime(task):
+        worker._publish_task_event(task, "task.created", "Task accepted")
+
+    assert len(account_bus.events) == 1
+    assert account_bus.events[0].event_type == "task.created"
+    assert account_bus.events[0].source == "member-a"
+    assert account_bus.events[0].goal == "private goal"
