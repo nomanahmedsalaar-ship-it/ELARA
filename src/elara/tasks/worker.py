@@ -143,12 +143,12 @@ class TaskWorker:
     def _task_runtime(self, task: Task):
         """Bind execution services to an owned task's isolated Core."""
         owner_id = getattr(task, "owner_id", None)
-        if not owner_id:
-            yield
-            return
-        if self.core_resolver is None:
-            raise RuntimeError("Owned task cannot run without an account Core resolver")
         with self._runtime_lock:
+            if not owner_id:
+                yield
+                return
+            if self.core_resolver is None:
+                raise RuntimeError("Owned task cannot run without an account Core resolver")
             core = self.core_resolver(owner_id)
             names = ("planning_service", "execution_service", "bridge",
                      "tool_decision_service", "tool_loop", "agent_orchestrator")
