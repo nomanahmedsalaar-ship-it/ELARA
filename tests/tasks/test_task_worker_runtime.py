@@ -469,6 +469,7 @@ def _account_core(owner):
         tool_decision_service=object(),
         tool_loop=object(),
         agent_orchestrator=None,
+        event_bus=SimpleNamespace(publish=lambda event: None),
     )
 
 
