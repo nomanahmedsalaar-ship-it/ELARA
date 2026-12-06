@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any
 import aiohttp
@@ -49,6 +50,7 @@ class TaskWorker:
         poll_interval_seconds: float = 2.0,
         checkpoint_store: CheckpointStore | None = None,
         retry_policy: RetryPolicy | None = None,
+        core_resolver: Any = None,
     ) -> None:
         self.store = store
         self.planning_service = planning_service
@@ -57,6 +59,8 @@ class TaskWorker:
         self.tool_decision_service = tool_decision_service
         self.tool_loop = tool_loop
         self.agent_orchestrator = agent_orchestrator
+        self.core_resolver = core_resolver
+        self._runtime_lock = threading.RLock()
         self.poll_interval = poll_interval_seconds
         self.checkpoint_store = checkpoint_store or CheckpointStore()
         self.retry_policy = retry_policy or RetryPolicy()
@@ -135,7 +139,47 @@ class TaskWorker:
 
         return agent_context, runtime
 
+    @contextmanager
+    def _task_runtime(self, task: Task):
+        """Bind execution services to an owned task's isolated Core."""
+        owner_id = getattr(task, "owner_id", None)
+        if not owner_id:
+            yield
+            return
+        if self.core_resolver is None:
+            raise RuntimeError("Owned task cannot run without an account Core resolver")
+        with self._runtime_lock:
+            core = self.core_resolver(owner_id)
+            names = ("planning_service", "execution_service", "bridge",
+                     "tool_decision_service", "tool_loop", "agent_orchestrator")
+            previous = {name: getattr(self, name) for name in names}
+            resolved = {
+                "planning_service": getattr(core, "execution_planning_service", None),
+                "execution_service": getattr(core, "execution_service", None),
+                "bridge": getattr(core, "execution_bridge", None),
+                "tool_decision_service": getattr(core, "tool_decision_service", None),
+                "tool_loop": getattr(core, "tool_loop", None),
+                "agent_orchestrator": getattr(core, "agent_orchestrator", None),
+            }
+            if any(value is None for value in resolved.values()):
+                raise RuntimeError("Account Core is missing required task execution services")
+            try:
+                for name, value in resolved.items():
+                    setattr(self, name, value)
+                yield
+            finally:
+                for name, value in previous.items():
+                    setattr(self, name, value)
+
     def _execute_task(self, task: Task) -> None:
+        """Execute a task using its owner's Core when it has an owner."""
+        try:
+            with self._task_runtime(task):
+                self._execute_task_in_runtime(task)
+        except Exception as exc:
+            self._task_failed(task, f"Worker runtime resolution failed: {exc}")
+
+    def _execute_task_in_runtime(self, task: Task) -> None:
         """Execute a single task from start to finish with checkpointing."""
         from elara.execution.goal import ExecutionGoal
         from elara.execution.context import ExecutionContext
@@ -430,6 +474,17 @@ class TaskWorker:
         return None
 
     def resume_approved_task(self, task_id: str, user_response: str) -> None:
+        """Resume approval using the task owner's isolated Core."""
+        task = self.store.get(task_id)
+        if task is None or task.status != TaskStatus.WAITING_APPROVAL:
+            return
+        try:
+            with self._task_runtime(task):
+                self._resume_approved_task_in_runtime(task_id, user_response)
+        except Exception as exc:
+            self._resume_task_failed(task, f"Resume runtime resolution failed: {exc}")
+
+    def _resume_approved_task_in_runtime(self, task_id: str, user_response: str) -> None:
         """Consume the pending approval and resume task execution."""
         task = self.store.get(task_id)
         if task is None or task.status != TaskStatus.WAITING_APPROVAL:
