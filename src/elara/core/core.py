@@ -103,6 +103,7 @@ from elara.tools import (
 )
 from elara.core.task_router import TaskRouter
 from elara.tools.approval_manager import ApprovalManager
+from elara.events import EventBus, get_event_bus
 
 
 class ElaraCore:
@@ -125,12 +126,16 @@ class ElaraCore:
         max_replan_attempts: int = 0,
         agent_registry: AgentRegistry | None = None,
         bootstrap_startup: BootstrapStartup | None = None,
+        event_bus: EventBus | None = None,
     ) -> None:
         self.identity = identity or ElaraIdentity()
         self.personality = personality or ElaraPersonality()
         self.settings = settings or ElaraSettings.from_environment()
         self.state_manager = state_manager or StateManager()
         self.context_engine = ContextEngine()
+        # User cores receive a dedicated bus; legacy/system cores retain the
+        # process-wide bus unless a scoped bus is explicitly injected.
+        self.event_bus = event_bus if event_bus is not None else get_event_bus()
 
         self.brain = brain
         self.provider_router = (
