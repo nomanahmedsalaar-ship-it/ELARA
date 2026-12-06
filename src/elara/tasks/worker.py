@@ -356,6 +356,40 @@ class TaskWorker:
         except Exception:
             return ""
 
+    def _publish_execution_step_event(
+        self, task: Task, step: Any, event_kind: str
+    ) -> None:
+        """Publish safe step lifecycle metadata to the task owner's EventBus."""
+        from elara.events import StepStarted, StepCompleted, StepFailed
+
+        task_owner = getattr(task, "owner_id", None)
+        if task_owner and self._active_owner_id != str(task_owner).strip().lower():
+            return
+        source = str(task_owner or "system")
+        tool = str(getattr(step, "tool_name", "unknown"))[:80]
+        step_id = str(getattr(step, "id", ""))[:120]
+        common = {
+            "source": source,
+            "message": f"Execution step {event_kind}",
+            "agent": None,
+            "tool": tool,
+            "plan_id": None,
+            "step_id": step_id,
+        }
+        if event_kind == "started":
+            event = StepStarted(**common)
+        elif event_kind == "completed":
+            event = StepCompleted(**common, success=True)
+        elif event_kind == "failed":
+            # Do not put raw tool errors or arguments on the visual event feed.
+            event = StepFailed(**common, error="Execution step failed")
+        else:
+            return
+        try:
+            self.event_bus.publish(event)
+        except Exception:
+            return
+
     def _execute_plan_with_approval(
         self, plan: Any, task: Task, start_step_index: int = 0
     ) -> Any:
@@ -400,9 +434,11 @@ class TaskWorker:
             self.checkpoint_store.save(checkpoint)
 
             # Execute the step via the bridge
+            self._publish_execution_step_event(task, step, "started")
             result = self.bridge.execute(step)
 
             if result.success:
+                self._publish_execution_step_event(task, step, "completed")
                 results.append(result)
                 current_step_index += 1
                 continue
@@ -453,6 +489,7 @@ class TaskWorker:
                 # Retry the same step
                 continue
 
+            self._publish_execution_step_event(task, step, "failed")
             self._task_failed(
                 task,
                 result.error or f"Step {step.id} failed",
