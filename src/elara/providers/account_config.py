@@ -195,6 +195,7 @@ class AccountProviderConfigStore:
         *,
         default_provider: str | None = None,
         core_factory=None,
+        event_bus=None,
     ):
         """Construct a distinct ELARA Core and provider router for one account."""
         from elara.core import ElaraCore
@@ -211,6 +212,7 @@ class AccountProviderConfigStore:
             settings=settings,
             provider_router=router,
             memory_path=settings.memory_path,
+            **({"event_bus": event_bus} if event_bus is not None else {}),
         )
 
     def list_providers(self, owner_id: str) -> list[str]:
