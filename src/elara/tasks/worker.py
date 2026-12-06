@@ -161,7 +161,8 @@ class TaskWorker:
                 "tool_loop": getattr(core, "tool_loop", None),
                 "agent_orchestrator": getattr(core, "agent_orchestrator", None),
             }
-            if any(value is None for value in resolved.values()):
+            required = ("planning_service", "execution_service", "bridge", "tool_decision_service")
+            if any(resolved[name] is None for name in required):
                 raise RuntimeError("Account Core is missing required task execution services")
             try:
                 for name, value in resolved.items():
