@@ -61,6 +61,7 @@ on:
       - "src/elara/tasks/**"
       - "tests/tasks/test_task_security.py"
       - "tests/tasks/test_task_owner_api.py"
+      - "tests/tasks/test_task_worker_runtime.py"
       - "src/elara/api/auth_routes.py"
       - "src/elara/tools/executor.py"
       - "src/elara/tools/safety_policy.py"
@@ -180,6 +181,7 @@ jobs:
           tests/api/test_memory_user_isolation.py
           tests/tasks/test_task_security.py
           tests/tasks/test_task_owner_api.py
+          tests/tasks/test_task_worker_runtime.py
           tests/test_whatsapp_channel.py
           tests/test_whatsapp_account_runtime.py
           tests/test_whatsapp_worker_manager.py
