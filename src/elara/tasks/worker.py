@@ -669,18 +669,30 @@ class TaskWorker:
 
     def _publish_task_event(self, task: Task, event_type: str, message: str, **metadata: Any) -> None:
         """Publish lifecycle events only to the task owner's active EventBus."""
-        from elara.events import DomainEvent
+        from elara.events import DomainEvent, TaskCreated, TaskCompleted, TaskFailed
 
         owner_id = getattr(task, "owner_id", None) or "system"
         try:
-            self.event_bus.publish(
-                DomainEvent(
+            common = {
+                "source": str(owner_id),
+                "message": message,
+                "task_id": task.id,
+                "goal": task.goal,
+            }
+            if event_type == "task.created":
+                event = TaskCreated(**common)
+            elif event_type == "task.completed":
+                event = TaskCompleted(**common, result=metadata.get("result"))
+            elif event_type == "task.failed":
+                event = TaskFailed(**common, error=metadata.get("error"))
+            else:
+                event = DomainEvent(
                     event_type=event_type,
                     source=str(owner_id),
                     message=message,
                     metadata={"task_id": task.id, **metadata},
                 )
-            )
+            self.event_bus.publish(event)
         except Exception:
             # Observability must never break task execution.
             return
