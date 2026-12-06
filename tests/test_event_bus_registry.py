@@ -58,3 +58,36 @@ def test_removing_owner_clears_only_that_bus():
         message="still active",
     ))
     assert called == ["bob"]
+
+
+
+def test_elara_core_keeps_an_injected_account_event_bus():
+    from elara.core import ElaraCore
+
+    registry = EventBusRegistry()
+    scoped_bus = registry.for_owner("member@example.com")
+    core = ElaraCore(event_bus=scoped_bus)
+
+    assert core.event_bus is scoped_bus
+
+
+def test_user_core_factory_passes_scoped_event_bus_to_core():
+    from elara.config import ElaraSettings
+    from elara.providers.account_config import CentralProviderConfigStore
+
+    captured = {}
+
+    class CoreStub:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+
+    store = CentralProviderConfigStore()
+    scoped_bus = EventBusRegistry().for_owner("member@example.com")
+    store.create_user_core(
+        "member@example.com",
+        ElaraSettings(),
+        core_factory=CoreStub,
+        event_bus=scoped_bus,
+    )
+
+    assert captured["event_bus"] is scoped_bus
