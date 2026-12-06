@@ -76,7 +76,7 @@ async def lifespan(app: FastAPI):
     agent_registry = _agent_api._get_registry()
     if agent_registry is not None and not agent_registry._agents:  # type: ignore[attr-defined]
         _agent_api._seed_agents(agent_registry)  # type: ignore[attr-defined]
-    register_visual_routes(app, agents=list(agent_registry._agents.values()) if agent_registry else [])  # type: ignore[attr-defined]
+    register_visual_routes(app, agents=list(agent_registry._agents.values()) if agent_registry else [], event_bus_registry=_account_event_buses)  # type: ignore[attr-defined]
     if core.execution_planning_service is not None:
         from elara.tasks.worker import TaskWorker
         task_worker = TaskWorker(
