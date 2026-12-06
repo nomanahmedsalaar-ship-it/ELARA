@@ -339,9 +339,9 @@ class EventBusRegistry:
         self._buses: dict[str, EventBus] = {}
 
     def for_owner(self, owner_id: str) -> EventBus:
-        owner = str(owner_id).strip().lower()
-        if not owner:
+        if not isinstance(owner_id, str) or not owner_id.strip():
             raise ValueError("Authenticated owner ID is required")
+        owner = owner_id.strip().lower()
         with self._lock:
             bus = self._buses.get(owner)
             if bus is None:
