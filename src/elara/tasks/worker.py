@@ -60,6 +60,8 @@ class TaskWorker:
         self.tool_loop = tool_loop
         self.agent_orchestrator = agent_orchestrator
         self.core_resolver = core_resolver
+        from elara.events import get_event_bus
+        self.event_bus = get_event_bus()
         self._runtime_lock = threading.RLock()
         self.poll_interval = poll_interval_seconds
         self.checkpoint_store = checkpoint_store or CheckpointStore()
@@ -153,6 +155,7 @@ class TaskWorker:
             names = ("planning_service", "execution_service", "bridge",
                      "tool_decision_service", "tool_loop", "agent_orchestrator")
             previous = {name: getattr(self, name) for name in names}
+            previous_event_bus = self.event_bus
             resolved = {
                 "planning_service": getattr(core, "execution_planning_service", None),
                 "execution_service": getattr(core, "execution_service", None),
@@ -167,8 +170,10 @@ class TaskWorker:
             try:
                 for name, value in resolved.items():
                     setattr(self, name, value)
+                self.event_bus = core.event_bus
                 yield
             finally:
+                self.event_bus = previous_event_bus
                 for name, value in previous.items():
                     setattr(self, name, value)
 
@@ -186,6 +191,8 @@ class TaskWorker:
         from elara.execution.context import ExecutionContext
 
         agent_runtime = None
+
+        self._publish_task_event(task, "task.created", "Task accepted")
 
         # Proactive WhatsApp push: skip the planning/execution pipeline
         # and call the WhatsApp worker /send endpoint directly.
@@ -660,6 +667,24 @@ class TaskWorker:
 
         self._task_failed(task, error)
 
+    def _publish_task_event(self, task: Task, event_type: str, message: str, **metadata: Any) -> None:
+        """Publish lifecycle events only to the task owner's active EventBus."""
+        from elara.events import DomainEvent
+
+        owner_id = getattr(task, "owner_id", None) or "system"
+        try:
+            self.event_bus.publish(
+                DomainEvent(
+                    event_type=event_type,
+                    source=str(owner_id),
+                    message=message,
+                    metadata={"task_id": task.id, **metadata},
+                )
+            )
+        except Exception:
+            # Observability must never break task execution.
+            return
+
     def _task_completed(self, task: Task, result: Any = None) -> None:
         """Mark a task as completed."""
         result_text = "Task completed successfully"
@@ -673,10 +698,12 @@ class TaskWorker:
             if outputs:
                 result_text = "\n".join(outputs)
         complete_task(self.store, task.id, result=result_text)
+        self._publish_task_event(task, "task.completed", "Task completed")
 
     def _task_failed(self, task: Task, error: str) -> None:
         """Mark a task as failed."""
         fail_task(self.store, task.id, error=error)
+        self._publish_task_event(task, "task.failed", "Task failed", error=error[:240])
 
     def _is_controlled_tool(self, tool_name: str) -> bool:
         """Check if a tool requires approval."""
