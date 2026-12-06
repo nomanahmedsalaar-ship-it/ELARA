@@ -25,8 +25,10 @@ on:
       - "src/elara/security/account_backup.py"
       - "tests/security/test_account_backup.py"
       - "src/elara/api/visual_routes.py"
+      - "src/elara/events/__init__.py"
       - "tests/api/test_visual_voice_isolation.py"
       - "tests/api/test_visual_feed_privacy.py"
+      - "tests/test_event_bus_registry.py"
       - "src/elara/api/whatsapp_account_routes.py"
       - "tests/api/test_whatsapp_account_routes.py"
       - "src/elara/api/agent_routes.py"
@@ -165,6 +167,7 @@ jobs:
           tests/test_network_discovery.py
           tests/api/test_visual_voice_isolation.py
           tests/api/test_visual_feed_privacy.py
+          tests/test_event_bus_registry.py
           tests/api/test_whatsapp_account_routes.py
           tests/api/test_execution_user_isolation.py
           tests/api/test_system_user_isolation.py
