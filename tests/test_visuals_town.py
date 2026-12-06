@@ -14,6 +14,8 @@ from elara.events import (
     PlanBuilt,
     TaskCreated,
     TaskStarted,
+    TaskCompleted,
+    TaskFailed,
     get_event_bus,
     set_event_bus,
 )
@@ -225,3 +227,32 @@ def test_fabricated_event_is_never_handled(town):
     # Roster is unchanged; nothing rendered.
     assert len(snap.agents) == 2
     assert snap.event_count == 1
+
+
+def test_task_lifecycle_updates_account_town_status(town):
+    town.handle_event(TaskCreated(
+        source="member-a", message="created", task_id="task-1", goal="private goal"
+    ))
+    town.handle_event(TaskStarted(
+        source="member-a", message="started", task_id="task-1", goal="private goal"
+    ))
+    assert town.active_tasks()[0].status == "running"
+
+    town.handle_event(TaskCompleted(
+        source="member-a", message="completed", task_id="task-1", goal="private goal"
+    ))
+    completed = town.active_tasks()[0]
+    assert completed.status == "completed"
+    assert completed.completed_at
+
+    town.handle_event(TaskCreated(
+        source="member-a", message="created", task_id="task-2", goal="another task"
+    ))
+    town.handle_event(TaskFailed(
+        source="member-a", message="failed", task_id="task-2", goal="another task",
+        error="sensitive exception detail",
+    ))
+    failed = next(task for task in town.active_tasks() if task.task_id == "task-2")
+    assert failed.status == "failed"
+    assert failed.completed_at
+    assert "sensitive exception detail" not in str(failed.to_dict())
