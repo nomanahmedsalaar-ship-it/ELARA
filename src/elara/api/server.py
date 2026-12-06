@@ -19,6 +19,7 @@ from starlette.responses import JSONResponse
 
 from elara.config import ElaraSettings
 from elara.core import ElaraCore
+from elara.events import EventBusRegistry
 from elara.providers import create_provider_router
 from elara.visuals.engine import get_default as get_engine
 
@@ -367,6 +368,8 @@ from elara.api.help_routes import register_help_routes  # noqa: E402
 from elara.providers.account_config import CentralProviderConfigStore  # noqa: E402
 
 _central_provider_store = CentralProviderConfigStore()
+# Dedicated event buses are created only for authenticated account identities.
+_account_event_buses = EventBusRegistry()
 
 
 class CentralProviderRequest(BaseModel):
@@ -550,6 +553,7 @@ def get_user_core(user_id: str) -> ElaraCore:
     return _central_provider_store.create_user_core(
         user_id,
         ElaraSettings.from_environment(),
+        event_bus=_account_event_buses.for_owner(user_id),
     )
 
 
