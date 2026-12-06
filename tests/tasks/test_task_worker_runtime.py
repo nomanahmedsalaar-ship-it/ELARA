@@ -565,3 +565,48 @@ def test_owned_task_lifecycle_event_uses_resolved_account_event_bus():
     assert account_bus.events[0].event_type == "task.created"
     assert account_bus.events[0].source == "member-a"
     assert account_bus.events[0].goal == "private goal"
+
+
+def test_execution_step_events_are_published_to_owner_bus_without_raw_errors():
+    class RecordingBus:
+        def __init__(self):
+            self.events = []
+
+        def publish(self, event):
+            self.events.append(event)
+
+    task = Task(id="owned-step", goal="private task", owner_id="member-a")
+    account_bus = RecordingBus()
+    core = SimpleNamespace(
+        execution_planning_service=object(),
+        execution_service=object(),
+        execution_bridge=object(),
+        tool_decision_service=object(),
+        tool_loop=None,
+        agent_orchestrator=None,
+        event_bus=account_bus,
+    )
+    worker = TaskWorker(
+        store=FakeStore(task),
+        planning_service=object(),
+        execution_service=object(),
+        bridge=object(),
+        tool_decision_service=object(),
+        tool_loop=None,
+        core_resolver=lambda owner_id: core,
+    )
+
+    with worker._task_runtime(task):
+        step = SimpleNamespace(id="step-1", tool_name="file_read")
+        worker._publish_execution_step_event(task, step, "started")
+        worker._publish_execution_step_event(task, step, "completed")
+        worker._publish_execution_step_event(task, step, "failed")
+
+    assert [event.event_type for event in account_bus.events] == [
+        "execution.step_started",
+        "execution.step_completed",
+        "execution.step_failed",
+    ]
+    assert all(event.source == "member-a" for event in account_bus.events)
+    assert account_bus.events[-1].error == "Execution step failed"
+    assert "private task" not in str(account_bus.events[-1])
