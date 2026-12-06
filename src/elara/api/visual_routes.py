@@ -38,6 +38,7 @@ from typing import Any
 from fastapi import APIRouter, FastAPI, HTTPException, Request, Depends, status, WebSocket, WebSocketDisconnect
 from jose import JWTError
 from elara.api.auth_routes import _decode_access_token, has_permission
+from elara.events import EventBusRegistry
 
 from elara.visuals.bridge import VisualEventBridge
 from elara.visuals.engine import get_default as get_engine
@@ -122,6 +123,9 @@ _voice_controllers_lock = threading.RLock()
 hologram: HologramChoreography | None = None  # legacy compatibility; authenticated routes use per-account state
 _holograms: dict[str, HologramChoreography] = {}
 _holograms_lock = threading.RLock()
+_account_bridges: dict[str, VisualEventBridge] = {}
+_account_bridges_lock = threading.RLock()
+_event_bus_registry: EventBusRegistry | None = None
 
 router = APIRouter(prefix="/v1/visuals", tags=["visuals"])
 
@@ -132,6 +136,24 @@ def _get_bridge() -> VisualEventBridge:
     if visual_bridge is None:
         raise RuntimeError("VisualEventBridge not initialised. Call lifespan first.")
     return visual_bridge
+
+
+def _get_account_bridge(owner_id: str) -> VisualEventBridge:
+    """Return a visual bridge subscribed only to the authenticated owner's bus."""
+    if not isinstance(owner_id, str) or not owner_id.strip():
+        raise ValueError("Authenticated user identity is required for visual events")
+    owner = owner_id.strip().lower()
+    with _account_bridges_lock:
+        bridge = _account_bridges.get(owner)
+        if bridge is None:
+            if _event_bus_registry is None:
+                raise RuntimeError("Account EventBus registry is not initialized")
+            bridge = VisualEventBridge(
+                town=AgentTown([]),
+                event_bus=_event_bus_registry.for_owner(owner),
+            )
+            _account_bridges[owner] = bridge
+        return bridge
 
 
 def _get_hologram(owner_id: str) -> HologramChoreography:
@@ -376,13 +398,22 @@ def _seed_town(town: AgentTown, agents: list[dict[str, Any]] | None) -> None:
         )
 
 
-def register_routes(app: FastAPI, agents: list[dict[str, Any]] | None = None) -> None:
+def register_routes(
+    app: FastAPI,
+    agents: list[dict[str, Any]] | None = None,
+    event_bus_registry: EventBusRegistry | None = None,
+) -> None:
     """Create the visual layer and attach the REST + WebSocket surface.
 
     ``agents`` - optional agent roster (name/kind/x/y) used to seed the town.
                  When omitted a new, empty town is created.
     """
-    global visual_bridge, voice_controller, hologram
+    global visual_bridge, voice_controller, hologram, _event_bus_registry
+    _event_bus_registry = event_bus_registry
+    with _account_bridges_lock:
+        for bridge in _account_bridges.values():
+            bridge.close()
+        _account_bridges.clear()
 
     # 1. Visual layer: EventBus -> AgentTown bridge (real events only)
     town = AgentTown(agents=[])
@@ -478,14 +509,31 @@ def register_routes(app: FastAPI, agents: list[dict[str, Any]] | None = None) ->
             await websocket.close(code=4401)
             return
         controller = _get_voice(str(owner_id))
+        account_bridge = _get_account_bridge(str(owner_id))
+        loop = asyncio.get_running_loop()
+
+        def _forward_account_event(payload: bytes) -> None:
+            import json
+            try:
+                decoded = json.loads(payload.decode("utf-8"))
+            except (ValueError, UnicodeDecodeError):
+                return
+            def _schedule_send() -> None:
+                if websocket in clients:
+                    asyncio.create_task(websocket.send_json({
+                        "type": "account_event",
+                        "data": decoded,
+                    }))
+            loop.call_soon_threadsafe(_schedule_send)
+
         await websocket.accept()
         clients.add(websocket)
+        account_bridge.subscribe(_forward_account_event)
         try:
-            # Full snapshot on connect so the 3D client can sync
             await websocket.send_json(
                 {
                     "type": "town_snapshot",
-                    "data": _account_safe_town_snapshot(),
+                    "data": account_bridge.town().snapshot().to_dict(),
                     "hologram": _get_hologram(str(owner_id)).snapshot().to_dict(),
                 }
             )
@@ -525,6 +573,7 @@ def register_routes(app: FastAPI, agents: list[dict[str, Any]] | None = None) ->
         finally:
             _rate_limiter.reset(websocket)
             clients.discard(websocket)
+            account_bridge.unsubscribe(_forward_account_event)
             pump_task.cancel()
             try:
                 await pump_task
