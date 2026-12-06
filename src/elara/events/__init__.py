@@ -38,6 +38,7 @@ __all__ = [
     "RecoveryAttempted",
     "AgentMoved",
     "get_event_bus",
+    "EventBusRegistry",
 ]
 
 
@@ -321,6 +322,47 @@ class EventBus:
                 file=sys.stderr,
             )
             traceback.print_exc()
+
+
+class EventBusRegistry:
+    """Own independent event buses for authenticated account identities.
+
+    The registry deliberately does not fall back to the process-wide bus:
+    callers must provide a non-empty owner ID, preventing accidental
+    cross-account publication through a shared default.
+    """
+
+    def __init__(self) -> None:
+        import threading
+
+        self._lock = threading.RLock()
+        self._buses: dict[str, EventBus] = {}
+
+    def for_owner(self, owner_id: str) -> EventBus:
+        owner = str(owner_id).strip().lower()
+        if not owner:
+            raise ValueError("Authenticated owner ID is required")
+        with self._lock:
+            bus = self._buses.get(owner)
+            if bus is None:
+                bus = EventBus()
+                self._buses[owner] = bus
+            return bus
+
+    def remove_owner(self, owner_id: str) -> bool:
+        owner = str(owner_id).strip().lower()
+        if not owner:
+            raise ValueError("Authenticated owner ID is required")
+        with self._lock:
+            bus = self._buses.pop(owner, None)
+        if bus is None:
+            return False
+        bus.clear()
+        return True
+
+    def owner_count(self) -> int:
+        with self._lock:
+            return len(self._buses)
 
 
 # Module-level singleton convenience, wired by ElaraCore / API server.
