@@ -27,6 +27,9 @@ from elara.events import (
     StepFailed,
     StepStarted,
     TaskCreated,
+    TaskStarted,
+    TaskCompleted,
+    TaskFailed,
     get_event_bus,
 )
 
@@ -208,6 +211,9 @@ class AgentTown:
         # Event-type -> handler table, bound to self once.
         self._handlers = {
             "task.created": self._on_task_created,
+            "task.started": self._on_task_started,
+            "task.completed": self._on_task_completed,
+            "task.failed": self._on_task_failed,
             "execution.step_started": self._on_step_started,
             "execution.step_completed": self._on_step_completed,
             "execution.step_failed": self._on_step_failed,
@@ -245,6 +251,41 @@ class AgentTown:
                 started_at=self._updated_at,
             )
         self._highlight_agent(event, "running")
+
+    def _on_task_started(self, event: TaskStarted) -> None:
+        current = self._active_tasks.get(event.task_id)
+        if current is not None:
+            self._active_tasks[event.task_id] = ActiveTask(
+                task_id=current.task_id,
+                goal=current.goal,
+                agent=current.agent,
+                status="running",
+                started_at=current.started_at or self._updated_at,
+            )
+
+    def _on_task_completed(self, event: TaskCompleted) -> None:
+        current = self._active_tasks.get(event.task_id)
+        if current is not None:
+            self._active_tasks[event.task_id] = ActiveTask(
+                task_id=current.task_id,
+                goal=current.goal,
+                agent=current.agent,
+                status="completed",
+                started_at=current.started_at,
+                completed_at=self._updated_at,
+            )
+
+    def _on_task_failed(self, event: TaskFailed) -> None:
+        current = self._active_tasks.get(event.task_id)
+        if current is not None:
+            self._active_tasks[event.task_id] = ActiveTask(
+                task_id=current.task_id,
+                goal=current.goal,
+                agent=current.agent,
+                status="failed",
+                started_at=current.started_at,
+                completed_at=self._updated_at,
+            )
 
     def _on_step_started(self, event: StepStarted) -> None:
         # A real step running -> highlight the agent that owns it, if known.
