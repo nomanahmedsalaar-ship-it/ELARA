@@ -87,6 +87,7 @@ async def lifespan(app: FastAPI):
             tool_decision_service=core.tool_decision_service,
             tool_loop=core.tool_loop,
             agent_orchestrator=core.agent_orchestrator,
+            core_resolver=get_user_core,
         )
         task_worker.start()
 
