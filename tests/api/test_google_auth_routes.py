@@ -260,7 +260,7 @@ def test_admin_can_preview_and_prepare_account_deletion_without_purging(monkeypa
 
     with pytest.raises(HTTPException) as revoked:
         auth.validate_active_user_claims(auth._decode_access_token(member_token))
-    assert revoked.value.status_code == 403
+    assert revoked.value.status_code == 401
     connection = auth._connect_users_db()
     try:
         status = connection.execute(
