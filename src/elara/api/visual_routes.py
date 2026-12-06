@@ -233,16 +233,40 @@ def visual_ready() -> dict[str, Any]:
         }
 
 
+def _account_safe_town_snapshot() -> dict[str, Any]:
+    """Return shared agent topology only; never expose global task or event data.
+
+    The visual event bus is still process-wide. Until it is partitioned by
+    authenticated account, task activity and event messages must stay private.
+    """
+    snapshot = _get_bridge().town().snapshot().to_dict()
+    snapshot["active_tasks"] = []
+    snapshot["event_count"] = 0
+    snapshot["agents"] = [
+        {
+            **agent,
+            "status": "idle",
+            "last_event": "",
+            "last_event_at": "",
+            "highlight": False,
+        }
+        for agent in snapshot.get("agents", [])
+    ]
+    return snapshot
+
+
 @router.get("/town")
 def town_snapshot() -> dict[str, Any]:
-    """Current Agent Town state: agents as entities, active tasks, event log."""
-    return _get_bridge().town().snapshot().to_dict()
+    """Return non-sensitive shared agent topology, without member activity."""
+    return _account_safe_town_snapshot()
 
 
 @router.get("/log")
 def visual_event_log(limit: int = 50) -> dict[str, Any]:
-    """Recent REAL system events observed by the visual layer (not rendered)."""
-    return {"events": _get_bridge().recent_events(limit=limit)}
+    """Do not expose the process-wide event log across private accounts."""
+    # Retain the response shape for existing clients while account-scoped
+    # event streams are being introduced.
+    return {"events": []}
 
 
 @router.get("/hologram/state")
@@ -458,11 +482,10 @@ def register_routes(app: FastAPI, agents: list[dict[str, Any]] | None = None) ->
         clients.add(websocket)
         try:
             # Full snapshot on connect so the 3D client can sync
-            snap = visual_bridge.town().snapshot()
             await websocket.send_json(
                 {
                     "type": "town_snapshot",
-                    "data": snap.to_dict(),
+                    "data": _account_safe_town_snapshot(),
                     "hologram": _get_hologram(str(owner_id)).snapshot().to_dict(),
                 }
             )
