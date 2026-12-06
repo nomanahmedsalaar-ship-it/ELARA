@@ -511,8 +511,18 @@ def test_owned_task_fails_closed_without_account_core_resolver():
         tool_loop=object(),
     )
 
+    class RecordingBus:
+        def __init__(self):
+            self.events = []
+
+        def publish(self, event):
+            self.events.append(event)
+
+    recording_bus = RecordingBus()
+    worker.event_bus = recording_bus
     worker._execute_task(task)
 
     assert original_planner is not None
     assert task.status == TaskStatus.FAILED
     assert "without an account Core resolver" in task.error
+    assert recording_bus.events == []
