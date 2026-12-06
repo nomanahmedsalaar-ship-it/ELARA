@@ -449,3 +449,70 @@ def test_repeated_approval_persists_exact_step_metadata():
     assert bridge.execute_calls == ["step-second"]
 
 
+
+
+class OwnerPlanningService:
+    def __init__(self, owner):
+        self.owner = owner
+        self.calls = 0
+
+    def plan(self, goal, agent_context=None):
+        self.calls += 1
+        raise RuntimeError(f"planned for {self.owner}")
+
+
+def _account_core(owner):
+    return SimpleNamespace(
+        execution_planning_service=OwnerPlanningService(owner),
+        execution_service=object(),
+        execution_bridge=object(),
+        tool_decision_service=object(),
+        tool_loop=object(),
+        agent_orchestrator=None,
+    )
+
+
+def test_owned_tasks_resolve_distinct_account_cores_and_restore_worker_services():
+    task_a = Task(id="owned-a", goal="task A", owner_id="account-a")
+    task_b = Task(id="owned-b", goal="task B", owner_id="account-b")
+    original_planner = FakePlanningService()
+    cores = {"account-a": _account_core("account-a"),
+             "account-b": _account_core("account-b")}
+    worker = TaskWorker(
+        store=FakeStore(task_a),
+        planning_service=original_planner,
+        execution_service=object(),
+        bridge=object(),
+        tool_decision_service=object(),
+        tool_loop=object(),
+        core_resolver=cores.__getitem__,
+    )
+
+    worker._execute_task(task_a)
+    worker.store.task = task_b
+    worker._execute_task(task_b)
+
+    assert cores["account-a"].execution_planning_service.calls == 1
+    assert cores["account-b"].execution_planning_service.calls == 1
+    assert worker.planning_service is original_planner
+    assert task_a.error == "Execution exception: planning exploded" or "account-a" in task_a.error
+    assert "account-b" in task_b.error
+
+
+def test_owned_task_fails_closed_without_account_core_resolver():
+    task = Task(id="owned-no-resolver", goal="private task", owner_id="account-a")
+    original_planner = FakePlanningService()
+    worker = TaskWorker(
+        store=FakeStore(task),
+        planning_service=original_planner,
+        execution_service=object(),
+        bridge=object(),
+        tool_decision_service=object(),
+        tool_loop=object(),
+    )
+
+    worker._execute_task(task)
+
+    assert original_planner is not None
+    assert task.status == TaskStatus.FAILED
+    assert "without an account Core resolver" in task.error
