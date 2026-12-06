@@ -82,7 +82,7 @@ def test_user_core_factory_passes_scoped_event_bus_to_core():
             captured.update(kwargs)
 
     store = CentralProviderConfigStore()
-    store.build_user_settings = lambda owner_id, base_settings: ElaraSettings()
+    store.build_user_settings = lambda owner_id, base_settings, **kwargs: ElaraSettings()
     scoped_bus = EventBusRegistry().for_owner("member@example.com")
     store.create_user_core(
         "member@example.com",
