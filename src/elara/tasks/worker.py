@@ -197,6 +197,7 @@ class TaskWorker:
         agent_runtime = None
 
         self._publish_task_event(task, "task.created", "Task accepted")
+        self._publish_task_event(task, "task.started", "Task started")
 
         # Proactive WhatsApp push: skip the planning/execution pipeline
         # and call the WhatsApp worker /send endpoint directly.
@@ -673,7 +674,7 @@ class TaskWorker:
 
     def _publish_task_event(self, task: Task, event_type: str, message: str, **metadata: Any) -> None:
         """Publish lifecycle events only to the task owner's active EventBus."""
-        from elara.events import DomainEvent, TaskCreated, TaskCompleted, TaskFailed
+        from elara.events import DomainEvent, TaskCreated, TaskStarted, TaskCompleted, TaskFailed
 
         task_owner = getattr(task, "owner_id", None)
         if task_owner and self._active_owner_id != str(task_owner).strip().lower():
@@ -690,6 +691,8 @@ class TaskWorker:
             }
             if event_type == "task.created":
                 event = TaskCreated(**common)
+            elif event_type == "task.started":
+                event = TaskStarted(**common)
             elif event_type == "task.completed":
                 event = TaskCompleted(**common, result=metadata.get("result"))
             elif event_type == "task.failed":
