@@ -278,7 +278,7 @@ def test_user_core_uses_central_provider_and_is_cached_per_identity(monkeypatch)
     created = []
 
     class FakeStore:
-        def create_user_core(self, user_id, settings):
+        def create_user_core(self, user_id, settings, *, event_bus=None):
             created.append((user_id, settings))
             return object()
 
