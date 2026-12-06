@@ -25,6 +25,8 @@ on:
       - "src/elara/security/account_backup.py"
       - "tests/security/test_account_backup.py"
       - "src/elara/api/visual_routes.py"
+      - "src/elara/providers/account_config.py"
+      - "src/elara/core/core.py"
       - "src/elara/events/__init__.py"
       - "tests/api/test_visual_voice_isolation.py"
       - "tests/api/test_visual_feed_privacy.py"
