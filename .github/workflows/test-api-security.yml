@@ -42,6 +42,8 @@ on:
       - "tests/api/test_agent_user_isolation.py"
       - "src/elara/api/system_routes.py"
       - "tests/api/test_system_user_isolation.py"
+      - "src/elara/api/cell_routes.py"
+      - "tests/api/test_cell_user_isolation.py"
       - "src/elara/api/execution_routes.py"
       - "tests/api/test_execution_user_isolation.py"
       - "src/elara/api/central_provider_routes.py"
@@ -182,6 +184,7 @@ jobs:
           tests/api/test_whatsapp_account_routes.py
           tests/api/test_execution_user_isolation.py
           tests/api/test_system_user_isolation.py
+          tests/api/test_cell_user_isolation.py
           tests/api/test_agent_user_isolation.py
           tests/test_central_provider_routes.py
           tests/api/test_auth_routes.py
