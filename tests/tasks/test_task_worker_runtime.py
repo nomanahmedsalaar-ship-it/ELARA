@@ -491,10 +491,20 @@ def test_owned_tasks_resolve_distinct_account_cores_and_restore_worker_services(
 
     with worker._task_runtime(task_a):
         assert worker.planning_service is cores["account-a"].execution_planning_service
-        worker.planning_service.plan(None)
+        try:
+            worker.planning_service.plan(None)
+        except RuntimeError as exc:
+            assert str(exc) == "planned for account-a"
+        else:
+            raise AssertionError("account-a planner was not invoked")
     with worker._task_runtime(task_b):
         assert worker.planning_service is cores["account-b"].execution_planning_service
-        worker.planning_service.plan(None)
+        try:
+            worker.planning_service.plan(None)
+        except RuntimeError as exc:
+            assert str(exc) == "planned for account-b"
+        else:
+            raise AssertionError("account-b planner was not invoked")
 
     assert cores["account-a"].execution_planning_service.calls == 1
     assert cores["account-b"].execution_planning_service.calls == 1
