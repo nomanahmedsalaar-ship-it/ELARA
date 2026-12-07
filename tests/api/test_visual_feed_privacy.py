@@ -116,3 +116,37 @@ def test_visual_route_registration_accepts_account_event_bus_registry():
 
     signature = inspect.signature(visual_routes.register_routes)
     assert "event_bus_registry" in signature.parameters
+
+
+def test_account_visual_bridge_seeds_only_the_owners_real_agent_roster(monkeypatch):
+    from elara.events import EventBusRegistry
+
+    registry = EventBusRegistry()
+    monkeypatch.setattr(visual_routes, "_event_bus_registry", registry)
+    monkeypatch.setattr(visual_routes, "_account_bridges", {})
+    monkeypatch.setattr(
+        "elara.api.agent_routes._get_registry",
+        lambda owner: SimpleNamespace(_agents={
+            f"{owner}-agent": {
+                "id": f"{owner}-agent",
+                "name": f"{owner}-scout",
+                "kind": "scout",
+                "x": 11,
+                "y": 12,
+            }
+        }),
+    )
+
+    bridge_a = visual_routes._get_account_bridge("member-a")
+    bridge_b = visual_routes._get_account_bridge("member-b")
+    snapshot_a = bridge_a.town().snapshot().to_dict()
+    snapshot_b = bridge_b.town().snapshot().to_dict()
+
+    assert [agent["id"] for agent in snapshot_a["agents"]] == ["member-a-agent"]
+    assert [agent["id"] for agent in snapshot_b["agents"]] == ["member-b-agent"]
+    assert snapshot_a["agents"][0]["name"] == "member-a-scout"
+    assert snapshot_b["agents"][0]["name"] == "member-b-scout"
+    assert bridge_a.town() is not bridge_b.town()
+
+    bridge_a.close()
+    bridge_b.close()
