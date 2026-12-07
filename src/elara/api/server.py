@@ -594,10 +594,15 @@ def _websocket_identity(websocket: WebSocket) -> dict[str, Any] | None:
     if websocket.cookies.get("elara_access_token") and not authorization:
         origin = websocket.headers.get("origin", "")
         host = websocket.headers.get("host", "").lower()
-        if origin:
-            from urllib.parse import urlparse
-            if urlparse(origin).netloc.lower() != host:
-                return None
+        from urllib.parse import urlparse
+        parsed_origin = urlparse(origin)
+        expected_scheme = "https" if websocket.url.scheme == "wss" else "http"
+        if (
+            not origin
+            or parsed_origin.scheme != expected_scheme
+            or parsed_origin.netloc.lower() != host
+        ):
+            return None
 
     try:
         claims = validate_active_user_claims(_decode_access_token(token))
