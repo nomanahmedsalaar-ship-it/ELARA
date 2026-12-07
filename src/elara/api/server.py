@@ -70,13 +70,9 @@ async def lifespan(app: FastAPI):
     # Visual layer (Phase 3): wire the EventBus -> AgentTown bridge,
     # voice pipeline and hologram sequence before accepting requests.
     core = get_core()
-    # Seed the visual town from the real agent roster (agent_routes).
-    from elara.api import agent_routes as _agent_api
-
-    agent_registry = _agent_api._get_registry()
-    if agent_registry is not None and not agent_registry._agents:  # type: ignore[attr-defined]
-        _agent_api._seed_agents(agent_registry)  # type: ignore[attr-defined]
-    register_visual_routes(app, agents=list(agent_registry._agents.values()) if agent_registry else [], event_bus_registry=_account_event_buses)  # type: ignore[attr-defined]
+    # Agent registries are account-scoped and must not be seeded from a
+    # process-wide registry during startup.
+    register_visual_routes(app, agents=[], event_bus_registry=_account_event_buses)
     if core.execution_planning_service is not None:
         from elara.tasks.worker import TaskWorker
         task_worker = TaskWorker(
