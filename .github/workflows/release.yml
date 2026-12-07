@@ -97,7 +97,7 @@ jobs:
             ```
 
             ### Manual Download
-            - `elara-${{ inputs.version || github.ref_name }}-windows-amd64.zip`
+            - `elara-<version>-windows-amd64.zip`
             - `checksums.sha256`
             - `install.ps1`
           files: |
