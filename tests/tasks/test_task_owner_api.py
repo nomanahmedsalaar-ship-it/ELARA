@@ -146,11 +146,12 @@ def test_task_approval_accepts_browser_cookie_session(api_clients):
     task_id = created.json()["id"]
     set_waiting_approval(get_task_store(), task_id, "approval-request")
     token = headers_a["Authorization"].removeprefix("Bearer ")
-    client_a.cookies.set("elara_access_token", token)
-
     response = client_a.post(
         f"/tasks/{task_id}/approval",
-        headers={"Origin": "http://testserver"},
+        headers={
+            "Origin": "http://testserver",
+            "Cookie": f"elara_access_token={token}",
+        },
         json={
             "response": "yes",
             "session_id": "browser-session",
