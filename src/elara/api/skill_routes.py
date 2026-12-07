@@ -12,10 +12,11 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, status
+from fastapi import FastAPI, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
 from elara.config import ElaraSettings
+from elara.api.auth_routes import get_current_user
 
 logger = logging.getLogger("elara.api.skills")
 
@@ -85,10 +86,19 @@ class UninstallResponse(BaseModel):
 # Route registration
 # ---------------------------------------------------------------------------
 
+def _require_admin(request: Request) -> str:
+    identity = get_current_user(request)
+    owner = str(identity.get("sub", ""))
+    if identity.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Administrator role required")
+    return owner
+
+
 def register_routes(app: FastAPI) -> None:
     @app.get("/v1/skills", response_model=SkillListResponse)
-    def list_skills() -> SkillListResponse:
-        """List installed skills from the skills directory."""
+    def list_skills(request: Request) -> SkillListResponse:
+        """List server-wide installed skills for administrators."""
+        _require_admin(request)
         dirs = _list_skill_dirs()
         skills = []
         for d in dirs:
@@ -108,8 +118,9 @@ def register_routes(app: FastAPI) -> None:
 
     @app.post("/v1/skills/install", response_model=InstallResponse, status_code=status.HTTP_201_CREATED)
     @app.get("/v1/skills/install", response_model=InstallResponse, status_code=status.HTTP_201_CREATED)
-    def install_skill(name: str) -> InstallResponse:
-        """Install a skill by name into the skills directory (placeholder)."""
+    def install_skill(name: str, request: Request) -> InstallResponse:
+        """Install a server-wide skill; restricted to administrators."""
+        _require_admin(request)
         safe = name.strip().replace(" ", "_").replace("/", "_")
         target = os.path.join(_SKILLS_DIR, safe)
         if os.path.exists(target):
@@ -125,8 +136,9 @@ def register_routes(app: FastAPI) -> None:
         return InstallResponse(id=safe, message=f"Skill '{name}' installed")
 
     @app.delete("/v1/skills/{skill_id}", response_model=UninstallResponse)
-    def uninstall_skill(skill_id: str) -> UninstallResponse:
-        """Uninstall a skill by id."""
+    def uninstall_skill(skill_id: str, request: Request) -> UninstallResponse:
+        """Uninstall a server-wide skill; restricted to administrators."""
+        _require_admin(request)
         target = os.path.join(_SKILLS_DIR, skill_id)
         if not os.path.exists(target):
             raise HTTPException(
