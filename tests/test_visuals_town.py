@@ -277,3 +277,31 @@ def test_agent_moved_resolves_account_agent_by_stable_id():
     assert agent.name == "Scout-1"
     assert (agent.x, agent.y) == (8, 9)
     assert agent.status == "moving"
+
+
+def test_sync_agents_adds_late_agents_without_resetting_existing_visual_state():
+    from elara.events import AgentMoved
+
+    town = AgentTown([
+        {"id": "first-id", "name": "First", "kind": "scout", "x": 1, "y": 2}
+    ])
+    town.handle_event(AgentMoved(
+        source="agent_routes",
+        message="move first",
+        agent_name="first-id",
+        x=7,
+        y=8,
+    ))
+
+    town.sync_agents([
+        {"id": "first-id", "name": "First", "kind": "scout", "x": 0, "y": 0},
+        {"id": "late-id", "name": "Late Agent", "kind": "executor", "x": 3, "y": 4},
+    ])
+
+    agents = {agent.id: agent for agent in town.snapshot().agents}
+    assert set(agents) == {"first-id", "late-id"}
+    assert (agents["first-id"].x, agents["first-id"].y) == (7, 8)
+    assert agents["first-id"].status == "moving"
+    assert agents["late-id"].name == "Late Agent"
+    assert (agents["late-id"].x, agents["late-id"].y) == (3, 4)
+    assert agents["late-id"].status == "idle"
