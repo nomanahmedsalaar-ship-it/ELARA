@@ -21,7 +21,7 @@ param(
     [string]$BinDir = (Join-Path $env:LOCALAPPDATA "Programs\ELARA\bin"),
     [switch]$Uninstall,
     [switch]$SkipSystemDeps,
-    [string]$Branch = "security/p0-milestone",
+    [string]$Branch = "main",
     [switch]$WithVoice,
     [switch]$WithVision,
     [switch]$Help
