@@ -262,8 +262,12 @@ clone_repo() {
     
     if [[ -d "$INSTALL_DIR/.git" ]]; then
         log "Repository exists, updating..."
+        # Never destroy local installer-directory changes during an update.
+        if [[ -n "$(git -C "$INSTALL_DIR" status --porcelain)" ]]; then
+            die "Install directory has local changes. Back them up or commit/stash them before updating: $INSTALL_DIR"
+        fi
         git -C "$INSTALL_DIR" fetch origin
-        git -C "$INSTALL_DIR" reset --hard "origin/$REPO_BRANCH"
+        git -C "$INSTALL_DIR" merge --ff-only "origin/$REPO_BRANCH"
     else
         git clone --depth=1 --branch "$REPO_BRANCH" \
             "https://github.com/${REPO_OWNER}/${REPO_NAME}.git" "$INSTALL_DIR"
