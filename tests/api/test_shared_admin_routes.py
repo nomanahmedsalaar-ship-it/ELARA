@@ -22,6 +22,9 @@ def test_skill_management_is_admin_only(tmp_path, monkeypatch):
     assert not (tmp_path / "shared-tool").exists()
 
     monkeypatch.setattr(skill_routes, "get_current_user", lambda request: _identity("admin"))
+    # Installation mutates server state and must never be reachable through GET.
+    assert client.get("/v1/skills/install", params={"name": "get-probe"}).status_code == 405
+    assert not (tmp_path / "get-probe").exists()
     assert client.post("/v1/skills/install", params={"name": "shared-tool"}).status_code == 201
     assert client.get("/v1/skills").status_code == 200
     assert client.delete("/v1/skills/shared-tool").status_code == 200
