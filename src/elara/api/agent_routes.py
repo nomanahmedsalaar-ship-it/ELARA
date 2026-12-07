@@ -23,7 +23,8 @@ logger = logging.getLogger("elara.api.agents")
 
 _agent_registries: dict[str, AgentRegistry] = {}
 _agent_registry_lock = threading.RLock()
-_event_bus = get_event_bus()
+_event_bus = get_event_bus()  # legacy/system compatibility only
+_event_bus_registry = None
 
 
 def _get_registry(owner_id: str) -> AgentRegistry:
@@ -39,9 +40,11 @@ def _get_registry(owner_id: str) -> AgentRegistry:
         return registry
 
 
-def _emit_agent_moved(agent_id: str, x: float, y: float) -> None:
-    """Publish the real event behind a position change (3D sync)."""
-    _event_bus.publish(
+def _emit_agent_moved(owner_id: str, agent_id: str, x: float, y: float) -> None:
+    """Publish position changes only to the authenticated owner's event stream."""
+    if _event_bus_registry is None:
+        raise RuntimeError("Account EventBus registry is not initialized")
+    _event_bus_registry.for_owner(owner_id).publish(
         AgentMoved(
             source="agent_routes",
             message=f"moved {agent_id} to ({x:.2f}, {y:.2f})",
@@ -108,7 +111,11 @@ class MoveResponse(BaseModel):
 # Route registration
 # ---------------------------------------------------------------------------
 
-def register_routes(app: FastAPI) -> None:
+def register_routes(app: FastAPI, event_bus_registry: Any = None) -> None:
+    """Register account-scoped agent routes and event publication."""
+    global _event_bus_registry
+    _event_bus_registry = event_bus_registry
+
     @app.get("/v1/agents/positions", response_model=PositionsResponse)
     def list_agent_positions(request: Request) -> PositionsResponse:
         """Return positions belonging only to the authenticated account."""
@@ -169,6 +176,7 @@ def register_routes(app: FastAPI) -> None:
         agents[body.agent_id]["y"] = body.y
         agents[body.agent_id]["last_seen"] = time.time()
         agents[body.agent_id]["status"] = "moving"
+        _emit_agent_moved(str(identity["sub"]), body.agent_id, body.x, body.y)
         logger.debug("Moved agent %s to (%.2f, %.2f)", body.agent_id, body.x, body.y)
         return MoveResponse(
             agent_id=body.agent_id,
