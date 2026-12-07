@@ -589,9 +589,6 @@ def _websocket_identity(websocket: WebSocket) -> dict[str, Any] | None:
     if not token:
         token = websocket.cookies.get("elara_access_token", "")
     if not token:
-        token = websocket.cookies.get("elara_access_token", "")
-
-    if not token:
         return None
 
     if websocket.cookies.get("elara_access_token") and not authorization:
