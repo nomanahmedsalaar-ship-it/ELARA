@@ -51,8 +51,9 @@ class AlertFeedResponse(BaseModel):
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _compute_health_scores() -> dict[str, float]:
-    registry, _ = get_colony()
+def _compute_health_scores(request: Request) -> dict[str, float]:
+    owner_id = str(get_current_user(request)["sub"])
+    registry, _ = get_colony(owner_id)
     scores: dict[str, float] = {}
     for cell in registry.list_all():
         # health() already returns 0-100
@@ -60,8 +61,9 @@ def _compute_health_scores() -> dict[str, float]:
     return scores
 
 
-def _compute_energy_history() -> list[dict[str, Any]]:
-    registry, _ = get_colony()
+def _compute_energy_history(request: Request) -> list[dict[str, Any]]:
+    owner_id = str(get_current_user(request)["sub"])
+    registry, _ = get_colony(owner_id)
     history: list[dict[str, Any]] = []
     now = time.time()
     # Pull real energy data from cell organelles if available
@@ -97,9 +99,9 @@ def _compute_energy_history() -> list[dict[str, Any]]:
 
 def register_routes(app: FastAPI) -> None:
     @app.get("/v1/cells/health-scores", response_model=HealthScoresResponse)
-    def cell_health_scores() -> HealthScoresResponse:
-        """Return per-cell health score (0-100) based on real BioCell state."""
-        scores = _compute_health_scores()
+    def cell_health_scores(request: Request) -> HealthScoresResponse:
+        """Return health scores for the authenticated account's cells."""
+        scores = _compute_health_scores(request)
         avg = round(sum(scores.values()) / len(scores), 2) if scores else 0.0
         return HealthScoresResponse(
             scores=scores,
@@ -108,9 +110,9 @@ def register_routes(app: FastAPI) -> None:
         )
 
     @app.get("/v1/cells/energy-history", response_model=EnergyHistoryResponse)
-    def cell_energy_history() -> EnergyHistoryResponse:
-        """Return per-cell energy usage derived from organelle utilization."""
-        points = _compute_energy_history()
+    def cell_energy_history(request: Request) -> EnergyHistoryResponse:
+        """Return energy history for the authenticated account's cells."""
+        points = _compute_energy_history(request)
         return EnergyHistoryResponse(points=points)
 
     @app.get("/v1/system/metrics", response_model=SystemMetricsResponse)
