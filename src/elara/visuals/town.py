@@ -226,6 +226,32 @@ class AgentTown:
 
     # -- public API ---------------------------------------------------------
 
+    def sync_agents(self, agents: list[dict[str, Any]]) -> None:
+        """Add newly registered agents without resetting live visual state."""
+        for agent in agents:
+            agent_id = str(agent.get("id", "")).strip()
+            name = str(agent.get("name", "")).strip()
+            if not agent_id or not name:
+                continue
+            existing = self._agents.get(name)
+            if existing is not None:
+                if existing.id != agent_id:
+                    # A replacement agent with the same display name starts idle.
+                    existing = None
+                else:
+                    continue
+            kind = str(agent.get("kind", "generic"))
+            self._agents[name] = AgentSnapshot(
+                id=agent_id,
+                name=name,
+                kind=kind,
+                status=str(agent.get("status", "idle")),
+                x=float(agent.get("x", _DEFAULT_POSITION[0])),
+                y=float(agent.get("y", _DEFAULT_POSITION[1])),
+                radius=_KIND_RADIUS.get(kind, 0.6),
+            )
+        self._updated_at = datetime.now(timezone.utc).isoformat()
+
     def handle_event(self, event: DomainEvent) -> None:
         """Apply ONE real domain event to the visual state.
 
