@@ -418,7 +418,7 @@ register_account_backup_routes(app)  # noqa: E402
 from elara.api.central_provider_routes import register_routes as register_central_provider_routes  # noqa: E402
 register_central_provider_routes(app)  # noqa: E402
 register_system_routes(app)  # noqa: E402
-register_agent_routes(app)  # noqa: E402
+register_agent_routes(app, event_bus_registry=_account_event_buses)  # noqa: E402
 register_improvement_routes(app)  # noqa: E402
 register_skill_routes(app)  # noqa: E402
 register_onboarding_routes(app)  # noqa: E402
