@@ -673,6 +673,23 @@ def register_routes(app: FastAPI) -> None:
         admin_authorized = False
         auth_header = request.headers.get("Authorization", "")
         admin_token = auth_header[len("Bearer "):].strip() if auth_header.startswith("Bearer ") else ""
+        cookie_admin_token = not admin_token and bool(request.cookies.get("elara_access_token"))
+        if cookie_admin_token:
+            # Registration is public for first-account bootstrap. Once an
+            # administrator session exists, reject cross-origin cookie use
+            # before allowing that cookie to grant elevated account roles.
+            origin = request.headers.get("origin", "")
+            from urllib.parse import urlparse
+            parsed_origin = urlparse(origin)
+            if (
+                not origin
+                or parsed_origin.scheme != request.url.scheme
+                or parsed_origin.netloc.lower() != request.headers.get("host", "").lower()
+            ):
+                raise HTTPException(
+                    status_code=403,
+                    detail="Same-origin Origin header required for cookie-authenticated registration",
+                )
         if not admin_token:
             admin_token = request.cookies.get("elara_access_token", "")
         if admin_token:
