@@ -132,13 +132,24 @@ def register_google_auth_routes(app: FastAPI) -> None:
             "state": state,
             "prompt": "select_account",
         })
-        return RedirectResponse(
+        response = RedirectResponse(
             f"https://accounts.google.com/o/oauth2/v2/auth?{params}",
             status_code=302,
         )
+        response.set_cookie(
+            "elara_oauth_state",
+            hashlib.sha256(state.encode()).hexdigest(),
+            max_age=600,
+            httponly=True,
+            secure=redirect_uri.lower().startswith("https://"),
+            samesite="lax",
+            path="/v1/auth/google/callback",
+        )
+        return response
 
     @app.get("/v1/auth/google/callback")
     def google_callback(
+        request: Request,
         code: str = Query(min_length=1),
         state: str = Query(min_length=20),
         error: str | None = None,
@@ -146,6 +157,9 @@ def register_google_auth_routes(app: FastAPI) -> None:
         if error:
             raise HTTPException(status_code=401, detail="Google sign-in was cancelled")
         state_hash = hashlib.sha256(state.encode()).hexdigest()
+        browser_state = request.cookies.get("elara_oauth_state", "")
+        if not browser_state or not hmac.compare_digest(browser_state, state_hash):
+            raise HTTPException(status_code=400, detail="OAuth state does not match this browser session")
         connection = _db()
         try:
             row = connection.execute(
@@ -217,10 +231,12 @@ def register_google_auth_routes(app: FastAPI) -> None:
         finally:
             connection.close()
         from urllib.parse import urlencode
-        return RedirectResponse(
+        response = RedirectResponse(
             "/ui/?" + urlencode({"otp_challenge": challenge_id, "otp_email": email}),
             status_code=303,
         )
+        response.delete_cookie("elara_oauth_state", path="/v1/auth/google/callback")
+        return response
 
     @app.get("/v1/admin/users/pending")
     def list_pending_google_users(request: Request):
