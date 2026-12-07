@@ -33,8 +33,7 @@ jobs:
 
       - name: Create release artifact
         run: |
-          $version = "${{ github.ref_name }}"
-          if (-not $version) { $version = "${{ github.event.inputs.version }}" }
+          $version = "${{ inputs.version || github.ref_name }}"
           $version = $version.TrimStart('v')
           $artifactName = "elara-$version-windows-amd64.zip"
           $stagingDir = "staging"
