@@ -164,6 +164,17 @@ def _get_account_bridge(owner_id: str) -> VisualEventBridge:
                 event_bus=_event_bus_registry.for_owner(owner),
             )
             _account_bridges[owner] = bridge
+        # Agent registries are populated lazily by the positions API and can
+        # gain agents after the first visual connection. Refresh additions on
+        # every access while preserving already-running visual state.
+        from elara.api import agent_routes as _agent_api
+        current_registry = _agent_api._get_registry(owner)
+        current_roster = [
+            dict(agent)
+            for agent in getattr(current_registry, "_agents", {}).values()
+            if isinstance(agent, dict) and agent.get("id") and agent.get("name")
+        ]
+        bridge.town().sync_agents(current_roster)
         return bridge
 
 
