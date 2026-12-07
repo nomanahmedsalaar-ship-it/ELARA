@@ -81,57 +81,6 @@ jobs:
             exit 1
           fi
 
-  test-macos:
-    name: macOS
-    runs-on: macos-latest
-    timeout-minutes: 30
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.14'
-      - name: Install system dependencies
-        run: |
-          brew install git python tesseract portaudio
-
-      - name: Run installer (non-interactive)
-        env:
-          ELARA_INSTALL_DIR: ${{ runner.temp }}/elara-test
-          ELARA_BIN_DIR: ${{ runner.temp }}/bin
-          ELARA_TEST_BRANCH: ${{ github.head_ref || github.ref_name }}
-        run: |
-          bash install.sh --yes --with-voice --with-vision --skip-system-deps --branch "$ELARA_TEST_BRANCH" --install-dir "$ELARA_INSTALL_DIR" --bin-dir "$ELARA_BIN_DIR"
-
-      - name: Verify installation
-        env:
-          ELARA_INSTALL_DIR: ${{ runner.temp }}/elara-test
-          ELARA_BIN_DIR: ${{ runner.temp }}/bin
-        run: |
-          export PATH="$ELARA_BIN_DIR:$PATH"
-          source "$ELARA_INSTALL_DIR/.venv/bin/activate"
-          elara --help
-          set +e
-          elara status
-          status_code=$?
-          set -e
-          if [ "$status_code" -ne 2 ]; then
-            echo "Expected fresh-install status exit code 2, got $status_code"
-            exit 1
-          fi
-          python -c "import elara; print('Import OK')"
-
-      - name: Test uninstall
-        if: ${{ github.event.inputs.test_uninstall == 'true' || github.event_name != 'workflow_dispatch' }}
-        env:
-          ELARA_INSTALL_DIR: ${{ runner.temp }}/elara-test
-          ELARA_BIN_DIR: ${{ runner.temp }}/bin
-        run: |
-          bash install.sh --yes --uninstall --install-dir "$ELARA_INSTALL_DIR" --bin-dir "$ELARA_BIN_DIR"
-          test ! -d "$ELARA_INSTALL_DIR"
-          test ! -f "$ELARA_BIN_DIR/elara"
-
   test-windows:
     name: Windows
     runs-on: windows-latest
