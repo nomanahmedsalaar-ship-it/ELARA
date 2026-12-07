@@ -34,10 +34,21 @@ class AdminDeletionRequest(BaseModel):
 
 def _require_admin(request: Request) -> str:
     header = request.headers.get("Authorization", "")
-    if not header.startswith("Bearer "):
+    token = header[7:].strip() if header.startswith("Bearer ") else ""
+    cookie_authenticated = False
+    if not token:
+        token = request.cookies.get("elara_access_token", "")
+        cookie_authenticated = bool(token)
+    if not token:
         raise HTTPException(status_code=401, detail="Administrator authentication required")
+    if cookie_authenticated and request.method.upper() not in {"GET", "HEAD", "OPTIONS"}:
+        origin = request.headers.get("origin")
+        if origin:
+            from urllib.parse import urlparse
+            if urlparse(origin).netloc.lower() != request.headers.get("host", "").lower():
+                raise HTTPException(status_code=403, detail="Cross-origin browser request rejected")
     try:
-        claims = auth._decode_access_token(header[7:].strip())
+        claims = auth._decode_access_token(token)
     except Exception as exc:
         raise HTTPException(status_code=401, detail="Invalid administrator session") from exc
     claims = auth.validate_active_user_claims(claims)
