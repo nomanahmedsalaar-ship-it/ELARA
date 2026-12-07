@@ -372,7 +372,7 @@ def test_google_oauth_callback_and_email_otp_complete_browser_login(monkeypatch,
 
     app = FastAPI()
     register_google_auth_routes(app)
-    client = TestClient(app, follow_redirects=False)
+    client = TestClient(app, base_url="https://elara.example.test", follow_redirects=False)
 
     start = client.get("/v1/auth/google/start")
     assert start.status_code == 302
