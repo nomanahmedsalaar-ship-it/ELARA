@@ -668,11 +668,12 @@ def register_routes(app: FastAPI) -> None:
         # already-authenticated administrator.
         admin_authorized = False
         auth_header = request.headers.get("Authorization", "")
-        if auth_header.startswith("Bearer "):
+        admin_token = auth_header[len("Bearer "):].strip() if auth_header.startswith("Bearer ") else ""
+        if not admin_token:
+            admin_token = request.cookies.get("elara_access_token", "")
+        if admin_token:
             try:
-                claims = validate_active_user_claims(
-                    _decode_access_token(auth_header[len("Bearer "):].strip())
-                )
+                claims = validate_active_user_claims(_decode_access_token(admin_token))
                 admin_authorized = claims.get("role") == "admin"
             except HTTPException:
                 admin_authorized = False
