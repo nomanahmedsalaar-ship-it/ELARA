@@ -147,9 +147,10 @@ jobs:
         env:
           ELARA_INSTALL_DIR: ${{ runner.temp }}\elara-test
           ELARA_BIN_DIR: ${{ runner.temp }}\bin
+          ELARA_TEST_BRANCH: ${{ github.head_ref || github.ref_name }}
         shell: pwsh
         run: |
-          .\install.ps1 -Yes -WithVoice -WithVision -InstallDir $env:ELARA_INSTALL_DIR -BinDir $env:ELARA_BIN_DIR
+          .\install.ps1 -Yes -WithVoice -WithVision -Branch $env:ELARA_TEST_BRANCH -InstallDir $env:ELARA_INSTALL_DIR -BinDir $env:ELARA_BIN_DIR
 
       - name: Verify installation
         env:
