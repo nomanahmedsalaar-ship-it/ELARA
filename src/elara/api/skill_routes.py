@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import shutil
 import uuid
 from datetime import datetime, timezone
@@ -94,6 +95,18 @@ def _require_admin(request: Request) -> str:
     return owner
 
 
+def _skill_target(skill_id: str) -> str:
+    """Resolve a direct child of the skills directory; reject traversal and symlinks."""
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", skill_id):
+        raise HTTPException(status_code=400, detail="Invalid skill identifier")
+    root = os.path.realpath(_SKILLS_DIR)
+    target = os.path.join(root, skill_id)
+    resolved = os.path.realpath(target)
+    if os.path.dirname(resolved) != root or os.path.islink(target):
+        raise HTTPException(status_code=400, detail="Invalid skill path")
+    return target
+
+
 def register_routes(app: FastAPI) -> None:
     @app.get("/v1/skills", response_model=SkillListResponse)
     def list_skills(request: Request) -> SkillListResponse:
@@ -120,8 +133,8 @@ def register_routes(app: FastAPI) -> None:
     def install_skill(name: str, request: Request) -> InstallResponse:
         """Install a server-wide skill; restricted to administrators."""
         _require_admin(request)
-        safe = name.strip().replace(" ", "_").replace("/", "_")
-        target = os.path.join(_SKILLS_DIR, safe)
+        safe = name.strip().replace(" ", "_")
+        target = _skill_target(safe)
         if os.path.exists(target):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -138,7 +151,7 @@ def register_routes(app: FastAPI) -> None:
     def uninstall_skill(skill_id: str, request: Request) -> UninstallResponse:
         """Uninstall a server-wide skill; restricted to administrators."""
         _require_admin(request)
-        target = os.path.join(_SKILLS_DIR, skill_id)
+        target = _skill_target(skill_id)
         if not os.path.exists(target):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
