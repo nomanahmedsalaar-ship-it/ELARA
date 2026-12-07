@@ -86,10 +86,10 @@ jobs:
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
-          name: ELARA ${{ github.ref_name }}
+          tag_name: ${{ inputs.version || github.ref_name }}
+          name: ELARA ${{ inputs.version || github.ref_name }}
           body: |
-            ## ELARA ${{ github.ref_name }}
+            ## ELARA ${{ inputs.version || github.ref_name }}
 
             ### Windows Installer
             ```powershell
@@ -97,7 +97,7 @@ jobs:
             ```
 
             ### Manual Download
-            - `elara-${{ github.ref_name }}-windows-amd64.zip`
+            - `elara-${{ inputs.version || github.ref_name }}-windows-amd64.zip`
             - `checksums.sha256`
             - `install.ps1`
           files: |
