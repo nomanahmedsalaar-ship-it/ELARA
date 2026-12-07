@@ -12,7 +12,7 @@ from email.message import EmailMessage
 from urllib.parse import urlencode
 from datetime import datetime, timezone
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
@@ -407,7 +407,7 @@ def register_google_auth_routes(app: FastAPI) -> None:
         return {"enabled": True, "email": email}
 
     @app.post("/v1/auth/google/verify-otp")
-    def verify_google_otp(body: VerifyOTPRequest):
+    def verify_google_otp(request: Request, response: Response, body: VerifyOTPRequest):
         challenge_hash = hashlib.sha256(body.challenge_id.encode()).hexdigest()
         connection = _db()
         try:
@@ -448,6 +448,7 @@ def register_google_auth_routes(app: FastAPI) -> None:
                 detail="Google account verified. ELARA administrator approval is pending.",
             )
         token = auth._create_access_token(email, user["role"])
+        auth.set_browser_session_cookie(response, request, token)
         return auth.TokenResponse(
             access_token=token,
             role=user["role"],
