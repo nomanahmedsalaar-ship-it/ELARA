@@ -9,8 +9,10 @@ import logging
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, status
+from fastapi import FastAPI, HTTPException, Request, status
 from pydantic import BaseModel, Field
+
+from elara.api.auth_routes import get_current_user
 
 logger = logging.getLogger("elara.api.improvements")
 
@@ -71,10 +73,19 @@ class RollbackResponse(BaseModel):
 # Route registration
 # ---------------------------------------------------------------------------
 
+def _require_admin(request: Request) -> str:
+    identity = get_current_user(request)
+    owner = str(identity.get("sub", ""))
+    if identity.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Administrator role required")
+    return owner
+
+
 def register_routes(app: FastAPI) -> None:
     @app.get("/v1/improvements/recent", response_model=ImprovementsListResponse)
-    def list_recent_improvements(limit: int = 20) -> ImprovementsListResponse:
-        """Return recent code-review / self-improvement entries."""
+    def list_recent_improvements(request: Request, limit: int = 20) -> ImprovementsListResponse:
+        """Return server-wide code-review entries to administrators only."""
+        _require_admin(request)
         items = _improvements[-limit:]
         return ImprovementsListResponse(
             items=[ImprovementResponse(**i) for i in items],
@@ -82,8 +93,9 @@ def register_routes(app: FastAPI) -> None:
         )
 
     @app.post("/v1/improvements/rollback", response_model=RollbackResponse)
-    def rollback_last_improvement() -> RollbackResponse:
-        """Rollback the most recent improvement."""
+    def rollback_last_improvement(request: Request) -> RollbackResponse:
+        """Rollback the server-wide improvement; administrators only."""
+        _require_admin(request)
         if not _rollback_stack:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -99,7 +111,8 @@ def register_routes(app: FastAPI) -> None:
         )
 
     @app.post("/v1/improvements/review", response_model=ImprovementResponse, status_code=status.HTTP_201_CREATED)
-    def record_improvement(description: str, kind: str = "review") -> ImprovementResponse:
-        """Record a new self-improvement / code-review entry."""
+    def record_improvement(request: Request, description: str, kind: str = "review") -> ImprovementResponse:
+        """Record a server-wide self-improvement entry; administrators only."""
+        _require_admin(request)
         entry = _log_improvement(kind, description)
         return ImprovementResponse(**entry)
