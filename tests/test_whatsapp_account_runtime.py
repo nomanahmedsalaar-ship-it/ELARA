@@ -867,8 +867,8 @@ async def test_voice_webhook_result_survives_runtime_restart_in_private_sidecar(
     files = list(media_dir.glob("webhook-voice-*.mp3"))
     assert len(files) == 1
     assert files[0].read_bytes() == audio
-    assert files[0].stat().st_mode & 0o777 == 0o600
     if __import__("os").name == "posix":
+        assert files[0].stat().st_mode & 0o777 == 0o600
         assert media_dir.stat().st_mode & 0o777 == 0o700
         assert (media_dir / "webhook_idempotency.sqlite3").stat().st_mode & 0o777 == 0o600
 
