@@ -6,7 +6,9 @@ import logging
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query, status
+from fastapi import FastAPI, HTTPException, Query, Request, status
+
+from elara.api.auth_routes import get_current_user
 from pydantic import BaseModel, Field
 
 from elara.bio.cell import BioCell, CellKind, CellRegistry, CellState
@@ -52,17 +54,37 @@ class CellActionResponse(BaseModel):
 # Real cell registry populated with actual BioCell instances
 _colony_registry: CellRegistry | None = None
 _colony_orchestrator: CellOrchestrator | None = None
+_account_colonies: dict[str, tuple[CellRegistry, CellOrchestrator]] = {}
+_account_colonies_lock = threading.RLock()
 
 
-def get_colony() -> tuple[CellRegistry, CellOrchestrator]:
-    """Return the shared colony registry and orchestrator."""
+def get_colony(owner_id: str | None = None) -> tuple[CellRegistry, CellOrchestrator]:
+    """Return a cell colony; authenticated API callers receive an isolated colony."""
     global _colony_registry, _colony_orchestrator
+    if owner_id is not None:
+        owner = str(owner_id).strip().lower()
+        if not owner:
+            raise ValueError("Authenticated account ID is required")
+        with _account_colonies_lock:
+            colony = _account_colonies.get(owner)
+            if colony is None:
+                registry = CellRegistry()
+                orchestrator = CellOrchestrator(registry=registry)
+                _seed_default_colony(registry)
+                colony = (registry, orchestrator)
+                _account_colonies[owner] = colony
+            return colony
     if _colony_registry is None:
         _colony_registry = CellRegistry()
         _colony_orchestrator = CellOrchestrator(registry=_colony_registry)
         _seed_default_colony(_colony_registry)
     assert _colony_registry is not None and _colony_orchestrator is not None
     return _colony_registry, _colony_orchestrator
+
+
+def _account_colony(request: Request) -> tuple[CellRegistry, CellOrchestrator]:
+    identity = get_current_user(request)
+    return get_colony(str(identity["sub"]))
 
 
 def _seed_default_colony(registry: CellRegistry) -> None:
@@ -144,11 +166,12 @@ def register_routes(app: FastAPI) -> None:
 
     @app.get("/v1/cells", response_model=CellsListResponse)
     def list_cells(
+        request: Request,
         kind: str | None = Query(default=None),
         state: str | None = Query(default=None),
     ) -> CellsListResponse:
-        """List all bio-cells, optionally filtered by kind or state."""
-        registry, _ = get_colony()
+        """List only the authenticated account's bio-cells."""
+        registry, _ = _account_colony(request)
         cells = registry.list_all()
 
         if kind:
@@ -166,9 +189,9 @@ def register_routes(app: FastAPI) -> None:
         )
 
     @app.get("/v1/cells/{cell_id}", response_model=CellResponse)
-    def get_cell(cell_id: str) -> CellResponse:
-        """Get details of a single cell."""
-        registry, _ = get_colony()
+    def get_cell(cell_id: str, request: Request) -> CellResponse:
+        """Get details of a cell belonging to the authenticated account."""
+        registry, _ = _account_colony(request)
         cell = registry.get(cell_id)
         if cell is None:
             raise HTTPException(status_code=404, detail="Cell not found")
@@ -179,9 +202,9 @@ def register_routes(app: FastAPI) -> None:
         response_model=CellActionResponse,
         status_code=status.HTTP_200_OK,
     )
-    def start_cell(cell_id: str) -> CellActionResponse:
-        """Activate a cell (transition to ACTIVE)."""
-        registry, _ = get_colony()
+    def start_cell(cell_id: str, request: Request) -> CellActionResponse:
+        """Activate a cell belonging to the authenticated account."""
+        registry, _ = _account_colony(request)
         cell = registry.get(cell_id)
         if cell is None:
             raise HTTPException(status_code=404, detail="Cell not found")
@@ -203,9 +226,9 @@ def register_routes(app: FastAPI) -> None:
         response_model=CellActionResponse,
         status_code=status.HTTP_200_OK,
     )
-    def stop_cell(cell_id: str) -> CellActionResponse:
-        """Quarantine a cell (transition to QUARANTINED)."""
-        registry, _ = get_colony()
+    def stop_cell(cell_id: str, request: Request) -> CellActionResponse:
+        """Quarantine a cell belonging to the authenticated account."""
+        registry, _ = _account_colony(request)
         cell = registry.get(cell_id)
         if cell is None:
             raise HTTPException(status_code=404, detail="Cell not found")
@@ -227,9 +250,9 @@ def register_routes(app: FastAPI) -> None:
         response_model=CellActionResponse,
         status_code=status.HTTP_200_OK,
     )
-    def restart_cell(cell_id: str) -> CellActionResponse:
-        """Restart a cell: transition through DECEASED → BIRTH → ACTIVE."""
-        registry, _ = get_colony()
+    def restart_cell(cell_id: str, request: Request) -> CellActionResponse:
+        """Restart a cell belonging to the authenticated account."""
+        registry, _ = _account_colony(request)
         cell = registry.get(cell_id)
         if cell is None:
             raise HTTPException(status_code=404, detail="Cell not found")
