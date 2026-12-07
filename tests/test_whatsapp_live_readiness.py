@@ -11,6 +11,7 @@ Covers:
 from __future__ import annotations
 
 import os
+import json
 import signal
 import subprocess
 import sys
@@ -212,7 +213,7 @@ class TestCoreUnaffected:
         from elara.api.server import app
 
         # App should import and have health endpoint
-        routes = [r.path for r in app.router.routes]
+        routes = [route.path for route in app.router.routes if hasattr(route, "path")]
         assert "/health" in routes
         assert "/status" in routes
 
@@ -267,22 +268,128 @@ class TestConfigFiles:
         assert "whatsapp" in data["project"]["optional-dependencies"]
         assert "neonize>=0.10.0,<0.11" in data["project"]["optional-dependencies"]["whatsapp"]
 
-    def test_env_file_has_whatsapp_config(self):
-        env_path = Path(__file__).parent.parent / ".env"
-        assert env_path.exists()
-        content = env_path.read_text()
-        assert "ELARA_WHATSAPP_ENABLED=true" in content
-        assert "ELARA_WHATSAPP_VERIFY_TOKEN=" in content
-        assert "ELARA_WHATSAPP_ACCESS_TOKEN=" in content
+    def test_implementation_document_exists(self):
+        # Resolve paths from the repository root; CI does not carry a developer's
+        # private .env file and must not require local credentials or setup state.
+        repo_root = Path(__file__).resolve().parents[1]
+        implementation_doc = repo_root / "ELARA-WHATSAPP-IMPLEMENTATION-COMPLETE.md"
+        assert implementation_doc.exists(), f"Missing implementation document: {implementation_doc}"
+        assert implementation_doc.stat().st_size > 1000
 
-    def test_implementation_docs_exist(self):
-        docs = [
-            Path(__file__).parent.parent.parent / "ELARA-WHATSAPP-INTEGRATION-PLAN.md",
-            Path(__file__).parent.parent / "ELARA-WHATSAPP-IMPLEMENTATION-COMPLETE.md",
-        ]
-        for d in docs:
-            assert d.exists(), f"Missing doc: {d}"
-            assert d.stat().st_size > 1000, f"Doc too small: {d}"
+
+class TestWhatsAppHealthConnectionState:
+    """Worker health distinguishes QR readiness from a live WhatsApp connection."""
+
+    @pytest.mark.parametrize(
+        ("connected", "qr", "expected"),
+        [
+            (False, False, "connecting"),
+            (False, True, "waiting_for_qr"),
+            (True, False, "connected"),
+            (True, True, "connected"),
+        ],
+    )
+    def test_health_reports_connection_and_qr_state(self, monkeypatch, connected, qr, expected):
+        import asyncio
+        import elara.channels.whatsapp.worker_main as worker_main
+
+        monkeypatch.setattr(worker_main, "_client", object())
+        monkeypatch.setattr(worker_main, "_is_connected", connected)
+        monkeypatch.setattr(worker_main, "_latest_qr", "qr-data" if qr else None)
+
+        response = asyncio.run(worker_main.health_handler(None))
+        payload = json.loads(response.text)
+
+        assert payload["connection_state"] == expected
+        assert payload["connected"] is connected
+        assert payload["qr_ready"] is qr
+
+    def test_disconnect_reports_reconnecting_during_grace(self, monkeypatch):
+        import asyncio
+        import time
+        import elara.channels.whatsapp.worker_main as worker_main
+
+        monkeypatch.setattr(worker_main, "_client", object())
+        monkeypatch.setattr(worker_main, "_is_connected", False)
+        monkeypatch.setattr(worker_main, "_latest_qr", None)
+        monkeypatch.setattr(worker_main, "_last_disconnected_at", time.monotonic())
+
+        response = asyncio.run(worker_main.health_handler(None))
+        payload = json.loads(response.text)
+
+        assert payload["connection_state"] == "reconnecting"
+        assert payload["connected"] is False
+        assert payload["qr_ready"] is False
+
+    def test_disconnect_reports_terminal_state_after_grace(self, monkeypatch):
+        import asyncio
+        import elara.channels.whatsapp.worker_main as worker_main
+
+        monkeypatch.setattr(worker_main, "_client", object())
+        monkeypatch.setattr(worker_main, "_is_connected", False)
+        monkeypatch.setattr(worker_main, "_latest_qr", None)
+        monkeypatch.setattr(worker_main, "_last_disconnected_at", 1.0)
+        # Worker watchdog timestamps use monotonic time, not wall-clock time.
+        monkeypatch.setattr(worker_main.time, "monotonic", lambda: 1.0 + worker_main._RECONNECT_GRACE_SECONDS + 1)
+
+        response = asyncio.run(worker_main.health_handler(None))
+        payload = json.loads(response.text)
+
+        assert payload["connection_state"] == "disconnected"
+        assert payload["connected"] is False
+        assert payload["qr_ready"] is False
+
+    def test_connected_event_resets_disconnect_timer(self, monkeypatch):
+        import asyncio
+        import elara.channels.whatsapp.worker_main as worker_main
+
+        monkeypatch.setattr(worker_main, "_is_connected", False)
+        monkeypatch.setattr(worker_main, "_last_disconnected_at", 1.0)
+
+        asyncio.run(worker_main.on_connected(None, None))
+
+        assert worker_main._is_connected is True
+        assert worker_main._last_disconnected_at is None
+
+    def test_connected_event_invalidates_both_qr_values(self, monkeypatch):
+        import asyncio
+        import elara.channels.whatsapp.worker_main as worker_main
+
+        monkeypatch.setattr(worker_main, "_is_connected", False)
+        monkeypatch.setattr(worker_main, "_latest_qr", "stale-png")
+        monkeypatch.setattr(worker_main, "_latest_qr_raw", "stale-raw")
+
+        asyncio.run(worker_main.on_connected(None, None))
+
+        assert worker_main._is_connected is True
+        assert worker_main._latest_qr is None
+        assert worker_main._latest_qr_raw is None
+
+    def test_disconnected_event_invalidates_previous_qr(self, monkeypatch):
+        import asyncio
+        import elara.channels.whatsapp.worker_main as worker_main
+
+        monkeypatch.setattr(worker_main, "_is_connected", True)
+        monkeypatch.setattr(worker_main, "_latest_qr", "old-png")
+        monkeypatch.setattr(worker_main, "_latest_qr_raw", "old-raw")
+
+        asyncio.run(worker_main.on_disconnected(None, object()))
+
+        assert worker_main._is_connected is False
+        assert worker_main._latest_qr is None
+        assert worker_main._latest_qr_raw is None
+
+    def test_delayed_qr_callback_cannot_restore_qr_after_connection(self, monkeypatch):
+        import elara.channels.whatsapp.worker_main as worker_main
+
+        monkeypatch.setattr(worker_main, "_is_connected", True)
+        monkeypatch.setattr(worker_main, "_latest_qr", "stale-png")
+        monkeypatch.setattr(worker_main, "_latest_qr_raw", "stale-raw")
+
+        worker_main.on_qr_code(None, "delayed-pairing-string")
+
+        assert worker_main._latest_qr is None
+        assert worker_main._latest_qr_raw is None
 
 
 if __name__ == "__main__":

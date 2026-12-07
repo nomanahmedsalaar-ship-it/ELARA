@@ -126,3 +126,23 @@ def test_policy_rejects_unknown_tool():
 
     assert allowed is False
     assert error == "Tool not approved by safety policy: unknown"
+
+
+
+def test_policy_allows_safe_read_only_discovery_and_media_tools():
+    policy = ToolSafetyPolicy()
+    safe_tool_names = (
+        "weather",
+        "vision",
+        "stt",
+        "skills_list",
+        "skill_view",
+        "tool_search",
+        "tool_describe",
+    )
+
+    for name in safe_tool_names:
+        tool = type("ReadOnlyTool", (), {"name": name})()
+        allowed, error = policy.validate(tool, {})
+        assert allowed is True, name
+        assert error is None, name

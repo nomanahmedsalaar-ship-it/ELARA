@@ -10,7 +10,9 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query, status
+from fastapi import FastAPI, HTTPException, Query, Request, status
+
+from elara.api.auth_routes import get_current_user
 from pydantic import BaseModel, Field
 
 from elara.api.cell_routes import get_colony
@@ -130,10 +132,11 @@ def register_routes(app: FastAPI) -> None:
         )
 
     @app.get("/v1/system/alerts", response_model=AlertFeedResponse)
-    def system_alerts(limit: int = Query(default=20, ge=1, le=100)) -> AlertFeedResponse:
-        """Return recent alerts from the ELARA monitoring subsystem."""
+    def system_alerts(request: Request, limit: int = Query(default=20, ge=1, le=100)) -> AlertFeedResponse:
+        """Return recent alerts from this authenticated account's Core only."""
         try:
-            core = _get_core()
+            identity = get_current_user(request)
+            core = _get_core(str(identity["sub"]))
             monitoring = core.monitoring
             alerts = monitoring.alerts[-limit:]
             return AlertFeedResponse(alerts=[
@@ -149,6 +152,7 @@ def register_routes(app: FastAPI) -> None:
             return AlertFeedResponse(alerts=[])
 
 
-def _get_core():
-    from elara.api.server import get_core
-    return get_core()
+def _get_core(user_id: str):
+    """Resolve monitoring state from the authenticated account's isolated Core."""
+    from elara.api.server import get_user_core
+    return get_user_core(user_id)

@@ -28,7 +28,43 @@ param(
 $ErrorActionPreference = "Stop"
 $Owner = "nomanahmedsalaar-ship-it"
 $Repo = "ELARA"
-$Branch = "security/p0-milestone"
+$Branch = "implementation/m1-security-hardening"
+
+function Refresh-ProcessPath {
+    $machinePath = [Environment]::GetEnvironmentVariable("Path", "Machine")
+    $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+    $env:Path = @($machinePath, $userPath) -join ";"
+}
+
+function Ensure-WindowsDependency {
+    param(
+        [Parameter(Mandatory = $true)][string]$CommandName,
+        [Parameter(Mandatory = $true)][string]$PackageId,
+        [Parameter(Mandatory = $true)][string]$DisplayName
+    )
+
+    if (Get-Command $CommandName -ErrorAction SilentlyContinue) { return }
+    if ($SkipSystemDeps) {
+        throw "$DisplayName is required but missing. Install it manually or rerun without -SkipSystemDeps."
+    }
+
+    $winget = Get-Command winget -ErrorAction SilentlyContinue
+    if (-not $winget) {
+        throw "$DisplayName is required but missing, and winget is unavailable. Install $DisplayName manually, then rerun install.ps1."
+    }
+
+    Write-Host "Installing missing dependency: $DisplayName"
+    & $winget.Source install --id $PackageId --exact --silent --accept-package-agreements --accept-source-agreements
+    if ($LASTEXITCODE -ne 0) {
+        throw "winget could not install $DisplayName (exit code $LASTEXITCODE). Install it manually and rerun."
+    }
+
+    Refresh-ProcessPath
+    if (-not (Get-Command $CommandName -ErrorAction SilentlyContinue)) {
+        throw "$DisplayName was installed, but $CommandName is not available in this terminal yet. Open a new PowerShell window and rerun install.ps1."
+    }
+}
+
 if ($Help) { Get-Help $MyInvocation.MyCommand.Path -Detailed; exit 0 }
 if ($Uninstall) {
     if (-not $Yes) {
@@ -38,9 +74,16 @@ if ($Uninstall) {
     if (Test-Path $InstallDir) { Remove-Item -Recurse -Force $InstallDir }
     $launcher = Join-Path $BinDir "elara.cmd"
     if (Test-Path $launcher) { Remove-Item -Force $launcher }
+    $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+    if ($userPath) {
+        $cleanPath = ($userPath -split ";" | Where-Object { $_.TrimEnd("\") -ine $BinDir.TrimEnd("\") }) -join ";"
+        [Environment]::SetEnvironmentVariable("Path", $cleanPath, "User")
+    }
     Write-Host "ELARA application removed. User data outside the install directory was preserved."
     exit 0
 }
+Ensure-WindowsDependency -CommandName "git" -PackageId "Git.Git" -DisplayName "Git"
+Ensure-WindowsDependency -CommandName "python" -PackageId "Python.Python.3.14" -DisplayName "Python 3.14"
 $python = Get-Command python -ErrorAction SilentlyContinue
 if (-not $python) { throw "Python 3.14 is required. Install it from https://www.python.org/downloads/ and enable Add to PATH." }
 $version = & $python.Source -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')"
@@ -69,7 +112,11 @@ if (-not (Test-Path $venvPython)) {
 }
 & $venvPython -m pip install --upgrade pip setuptools wheel
 if ($LASTEXITCODE -ne 0) { throw "pip upgrade failed." }
-& $venvPython -m pip install -e $InstallDir
+$packageSpec = $InstallDir
+if ($WithVoice) {
+    $packageSpec = "$($InstallDir)[voice]"
+}
+& $venvPython -m pip install -e $packageSpec
 if ($LASTEXITCODE -ne 0) { throw "ELARA installation failed." }
 
 if ($WithVoice) {
@@ -113,6 +160,16 @@ $elaraExe = Join-Path (Split-Path $venvPython) "elara.exe"
 "@ | Set-Content -Encoding ASCII $launcher
 & $venvPython -c "import elara"
 if ($LASTEXITCODE -ne 0) { throw "ELARA import verification failed." }
+$userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+$pathEntries = @()
+if ($userPath) { $pathEntries = @($userPath -split ";" | Where-Object { $_ }) }
+if (-not ($pathEntries | Where-Object { $_.TrimEnd("\") -ieq $BinDir.TrimEnd("\") })) {
+    $pathEntries += $BinDir
+    [Environment]::SetEnvironmentVariable("Path", ($pathEntries -join ";"), "User")
+}
+if (($env:Path -split ";") -notcontains $BinDir) {
+    $env:Path = "$BinDir;$env:Path"
+}
 Write-Host "ELARA installed successfully."
 Write-Host "Launcher: $launcher"
-Write-Host "Add $BinDir to your user PATH if needed."
+Write-Host "The ELARA launcher directory was added to your user PATH. Open a new terminal if needed."

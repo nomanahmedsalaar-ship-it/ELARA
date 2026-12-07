@@ -20,6 +20,7 @@ _LAZY_EXPORTS = {
     "classify_response": ("elara.channels.whatsapp.approval_bridge", "classify_response"),
     "WorkerSupervisor": ("elara.channels.whatsapp.worker", "WorkerSupervisor"),
     "WorkerProcess": ("elara.channels.whatsapp.worker", "WorkerProcess"),
+    "WhatsAppWorkerManager": ("elara.channels.whatsapp.worker", "WhatsAppWorkerManager"),
     "create_routes": ("elara.channels.whatsapp.webhook", "create_routes"),
 }
 

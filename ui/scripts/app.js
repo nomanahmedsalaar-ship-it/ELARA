@@ -832,6 +832,149 @@
       // Auth status
       if (typeof ELARA_API !== "undefined") {
         this.checkAuth();
+        this.initWhatsAppControls();
+        this.loadWhatsAppStatus();
+        if (!this.whatsAppStatusTimer) {
+          this.whatsAppStatusTimer = setInterval(() => {
+            const panel = $("#settings-api");
+            if (panel && !panel.hidden) this.loadWhatsAppStatus();
+          }, 5000);
+        }
+      }
+    },
+    initWhatsAppControls() {
+      const start = $("#btnWhatsAppStart");
+      const refresh = $("#btnWhatsAppRefreshQR");
+      const stop = $("#btnWhatsAppStop");
+      if (start && !start.dataset.bound) {
+        start.dataset.bound = "1";
+        start.addEventListener("click", () => this.startWhatsApp());
+      }
+      if (refresh && !refresh.dataset.bound) {
+        refresh.dataset.bound = "1";
+        refresh.addEventListener("click", () => this.refreshWhatsAppQR());
+      }
+      if (stop && !stop.dataset.bound) {
+        stop.dataset.bound = "1";
+        stop.addEventListener("click", () => this.stopWhatsApp());
+      }
+    },
+    setWhatsAppStatus(message, kind = "") {
+      const status = $("#whatsappAccountStatus");
+      if (status) {
+        status.textContent = message;
+        status.className = "auth-status" + (kind ? " " + kind : "");
+      }
+    },
+    showWhatsAppQR(data) {
+      const wrap = $("#whatsappQrWrap");
+      const image = $("#whatsappQrImage");
+      if (wrap && image && data?.qr_data_url) {
+        image.src = data.qr_data_url;
+        wrap.hidden = false;
+      }
+    },
+    hideWhatsAppQR() {
+      const wrap = $("#whatsappQrWrap");
+      const image = $("#whatsappQrImage");
+      if (wrap) wrap.hidden = true;
+      if (image) image.removeAttribute("src");
+    },
+    async loadWhatsAppStatus() {
+      // Ignore late responses from an earlier poll so stale QR/status data
+      // cannot overwrite a newer connected or restarted-worker state.
+      const requestId = (this.whatsAppStatusRequestId || 0) + 1;
+      this.whatsAppStatusRequestId = requestId;
+      const start = $("#btnWhatsAppStart");
+      const refresh = $("#btnWhatsAppRefreshQR");
+      const stop = $("#btnWhatsAppStop");
+      try {
+        const data = await ELARA_API.whatsappAccountStatus();
+        if (requestId !== this.whatsAppStatusRequestId) return;
+        const running = !!(data.running && data.worker?.running);
+        const connected = !!(data.connected || data.worker_health?.connected || data.health?.worker_info?.connected);
+        const connectionState = data.connection_state || (connected ? "connected" : running ? "connecting" : "disconnected");
+        const statusText = {
+          connected: "Connected to WhatsApp",
+          waiting_for_qr: "QR code ready — scan with WhatsApp",
+          connecting: "Connecting to WhatsApp…",
+          reconnecting: "WhatsApp connection lost — trying to reconnect…",
+          worker_unreachable: "WhatsApp worker is not responding",
+          disconnected: "Not connected"
+        }[connectionState] || "WhatsApp status unavailable";
+
+        this.setWhatsAppStatus(statusText, connected ? "ok" : connectionState === "worker_unreachable" ? "err" : "");
+        if (start) start.disabled = running;
+        if (refresh) refresh.disabled = !running || connected;
+        if (stop) stop.disabled = !running;
+        if (running && !connected && data.qr_ready) {
+          try { this.showWhatsAppQR(await ELARA_API.whatsappAccountQR()); }
+          catch (_) { /* QR may expire or rotate; the next poll retries */ }
+        } else {
+          this.hideWhatsAppQR();
+        }
+      } catch (err) {
+        if (requestId !== this.whatsAppStatusRequestId) return;
+        this.setWhatsAppStatus(err.status === 401 ? "Please sign in to connect WhatsApp" : "WhatsApp status unavailable", "err");
+        if (start) start.disabled = false;
+        if (refresh) refresh.disabled = true;
+        if (stop) stop.disabled = true;
+      }
+    },
+    async startWhatsApp() {
+      const start = $("#btnWhatsAppStart");
+      if (start) start.disabled = true;
+      this.setWhatsAppStatus("Starting your private WhatsApp worker…");
+      try {
+        await ELARA_API.whatsappAccountStart();
+        this.setWhatsAppStatus("Worker started. Waiting for QR code…");
+        for (let attempt = 0; attempt < 10; attempt++) {
+          await new Promise(resolve => setTimeout(resolve, 1200));
+          try {
+            const qr = await ELARA_API.whatsappAccountQR();
+            this.showWhatsAppQR(qr);
+            this.setWhatsAppStatus("Scan this QR code with WhatsApp");
+            break;
+          } catch (_) { /* worker is still generating the QR */ }
+        }
+        await this.loadWhatsAppStatus();
+      } catch (err) {
+        this.setWhatsAppStatus(err.message || "Could not start WhatsApp", "err");
+        if (start) start.disabled = false;
+      }
+    },
+    async refreshWhatsAppQR() {
+      const refresh = $("#btnWhatsAppRefreshQR");
+      if (refresh) refresh.disabled = true;
+      this.setWhatsAppStatus("Refreshing QR code…");
+      try {
+        await ELARA_API.whatsappAccountRefreshQR();
+        this.hideWhatsAppQR();
+        for (let attempt = 0; attempt < 12; attempt++) {
+          await new Promise(resolve => setTimeout(resolve, 1000));
+          try {
+            const qr = await ELARA_API.whatsappAccountQR();
+            this.showWhatsAppQR(qr);
+            this.setWhatsAppStatus("New QR code ready — scan it with WhatsApp");
+            break;
+          } catch (_) { /* wait for the replacement QR */ }
+        }
+      } catch (err) {
+        this.setWhatsAppStatus(err.message || "Could not refresh QR code", "err");
+      } finally {
+        await this.loadWhatsAppStatus();
+      }
+    },
+    async stopWhatsApp() {
+      const stop = $("#btnWhatsAppStop");
+      if (stop) stop.disabled = true;
+      try {
+        await ELARA_API.whatsappAccountStop();
+        this.hideWhatsAppQR();
+        this.setWhatsAppStatus("WhatsApp worker stopped");
+        await this.loadWhatsAppStatus();
+      } catch (err) {
+        this.setWhatsAppStatus(err.message || "Could not stop WhatsApp", "err");
       }
     },
     updateFontPreview() {

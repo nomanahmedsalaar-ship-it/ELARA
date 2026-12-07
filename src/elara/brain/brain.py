@@ -17,6 +17,8 @@ class BrainRequest:
     state_context: str = ""
     execution_feedback: "ExecutionFeedback | None" = None
     conversation_history: list[tuple[str, str]] | None = None
+    # Trusted identity from the authenticated transport; never model-supplied.
+    authenticated_user_id: str | None = None
 
 
 @dataclass(frozen=True)

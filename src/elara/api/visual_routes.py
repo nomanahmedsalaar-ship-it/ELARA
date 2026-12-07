@@ -30,6 +30,7 @@ import asyncio
 import logging
 import os
 import time
+import threading
 from collections import defaultdict, deque
 from datetime import datetime, timezone
 from typing import Any
@@ -37,6 +38,7 @@ from typing import Any
 from fastapi import APIRouter, FastAPI, HTTPException, Request, Depends, status, WebSocket, WebSocketDisconnect
 from jose import JWTError
 from elara.api.auth_routes import _decode_access_token, has_permission
+from elara.events import EventBusRegistry
 
 from elara.visuals.bridge import VisualEventBridge
 from elara.visuals.engine import get_default as get_engine
@@ -115,8 +117,15 @@ _rate_limiter = ConnectionRateLimiter(
 # ---------------------------------------------------------------------------
 
 visual_bridge: VisualEventBridge | None = None
-voice_controller: VoiceController | None = None
-hologram: HologramChoreography | None = None
+voice_controller: VoiceController | None = None  # legacy compatibility; routes never use this singleton
+_voice_controllers: dict[str, VoiceController] = {}
+_voice_controllers_lock = threading.RLock()
+hologram: HologramChoreography | None = None  # legacy compatibility; authenticated routes use per-account state
+_holograms: dict[str, HologramChoreography] = {}
+_holograms_lock = threading.RLock()
+_account_bridges: dict[str, VisualEventBridge] = {}
+_account_bridges_lock = threading.RLock()
+_event_bus_registry: EventBusRegistry | None = None
 
 router = APIRouter(prefix="/v1/visuals", tags=["visuals"])
 
@@ -129,10 +138,46 @@ def _get_bridge() -> VisualEventBridge:
     return visual_bridge
 
 
-def _get_voice() -> VoiceController:
-    if voice_controller is None:
-        raise RuntimeError("VoiceController not initialised. Call lifespan first.")
-    return voice_controller
+def _get_account_bridge(owner_id: str) -> VisualEventBridge:
+    """Return a visual bridge subscribed only to the authenticated owner's bus."""
+    if not isinstance(owner_id, str) or not owner_id.strip():
+        raise ValueError("Authenticated user identity is required for visual events")
+    owner = owner_id.strip().lower()
+    with _account_bridges_lock:
+        bridge = _account_bridges.get(owner)
+        if bridge is None:
+            if _event_bus_registry is None:
+                raise RuntimeError("Account EventBus registry is not initialized")
+            bridge = VisualEventBridge(
+                town=AgentTown([]),
+                event_bus=_event_bus_registry.for_owner(owner),
+            )
+            _account_bridges[owner] = bridge
+        return bridge
+
+
+def _get_hologram(owner_id: str) -> HologramChoreography:
+    """Return a hologram choreography isolated to one authenticated account."""
+    if not owner_id or not owner_id.strip():
+        raise ValueError("Authenticated user identity is required for hologram")
+    with _holograms_lock:
+        choreography = _holograms.get(owner_id)
+        if choreography is None:
+            choreography = HologramChoreography()
+            _holograms[owner_id] = choreography
+        return choreography
+
+
+def _get_voice(owner_id: str) -> VoiceController:
+    """Return a voice controller isolated to one authenticated account."""
+    if not owner_id or not owner_id.strip():
+        raise ValueError("Authenticated user identity is required for voice")
+    with _voice_controllers_lock:
+        controller = _voice_controllers.get(owner_id)
+        if controller is None:
+            controller = VoiceController()
+            _voice_controllers[owner_id] = controller
+        return controller
 
 
 # -- Voice auth helpers ---------------------------------------------------
@@ -158,7 +203,7 @@ def _require_voice_token(request: Request) -> str:
     return token
 
 
-def _voice_auth_required(request: Request) -> None:
+def _voice_auth_required(request: Request) -> dict[str, Any]:
     """Validate the Bearer JWT and require editor/admin role.
 
     Calls _require_voice_token, decodes via _decode_access_token, then checks
@@ -176,11 +221,17 @@ def _voice_auth_required(request: Request) -> None:
             detail="Invalid token",
         )
     role = claims.get("role")
+    if not claims.get("sub"):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authenticated account identity is required",
+        )
     if not role or not has_permission(role, "editor"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Voice editor role required",
         )
+    return claims
 
 
 # -- REST endpoints ---------------------------------------------------------
@@ -204,29 +255,45 @@ def visual_ready() -> dict[str, Any]:
         }
 
 
+def _account_safe_town_snapshot() -> dict[str, Any]:
+    """Return shared agent topology only; never expose global task or event data.
+
+    The visual event bus is still process-wide. Until it is partitioned by
+    authenticated account, task activity and event messages must stay private.
+    """
+    snapshot = _get_bridge().town().snapshot().to_dict()
+    snapshot["active_tasks"] = []
+    snapshot["event_count"] = 0
+    snapshot["agents"] = [
+        {
+            **agent,
+            "status": "idle",
+            "last_event": "",
+            "last_event_at": "",
+            "highlight": False,
+        }
+        for agent in snapshot.get("agents", [])
+    ]
+    return snapshot
+
+
 @router.get("/town")
 def town_snapshot() -> dict[str, Any]:
-    """Current Agent Town state: agents as entities, active tasks, event log."""
-    return _get_bridge().town().snapshot().to_dict()
+    """Return non-sensitive shared agent topology, without member activity."""
+    return _account_safe_town_snapshot()
 
 
 @router.get("/log")
 def visual_event_log(limit: int = 50) -> dict[str, Any]:
-    """Recent REAL system events observed by the visual layer (not rendered)."""
-    return {"events": _get_bridge().recent_events(limit=limit)}
+    """Do not expose the process-wide event log across private accounts."""
+    # Retain the response shape for existing clients while account-scoped
+    # event streams are being introduced.
+    return {"events": []}
 
 
 @router.get("/hologram/state")
-def hologram_state() -> dict[str, Any]:
-    if hologram is None:
-        return {
-            "state": HologramState.ABSENT.value,
-            "phase": "absent",
-            "elapsed": 0.0,
-            "progress": 0.0,
-            "ambient": 0.0,
-        }
-    snap = hologram.snapshot()
+def hologram_state(claims: dict[str, Any] = Depends(_voice_auth_required)) -> dict[str, Any]:
+    snap = _get_hologram(str(claims["sub"])).snapshot()
     return {
         "state": snap.state.value,
         "phase": snap.phase.value,
@@ -236,45 +303,36 @@ def hologram_state() -> dict[str, Any]:
     }
 
 
-@router.post("/hologram/arrive", dependencies=[Depends(_voice_auth_required)])
-def hologram_arrive() -> dict[str, Any]:
-    """Commit an owner-presence arrival, triggered by a real owner signal.
-
-    Example real triggers: the runtime started; the owner signs in through
-    the UI; the desktop session becomes available. The hologram sequence
-    advances only after this request is committed.
-    """
-    global hologram
-    if hologram is None:
-        hologram = HologramChoreography()
-    hologram.arrive()
+@router.post("/hologram/arrive")
+def hologram_arrive(claims: dict[str, Any] = Depends(_voice_auth_required)) -> dict[str, Any]:
+    """Commit an arrival only to the authenticated owner's hologram."""
+    choreography = _get_hologram(str(claims["sub"]))
+    choreography.arrive()
     return {
         "arrived": True,
-        "state": hologram.sequence.state.value,
-        "phase": hologram.sequence.phase.value,
+        "state": choreography.sequence.state.value,
+        "phase": choreography.sequence.phase.value,
         "at": datetime.now(timezone.utc).isoformat(),
     }
 
 
-@router.post("/hologram/dismiss", dependencies=[Depends(_voice_auth_required)])
-def hologram_dismiss() -> dict[str, Any]:
-    """Deliberately dismiss the hologram (owner leaves, session ends)."""
-    global hologram
-    if hologram is None:
-        hologram = HologramChoreography()
-    hologram.dismiss()
+@router.post("/hologram/dismiss")
+def hologram_dismiss(claims: dict[str, Any] = Depends(_voice_auth_required)) -> dict[str, Any]:
+    """Dismiss only the authenticated owner's hologram."""
+    choreography = _get_hologram(str(claims["sub"]))
+    choreography.dismiss()
     return {
         "dismissed": True,
-        "state": hologram.sequence.state.value,
-        "phase": hologram.sequence.phase.value,
+        "state": choreography.sequence.state.value,
+        "phase": choreography.sequence.phase.value,
         "at": datetime.now(timezone.utc).isoformat(),
     }
 
 
-@router.post("/voice/speak", dependencies=[Depends(_voice_auth_required)])
-def voice_speak(payload: dict[str, Any]) -> dict[str, Any]:
-    """Speak (or queue) text through the voice pipeline - interruptible."""
-    controller = _get_voice()
+@router.post("/voice/speak")
+def voice_speak(payload: dict[str, Any], claims: dict[str, Any] = Depends(_voice_auth_required)) -> dict[str, Any]:
+    """Speak (or queue) text through the caller's private voice pipeline."""
+    controller = _get_voice(str(claims["sub"]))
     text = str(payload.get("text", "")).strip()
     language = payload.get("language", "auto")
     if not text:
@@ -283,18 +341,18 @@ def voice_speak(payload: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "job": job.to_dict(), "status": controller.status.to_dict()}
 
 
-@router.post("/voice/interrupt", dependencies=[Depends(_voice_auth_required)])
-def voice_interrupt() -> dict[str, Any]:
-    """Barge-in: cancel the in-flight utterance."""
-    controller = _get_voice()
+@router.post("/voice/interrupt")
+def voice_interrupt(claims: dict[str, Any] = Depends(_voice_auth_required)) -> dict[str, Any]:
+    """Barge-in: cancel only the caller's in-flight utterance."""
+    controller = _get_voice(str(claims["sub"]))
     ok = controller.interrupt()
     return {"ok": ok, "status": controller.status.to_dict()}
 
 
-@router.post("/voice/language", dependencies=[Depends(_voice_auth_required)])
-def voice_language(payload: dict[str, Any]) -> dict[str, Any]:
-    """Switch the active voice language: en | ur | auto."""
-    controller = _get_voice()
+@router.post("/voice/language")
+def voice_language(payload: dict[str, Any], claims: dict[str, Any] = Depends(_voice_auth_required)) -> dict[str, Any]:
+    """Switch only the caller's active voice language: en | ur | auto."""
+    controller = _get_voice(str(claims["sub"]))
     language = payload.get("language", "auto")
     mode = payload.get("mode", "auto")
     lang = controller.set_language(language=language, mode=mode)
@@ -310,11 +368,12 @@ def voice_language(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-@router.get("/voice/status", dependencies=[Depends(_voice_auth_required)])
-def voice_status() -> dict[str, Any]:
+@router.get("/voice/status")
+def voice_status(claims: dict[str, Any] = Depends(_voice_auth_required)) -> dict[str, Any]:
+    controller = _get_voice(str(claims["sub"]))
     return {
-        "status": _get_voice().status.to_dict(),
-        "providers": _get_voice().providers(),
+        "status": controller.status.to_dict(),
+        "providers": controller.providers(),
     }
 
 
@@ -339,13 +398,22 @@ def _seed_town(town: AgentTown, agents: list[dict[str, Any]] | None) -> None:
         )
 
 
-def register_routes(app: FastAPI, agents: list[dict[str, Any]] | None = None) -> None:
+def register_routes(
+    app: FastAPI,
+    agents: list[dict[str, Any]] | None = None,
+    event_bus_registry: EventBusRegistry | None = None,
+) -> None:
     """Create the visual layer and attach the REST + WebSocket surface.
 
     ``agents`` - optional agent roster (name/kind/x/y) used to seed the town.
                  When omitted a new, empty town is created.
     """
-    global visual_bridge, voice_controller, hologram
+    global visual_bridge, voice_controller, hologram, _event_bus_registry
+    _event_bus_registry = event_bus_registry
+    with _account_bridges_lock:
+        for bridge in _account_bridges.values():
+            bridge.close()
+        _account_bridges.clear()
 
     # 1. Visual layer: EventBus -> AgentTown bridge (real events only)
     town = AgentTown(agents=[])
@@ -353,9 +421,17 @@ def register_routes(app: FastAPI, agents: list[dict[str, Any]] | None = None) ->
     visual_bridge = VisualEventBridge(town=town)
     app.state.visual_bridge = visual_bridge
 
-    # 2. Voice pipeline: free-first, pluggable providers
-    voice_controller = VoiceController()
-    app.state.voice_controller = voice_controller
+    # 2. Voice pipelines: lazily created per authenticated account.
+    # Reset the registry on app reinitialization; no account shares a controller.
+    global _voice_controllers
+    with _voice_controllers_lock:
+        _voice_controllers = {}
+    with _holograms_lock:
+        _holograms.clear()
+    voice_controller = None
+    hologram = None
+    app.state.voice_controllers = _voice_controllers
+    app.state.holograms = _holograms
 
     # 3. Hologram choreography
     hologram = HologramChoreography()
@@ -419,6 +495,10 @@ def register_routes(app: FastAPI, agents: list[dict[str, Any]] | None = None) ->
             await websocket.close(code=4401)
             return
         role = claims.get("role")
+        owner_id = claims.get("sub")
+        if not owner_id:
+            await websocket.close(code=4401)
+            return
         if not role or not has_permission(role, "editor"):
             await websocket.close(code=4403)
             return
@@ -428,18 +508,33 @@ def register_routes(app: FastAPI, agents: list[dict[str, Any]] | None = None) ->
         if not _rate_limiter.is_allowed(websocket):
             await websocket.close(code=4401)
             return
+        controller = _get_voice(str(owner_id))
+        account_bridge = _get_account_bridge(str(owner_id))
+        loop = asyncio.get_running_loop()
+
+        def _forward_account_event(payload: bytes) -> None:
+            import json
+            try:
+                decoded = json.loads(payload.decode("utf-8"))
+            except (ValueError, UnicodeDecodeError):
+                return
+            def _schedule_send() -> None:
+                if websocket in clients:
+                    asyncio.create_task(websocket.send_json({
+                        "type": "account_event",
+                        "data": decoded,
+                    }))
+            loop.call_soon_threadsafe(_schedule_send)
+
         await websocket.accept()
         clients.add(websocket)
+        account_bridge.subscribe(_forward_account_event)
         try:
-            # Full snapshot on connect so the 3D client can sync
-            snap = visual_bridge.town().snapshot()
             await websocket.send_json(
                 {
                     "type": "town_snapshot",
-                    "data": snap.to_dict(),
-                    "hologram": (
-                        hologram.snapshot().to_dict() if hologram else {}
-                    ),
+                    "data": account_bridge.town().snapshot().to_dict(),
+                    "hologram": _get_hologram(str(owner_id)).snapshot().to_dict(),
                 }
             )
             await websocket.send_json({"type": "ready"})
@@ -458,16 +553,16 @@ def register_routes(app: FastAPI, agents: list[dict[str, Any]] | None = None) ->
                     break
                 if not isinstance(msg, dict):
                     continue
-                if msg.get("type") == "voice_text" and voice_controller is not None:
+                if msg.get("type") == "voice_text":
                     text = str(msg.get("text", "")).strip()
                     if text:
-                        voice_controller.speak(text, language="auto")
+                        controller.speak(text, language="auto")
                 elif msg.get("type") == "voice_switch":
-                    voice_controller.set_language(
+                    controller.set_language(
                         msg.get("language", "auto"), msg.get("mode", "auto")
                     )
                 elif msg.get("type") == "voice_interrupt":
-                    voice_controller.interrupt()
+                    controller.interrupt()
 
         pump_task = asyncio.create_task(_pump())
         try:
@@ -478,6 +573,7 @@ def register_routes(app: FastAPI, agents: list[dict[str, Any]] | None = None) ->
         finally:
             _rate_limiter.reset(websocket)
             clients.discard(websocket)
+            account_bridge.unsubscribe(_forward_account_event)
             pump_task.cancel()
             try:
                 await pump_task

@@ -449,3 +449,175 @@ def test_repeated_approval_persists_exact_step_metadata():
     assert bridge.execute_calls == ["step-second"]
 
 
+
+
+class OwnerPlanningService:
+    def __init__(self, owner):
+        self.owner = owner
+        self.calls = 0
+
+    def plan(self, goal, agent_context=None):
+        self.calls += 1
+        raise RuntimeError(f"planned for {self.owner}")
+
+
+def _account_core(owner):
+    return SimpleNamespace(
+        execution_planning_service=OwnerPlanningService(owner),
+        execution_service=object(),
+        execution_bridge=object(),
+        tool_decision_service=object(),
+        tool_loop=object(),
+        agent_orchestrator=None,
+        event_bus=SimpleNamespace(publish=lambda event: None),
+    )
+
+
+def test_owned_tasks_resolve_distinct_account_cores_and_restore_worker_services():
+    task_a = Task(id="owned-a", goal="task A", owner_id="account-a")
+    task_b = Task(id="owned-b", goal="task B", owner_id="account-b")
+    original_planner = FakePlanningService()
+    cores = {"account-a": _account_core("account-a"),
+             "account-b": _account_core("account-b")}
+    worker = TaskWorker(
+        store=FakeStore(task_a),
+        planning_service=original_planner,
+        execution_service=object(),
+        bridge=object(),
+        tool_decision_service=object(),
+        tool_loop=object(),
+        core_resolver=cores.__getitem__,
+    )
+
+    with worker._task_runtime(task_a):
+        assert worker.planning_service is cores["account-a"].execution_planning_service
+        try:
+            worker.planning_service.plan(None)
+        except RuntimeError as exc:
+            assert str(exc) == "planned for account-a"
+        else:
+            raise AssertionError("account-a planner was not invoked")
+    with worker._task_runtime(task_b):
+        assert worker.planning_service is cores["account-b"].execution_planning_service
+        try:
+            worker.planning_service.plan(None)
+        except RuntimeError as exc:
+            assert str(exc) == "planned for account-b"
+        else:
+            raise AssertionError("account-b planner was not invoked")
+
+    assert cores["account-a"].execution_planning_service.calls == 1
+    assert cores["account-b"].execution_planning_service.calls == 1
+    assert worker.planning_service is original_planner
+
+
+def test_owned_task_fails_closed_without_account_core_resolver():
+    task = Task(id="owned-no-resolver", goal="private task", owner_id="account-a")
+    original_planner = FakePlanningService()
+    worker = TaskWorker(
+        store=FakeStore(task),
+        planning_service=original_planner,
+        execution_service=object(),
+        bridge=object(),
+        tool_decision_service=object(),
+        tool_loop=object(),
+    )
+
+    class RecordingBus:
+        def __init__(self):
+            self.events = []
+
+        def publish(self, event):
+            self.events.append(event)
+
+    recording_bus = RecordingBus()
+    worker.event_bus = recording_bus
+    worker._execute_task(task)
+
+    assert original_planner is not None
+    assert task.status == TaskStatus.FAILED
+    assert "without an account Core resolver" in task.error
+    assert recording_bus.events == []
+
+
+def test_owned_task_lifecycle_event_uses_resolved_account_event_bus():
+    class RecordingBus:
+        def __init__(self):
+            self.events = []
+
+        def publish(self, event):
+            self.events.append(event)
+
+    task = Task(id="owned-event", goal="private goal", owner_id="member-a")
+    account_bus = RecordingBus()
+    core = SimpleNamespace(
+        execution_planning_service=object(),
+        execution_service=object(),
+        execution_bridge=object(),
+        tool_decision_service=object(),
+        tool_loop=None,
+        agent_orchestrator=None,
+        event_bus=account_bus,
+    )
+    worker = TaskWorker(
+        store=FakeStore(task),
+        planning_service=object(),
+        execution_service=object(),
+        bridge=object(),
+        tool_decision_service=object(),
+        tool_loop=None,
+        core_resolver=lambda owner_id: core,
+    )
+
+    with worker._task_runtime(task):
+        worker._publish_task_event(task, "task.created", "Task accepted")
+
+    assert len(account_bus.events) == 1
+    assert account_bus.events[0].event_type == "task.created"
+    assert account_bus.events[0].source == "member-a"
+    assert account_bus.events[0].goal == "private goal"
+
+
+def test_execution_step_events_are_published_to_owner_bus_without_raw_errors():
+    class RecordingBus:
+        def __init__(self):
+            self.events = []
+
+        def publish(self, event):
+            self.events.append(event)
+
+    task = Task(id="owned-step", goal="private task", owner_id="member-a")
+    account_bus = RecordingBus()
+    core = SimpleNamespace(
+        execution_planning_service=object(),
+        execution_service=object(),
+        execution_bridge=object(),
+        tool_decision_service=object(),
+        tool_loop=None,
+        agent_orchestrator=None,
+        event_bus=account_bus,
+    )
+    worker = TaskWorker(
+        store=FakeStore(task),
+        planning_service=object(),
+        execution_service=object(),
+        bridge=object(),
+        tool_decision_service=object(),
+        tool_loop=None,
+        core_resolver=lambda owner_id: core,
+    )
+
+    with worker._task_runtime(task):
+        step = SimpleNamespace(id="step-1", tool_name="file_read")
+        worker._publish_execution_step_event(task, step, "started")
+        worker._publish_execution_step_event(task, step, "completed")
+        worker._publish_execution_step_event(task, step, "failed")
+
+    assert [event.event_type for event in account_bus.events] == [
+        "execution.step_started",
+        "execution.step_completed",
+        "execution.step_failed",
+    ]
+    assert all(event.source == "member-a" for event in account_bus.events)
+    assert account_bus.events[-1].error == "Execution step failed"
+    assert "private task" not in str(account_bus.events[-1])

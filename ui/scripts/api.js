@@ -12,7 +12,7 @@
   class ELARAClient {
     constructor() {
       this.baseUrl = ""; // same origin — works when served under /ui/
-      this.authHeader = null;
+      this.authHeader = sessionStorage.getItem("elara_access_token") ? "Bearer " + sessionStorage.getItem("elara_access_token") : null;
       this.onAuth = null; // callback for 401 (login required)
     }
 
@@ -145,8 +145,42 @@
 
     // ── Auth / user ────────────────────────────────────────────────────
     authCheck() { return this.get("/v1/auth/me"); }
+    listPendingUsers() { return this.get("/v1/admin/users/pending"); }
+    listAdminUsers() { return this.get("/v1/admin/users"); }
+    approveUser(email) { return this.post("/v1/admin/users/approve", { body: { email } }); }
+    disableUser(email) { return this.post("/v1/admin/users/disable", { body: { email } }); }
+    enableUser(email) { return this.post("/v1/admin/users/enable", { body: { email } }); }
+    previewAccountDeletion(email) {
+      return this.get("/v1/admin/users/deletion-preview", { query: { email } });
+    }
+    prepareAccountDeletion(email) {
+      return this.post("/v1/admin/users/prepare-deletion", { body: { email } });
+    }
+    setAccessToken(token) {
+      this.authHeader = token ? "Bearer " + token : null;
+      if (token) sessionStorage.setItem("elara_access_token", token);
+      else sessionStorage.removeItem("elara_access_token");
+    }
+    googleVerifyOTP(challenge_id, code) {
+      return fetch("/v1/auth/google/verify-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ challenge_id, code }),
+      }).then(async response => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "OTP verification failed");
+        return data;
+      });
+    }
     setPassword(password) { return this.post("/v1/auth/change-password", { body: { password } }); }
     verifyPassword(password) { return this.get("/v1/auth/me"); }
+
+    // ── Per-account WhatsApp ─────────────────────────────────────────
+    whatsappAccountStart() { return this.post("/v1/whatsapp/account/start"); }
+    whatsappAccountStatus() { return this.get("/v1/whatsapp/account/status"); }
+    whatsappAccountStop() { return this.post("/v1/whatsapp/account/stop"); }
+    whatsappAccountQR() { return this.get("/v1/whatsapp/account/qr"); }
+    whatsappAccountRefreshQR() { return this.post("/v1/whatsapp/account/qr/refresh"); }
 
     // ── Notifications (best effort — endpoint optional in API) ────────
     listNotifications() { return this.get("/v1/system/alerts"); }

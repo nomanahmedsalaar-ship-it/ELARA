@@ -44,6 +44,9 @@ class VisualEventBridge:
         # never rendered.
         self._subscriptions = (
             "task.created",
+            "task.started",
+            "task.completed",
+            "task.failed",
             "execution.step_started",
             "execution.step_completed",
             "execution.step_failed",

@@ -35,10 +35,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
-from fastapi import APIRouter, FastAPI, Request
+from fastapi import APIRouter, FastAPI, Request, HTTPException
 from fastapi.responses import JSONResponse
 
 from elara.channels.whatsapp.config import WhatsAppSettings
+from elara.api.auth_routes import get_current_user
 
 try:
     import qrcode
@@ -48,6 +49,19 @@ except ImportError:  # pragma: no cover - qrcode is installed in ELARA venv
 logger = logging.getLogger("elara.whatsapp.onboarding")
 
 router = APIRouter(prefix="/whatsapp", tags=["onboarding"])
+
+
+def _require_admin(request: Request) -> dict[str, Any]:
+    """Protect the legacy singleton WhatsApp channel from cross-user access.
+
+    Until per-account worker/core routing is integrated, only an administrator
+    may operate the single shared worker. The authenticated subject is never
+    accepted from client input.
+    """
+    claims = get_current_user(request)
+    if claims.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="WhatsApp management is admin-only until account isolation is enabled")
+    return claims
 
 
 # ---------------------------------------------------------------------------
@@ -285,6 +299,7 @@ async def _derive_status() -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 @router.get("/status")
 async def whatsapp_onboarding_status(request: Request) -> JSONResponse:
+    _require_admin(request)
     """Return the real WhatsApp onboarding state derived from session.db
     and the worker."""
     try:
@@ -304,6 +319,7 @@ async def whatsapp_onboarding_status(request: Request) -> JSONResponse:
 
 @router.get("/qr")
 async def whatsapp_onboarding_qr(request: Request) -> JSONResponse:
+    _require_admin(request)
     """Return a real pairing QR rendered as a PNG data URL, plus a polling id.
 
     The QR data comes from the existing neonize worker (via /qr/raw) and is
@@ -350,7 +366,8 @@ async def whatsapp_onboarding_qr(request: Request) -> JSONResponse:
 
 
 @router.post("/retry")
-async def whatsapp_onboarding_retry() -> JSONResponse:
+async def whatsapp_onboarding_retry(request: Request) -> JSONResponse:
+    _require_admin(request)
     """Start a fresh pairing cycle (identical to the existing worker /pair
     endpoint) and move the onboarding state to 'waiting'."""
     token = _worker_token()
@@ -375,7 +392,8 @@ async def whatsapp_onboarding_retry() -> JSONResponse:
 
 
 @router.post("/disconnect")
-async def whatsapp_onboarding_disconnect() -> JSONResponse:
+async def whatsapp_onboarding_disconnect(request: Request) -> JSONResponse:
+    _require_admin(request)
     """Clear the local session state (remove linked device rows) and reset
     onboarding state to not_started."""
     session_db = _settings().session_db
@@ -401,7 +419,8 @@ async def whatsapp_onboarding_disconnect() -> JSONResponse:
 
 
 @router.post("/resume")
-async def whatsapp_onboarding_resume() -> JSONResponse:
+async def whatsapp_onboarding_resume(request: Request) -> JSONResponse:
+    _require_admin(request)
     """Resume an existing flow.
 
     - If a real session is linked, keep it linked.

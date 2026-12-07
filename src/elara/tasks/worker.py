@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any
 import aiohttp
@@ -49,6 +50,7 @@ class TaskWorker:
         poll_interval_seconds: float = 2.0,
         checkpoint_store: CheckpointStore | None = None,
         retry_policy: RetryPolicy | None = None,
+        core_resolver: Any = None,
     ) -> None:
         self.store = store
         self.planning_service = planning_service
@@ -57,6 +59,11 @@ class TaskWorker:
         self.tool_decision_service = tool_decision_service
         self.tool_loop = tool_loop
         self.agent_orchestrator = agent_orchestrator
+        self.core_resolver = core_resolver
+        from elara.events import get_event_bus
+        self.event_bus = get_event_bus()
+        self._active_owner_id: str | None = None
+        self._runtime_lock = threading.RLock()
         self.poll_interval = poll_interval_seconds
         self.checkpoint_store = checkpoint_store or CheckpointStore()
         self.retry_policy = retry_policy or RetryPolicy()
@@ -135,12 +142,62 @@ class TaskWorker:
 
         return agent_context, runtime
 
+    @contextmanager
+    def _task_runtime(self, task: Task):
+        """Bind execution services to an owned task's isolated Core."""
+        owner_id = getattr(task, "owner_id", None)
+        with self._runtime_lock:
+            if not owner_id:
+                yield
+                return
+            if self.core_resolver is None:
+                raise RuntimeError("Owned task cannot run without an account Core resolver")
+            core = self.core_resolver(owner_id)
+            names = ("planning_service", "execution_service", "bridge",
+                     "tool_decision_service", "tool_loop", "agent_orchestrator")
+            previous = {name: getattr(self, name) for name in names}
+            previous_event_bus = self.event_bus
+            previous_owner_id = self._active_owner_id
+            resolved = {
+                "planning_service": getattr(core, "execution_planning_service", None),
+                "execution_service": getattr(core, "execution_service", None),
+                "bridge": getattr(core, "execution_bridge", None),
+                "tool_decision_service": getattr(core, "tool_decision_service", None),
+                "tool_loop": getattr(core, "tool_loop", None),
+                "agent_orchestrator": getattr(core, "agent_orchestrator", None),
+            }
+            required = ("planning_service", "execution_service", "bridge", "tool_decision_service")
+            if any(resolved[name] is None for name in required):
+                raise RuntimeError("Account Core is missing required task execution services")
+            try:
+                for name, value in resolved.items():
+                    setattr(self, name, value)
+                self.event_bus = core.event_bus
+                self._active_owner_id = owner_id.strip().lower()
+                yield
+            finally:
+                self._active_owner_id = previous_owner_id
+                self.event_bus = previous_event_bus
+                for name, value in previous.items():
+                    setattr(self, name, value)
+
     def _execute_task(self, task: Task) -> None:
+        """Execute a task using its owner's Core when it has an owner."""
+        try:
+            with self._task_runtime(task):
+                self._execute_task_in_runtime(task)
+        except Exception as exc:
+            self._task_failed(task, f"Worker runtime resolution failed: {exc}")
+
+    def _execute_task_in_runtime(self, task: Task) -> None:
         """Execute a single task from start to finish with checkpointing."""
         from elara.execution.goal import ExecutionGoal
         from elara.execution.context import ExecutionContext
 
         agent_runtime = None
+
+        self._publish_task_event(task, "task.created", "Task accepted")
+        self._publish_task_event(task, "task.started", "Task started")
 
         # Proactive WhatsApp push: skip the planning/execution pipeline
         # and call the WhatsApp worker /send endpoint directly.
@@ -299,6 +356,40 @@ class TaskWorker:
         except Exception:
             return ""
 
+    def _publish_execution_step_event(
+        self, task: Task, step: Any, event_kind: str
+    ) -> None:
+        """Publish safe step lifecycle metadata to the task owner's EventBus."""
+        from elara.events import StepStarted, StepCompleted, StepFailed
+
+        task_owner = getattr(task, "owner_id", None)
+        if task_owner and self._active_owner_id != str(task_owner).strip().lower():
+            return
+        source = str(task_owner or "system")
+        tool = str(getattr(step, "tool_name", "unknown"))[:80]
+        step_id = str(getattr(step, "id", ""))[:120]
+        common = {
+            "source": source,
+            "message": f"Execution step {event_kind}",
+            "agent": None,
+            "tool": tool,
+            "plan_id": None,
+            "step_id": step_id,
+        }
+        if event_kind == "started":
+            event = StepStarted(**common)
+        elif event_kind == "completed":
+            event = StepCompleted(**common, success=True)
+        elif event_kind == "failed":
+            # Do not put raw tool errors or arguments on the visual event feed.
+            event = StepFailed(**common, error="Execution step failed")
+        else:
+            return
+        try:
+            self.event_bus.publish(event)
+        except Exception:
+            return
+
     def _execute_plan_with_approval(
         self, plan: Any, task: Task, start_step_index: int = 0
     ) -> Any:
@@ -343,9 +434,11 @@ class TaskWorker:
             self.checkpoint_store.save(checkpoint)
 
             # Execute the step via the bridge
+            self._publish_execution_step_event(task, step, "started")
             result = self.bridge.execute(step)
 
             if result.success:
+                self._publish_execution_step_event(task, step, "completed")
                 results.append(result)
                 current_step_index += 1
                 continue
@@ -396,6 +489,7 @@ class TaskWorker:
                 # Retry the same step
                 continue
 
+            self._publish_execution_step_event(task, step, "failed")
             self._task_failed(
                 task,
                 result.error or f"Step {step.id} failed",
@@ -430,6 +524,17 @@ class TaskWorker:
         return None
 
     def resume_approved_task(self, task_id: str, user_response: str) -> None:
+        """Resume approval using the task owner's isolated Core."""
+        task = self.store.get(task_id)
+        if task is None or task.status != TaskStatus.WAITING_APPROVAL:
+            return
+        try:
+            with self._task_runtime(task):
+                self._resume_approved_task_in_runtime(task_id, user_response)
+        except Exception as exc:
+            self._resume_task_failed(task, f"Resume runtime resolution failed: {exc}")
+
+    def _resume_approved_task_in_runtime(self, task_id: str, user_response: str) -> None:
         """Consume the pending approval and resume task execution."""
         task = self.store.get(task_id)
         if task is None or task.status != TaskStatus.WAITING_APPROVAL:
@@ -604,6 +709,43 @@ class TaskWorker:
 
         self._task_failed(task, error)
 
+    def _publish_task_event(self, task: Task, event_type: str, message: str, **metadata: Any) -> None:
+        """Publish lifecycle events only to the task owner's active EventBus."""
+        from elara.events import DomainEvent, TaskCreated, TaskStarted, TaskCompleted, TaskFailed
+
+        task_owner = getattr(task, "owner_id", None)
+        if task_owner and self._active_owner_id != str(task_owner).strip().lower():
+            # Never publish an owned task's failure to the process-wide bus
+            # when account runtime resolution did not complete.
+            return
+        owner_id = task_owner or "system"
+        try:
+            common = {
+                "source": str(owner_id),
+                "message": message,
+                "task_id": task.id,
+                "goal": task.goal,
+            }
+            if event_type == "task.created":
+                event = TaskCreated(**common)
+            elif event_type == "task.started":
+                event = TaskStarted(**common)
+            elif event_type == "task.completed":
+                event = TaskCompleted(**common, result=metadata.get("result"))
+            elif event_type == "task.failed":
+                event = TaskFailed(**common, error=metadata.get("error"))
+            else:
+                event = DomainEvent(
+                    event_type=event_type,
+                    source=str(owner_id),
+                    message=message,
+                    metadata={"task_id": task.id, **metadata},
+                )
+            self.event_bus.publish(event)
+        except Exception:
+            # Observability must never break task execution.
+            return
+
     def _task_completed(self, task: Task, result: Any = None) -> None:
         """Mark a task as completed."""
         result_text = "Task completed successfully"
@@ -617,10 +759,12 @@ class TaskWorker:
             if outputs:
                 result_text = "\n".join(outputs)
         complete_task(self.store, task.id, result=result_text)
+        self._publish_task_event(task, "task.completed", "Task completed")
 
     def _task_failed(self, task: Task, error: str) -> None:
         """Mark a task as failed."""
         fail_task(self.store, task.id, error=error)
+        self._publish_task_event(task, "task.failed", "Task failed", error=error[:240])
 
     def _is_controlled_tool(self, tool_name: str) -> bool:
         """Check if a tool requires approval."""

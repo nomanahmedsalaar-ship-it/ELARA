@@ -1,15 +1,85 @@
 name: API Authentication Security Tests
+# Includes task/schedule ownership and cross-account API regressions.
 
 on:
   push:
     branches:
+      - implementation/m1-security-hardening
       - security/p0-milestone
       - main
     paths:
+      - "src/elara/pc_server.py"
+      - "src/elara/cli/lifecycle.py"
+      - "docs/installation.md"
+      - "src/elara/network.py"
+      - "tests/test_network_discovery.py"
+      - "ui/index.html"
+      - "ui/scripts/app.js"
+      - "ui/scripts/api.js"
+      - "ui/scripts/main.js"
       - "src/elara/api/server.py"
+      - "src/elara/api/account_backup_routes.py"
+      - "tests/api/test_account_backup_routes.py"
+      - "src/elara/security/account_backup.py"
+      - "tests/security/test_account_backup.py"
+      - "src/elara/security/account_backup.py"
+      - "tests/security/test_account_backup.py"
+      - "src/elara/api/visual_routes.py"
+      - "src/elara/visuals/bridge.py"
+      - "src/elara/visuals/town.py"
+      - "tests/test_visuals_town.py"
+      - "tests/tasks/test_task_worker_runtime.py"
+      - "src/elara/providers/account_config.py"
+      - "src/elara/core/core.py"
+      - "src/elara/events/__init__.py"
+      - "tests/api/test_visual_voice_isolation.py"
+      - "tests/api/test_visual_feed_privacy.py"
+      - "tests/test_event_bus_registry.py"
+      - "src/elara/api/whatsapp_account_routes.py"
+      - "tests/api/test_whatsapp_account_routes.py"
+      - "src/elara/api/agent_routes.py"
+      - "tests/api/test_agent_user_isolation.py"
+      - "src/elara/api/system_routes.py"
+      - "tests/api/test_system_user_isolation.py"
+      - "src/elara/api/execution_routes.py"
+      - "tests/api/test_execution_user_isolation.py"
+      - "src/elara/api/central_provider_routes.py"
+      - "tests/test_central_provider_routes.py"
       - "src/elara/api/auth_routes.py"
+      - "src/elara/api/google_auth_routes.py"
+      - "tests/api/test_auth_routes.py"
+      - "tests/api/test_google_auth_routes.py"
+      - "src/elara/api/memory_routes.py"
+      - "tests/api/test_memory_user_isolation.py"
+      - "src/elara/api/task_routes.py"
+      - "src/elara/channels/whatsapp/webhook.py"
+      - "src/elara/channels/whatsapp/account_runtime.py"
+      - "src/elara/channels/whatsapp/worker.py"
+      - "src/elara/channels/whatsapp/worker_main.py"
+      - "src/elara/channels/whatsapp/__init__.py"
+      - "tests/test_whatsapp_worker_manager.py"
+      - "tests/test_whatsapp_recovery.py"
+      - "tests/test_whatsapp_live_readiness.py"
+      - "tests/test_whatsapp_channel.py"
+      - "tests/test_whatsapp_account_runtime.py"
+      - "src/elara/tasks/**"
+      - "tests/tasks/test_task_security.py"
+      - "tests/tasks/test_task_owner_api.py"
+      - "tests/tasks/test_task_worker_runtime.py"
+      - "src/elara/api/auth_routes.py"
+      - "src/elara/tools/executor.py"
+      - "src/elara/tools/safety_policy.py"
+      - "tests/test_tool_executor.py"
+      - "tests/test_safety_policy.py"
       - "src/elara/api/onboarding_consolidated.py"
+      - "src/elara/api/onboarding_whatsapp.py"
+      - "tests/test_whatsapp_onboarding_auth.py"
+      - "src/elara/tools/executor.py"
+      - "src/elara/tools/safety_policy.py"
+      - "tests/test_tool_executor.py"
+      - "tests/test_safety_policy.py"
       - "tests/api/test_server_auth_middleware.py"
+      - "tests/test_api_server.py"
       - ".github/workflows/test-api-security.yml"
       - "pyproject.toml"
   pull_request:
@@ -18,11 +88,56 @@ on:
       - main
     paths:
       - "src/elara/api/server.py"
+      - "src/elara/api/account_backup_routes.py"
+      - "tests/api/test_account_backup_routes.py"
+      - "src/elara/pc_server.py"
+      - "src/elara/network.py"
+      - "tests/test_network_discovery.py"
+      - "ui/index.html"
+      - "ui/scripts/app.js"
+      - "ui/scripts/api.js"
+      - "ui/scripts/main.js"
+      - "src/elara/api/visual_routes.py"
+      - "src/elara/visuals/bridge.py"
+      - "tests/tasks/test_task_worker_runtime.py"
+      - "tests/api/test_visual_voice_isolation.py"
+      - "tests/api/test_visual_feed_privacy.py"
+      - "src/elara/api/agent_routes.py"
+      - "tests/api/test_agent_user_isolation.py"
+      - "src/elara/api/system_routes.py"
+      - "tests/api/test_system_user_isolation.py"
+      - "src/elara/api/execution_routes.py"
+      - "tests/api/test_execution_user_isolation.py"
+      - "tests/test_api_server.py"
+      - "src/elara/api/whatsapp_account_routes.py"
+      - "tests/api/test_whatsapp_account_routes.py"
       - "src/elara/api/auth_routes.py"
+      - "src/elara/api/google_auth_routes.py"
+      - "tests/api/test_google_auth_routes.py"
+      - "src/elara/api/task_routes.py"
+      - "src/elara/channels/whatsapp/webhook.py"
+      - "src/elara/channels/whatsapp/account_runtime.py"
+      - "src/elara/channels/whatsapp/worker.py"
+      - "src/elara/channels/whatsapp/worker_main.py"
+      - "src/elara/channels/whatsapp/__init__.py"
+      - "tests/test_whatsapp_worker_manager.py"
+      - "tests/test_whatsapp_recovery.py"
+      - "tests/test_whatsapp_live_readiness.py"
+      - "tests/test_whatsapp_channel.py"
+      - "tests/test_whatsapp_account_runtime.py"
+      - "src/elara/api/onboarding_whatsapp.py"
+      - "tests/test_whatsapp_onboarding_auth.py"
+      - "src/elara/tasks/**"
+      - "tests/tasks/test_task_security.py"
+      - "tests/tasks/test_task_owner_api.py"
       - "tests/api/test_server_auth_middleware.py"
       - ".github/workflows/test-api-security.yml"
       - "pyproject.toml"
   workflow_dispatch:
+
+concurrency:
+  group: api-auth-security-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -42,10 +157,45 @@ jobs:
       - name: Install ELARA and test dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e .
+          python -m pip install -e ".[whatsapp]"
           python -m pip install pytest pytest-asyncio
+      - name: Check dashboard JavaScript syntax
+        run: |
+          node --check ui/scripts/api.js
+          node --check ui/scripts/app.js
+          node --check ui/scripts/main.js
+          node --check ui/scripts/auth.js
       - name: Run API authentication security regressions
         env:
           PYTHONPATH: src
           ELARA_JWT_SECRET: unit-test-jwt-secret-never-use-in-production
-        run: python -m pytest -q tests/api/test_server_auth_middleware.py
+        run: >-
+          python -m pytest -q
+          tests/api/test_server_auth_middleware.py
+          tests/test_api_server.py
+          tests/test_network_discovery.py
+          tests/api/test_visual_voice_isolation.py
+          tests/api/test_visual_feed_privacy.py
+          tests/test_visuals_town.py
+          tests/test_event_bus_registry.py
+          tests/api/test_whatsapp_account_routes.py
+          tests/api/test_execution_user_isolation.py
+          tests/api/test_system_user_isolation.py
+          tests/api/test_agent_user_isolation.py
+          tests/test_central_provider_routes.py
+          tests/api/test_auth_routes.py
+          tests/api/test_google_auth_routes.py
+          tests/api/test_memory_user_isolation.py
+          tests/tasks/test_task_security.py
+          tests/tasks/test_task_owner_api.py
+          tests/tasks/test_task_worker_runtime.py
+          tests/test_whatsapp_channel.py
+          tests/test_whatsapp_account_runtime.py
+          tests/test_whatsapp_worker_manager.py
+          tests/test_whatsapp_recovery.py
+          tests/test_whatsapp_live_readiness.py
+          tests/test_whatsapp_onboarding_auth.py
+          tests/test_tool_executor.py
+          tests/test_safety_policy.py
+          tests/security/test_account_backup.py
+          tests/api/test_account_backup_routes.py

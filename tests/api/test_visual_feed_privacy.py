@@ -1,0 +1,118 @@
+"""Regression tests: process-wide visual events must not leak across accounts."""
+
+from types import SimpleNamespace
+
+from elara.api import visual_routes
+from elara.events import DomainEvent, TaskCreated
+from elara.visuals.town import AgentTown
+
+
+def test_town_snapshot_exposes_only_non_sensitive_agent_topology(monkeypatch):
+    town = AgentTown([
+        {"id": "agent-1", "name": "Scout-1", "kind": "scout", "x": 1, "y": 2}
+    ])
+    town.handle_event(
+        TaskCreated(
+            source="member-a",
+            message="private task",
+            task_id="private-task-1",
+            goal="private family information",
+        )
+    )
+    town.handle_event(
+        DomainEvent(
+            event_type="private.note",
+            source="member-a",
+            message="private event content",
+        )
+    )
+    monkeypatch.setattr(
+        visual_routes,
+        "_get_bridge",
+        lambda: SimpleNamespace(town=lambda: town),
+    )
+
+    snapshot = visual_routes._account_safe_town_snapshot()
+
+    assert snapshot["active_tasks"] == []
+    assert snapshot["event_count"] == 0
+    assert all(agent["status"] == "idle" for agent in snapshot["agents"])
+    assert all(agent["last_event"] == "" for agent in snapshot["agents"])
+    assert "private family information" not in repr(snapshot)
+    assert "private event content" not in repr(snapshot)
+
+
+def test_visual_event_log_never_returns_process_wide_private_events(monkeypatch):
+    monkeypatch.setattr(
+        visual_routes,
+        "_get_bridge",
+        lambda: SimpleNamespace(
+            recent_events=lambda limit: [
+                {"message": "private member task", "source": "member-a"}
+            ]
+        ),
+    )
+
+    assert visual_routes.visual_event_log(limit=50) == {"events": []}
+
+
+def test_visual_websocket_uses_sanitized_snapshot():
+    import inspect
+
+    source = inspect.getsource(visual_routes.register_routes)
+    assert '"data": account_bridge.town().snapshot().to_dict()' in source
+    assert '"data": _account_safe_town_snapshot()' not in source
+
+
+def test_account_visual_bridges_subscribe_only_to_their_own_event_bus(monkeypatch):
+    from elara.events import EventBusRegistry
+
+    registry = EventBusRegistry()
+    monkeypatch.setattr(visual_routes, "_event_bus_registry", registry)
+    monkeypatch.setattr(visual_routes, "_account_bridges", {})
+    bridge_a = visual_routes._get_account_bridge("member-a")
+    bridge_b = visual_routes._get_account_bridge("member-b")
+    received = []
+    bridge_a.subscribe(received.append)
+
+    registry.for_owner("member-a").publish(
+        DomainEvent(
+            event_type="private.activity",
+            source="member-a",
+            message="member A event",
+        )
+    )
+    registry.for_owner("member-b").publish(
+        DomainEvent(
+            event_type="private.activity",
+            source="member-b",
+            message="member B event",
+        )
+    )
+
+    assert bridge_a is not bridge_b
+    assert bridge_a.event_bus is registry.for_owner("member-a")
+    assert bridge_b.event_bus is registry.for_owner("member-b")
+    assert received == []  # Non-visual event types are not broadcast.
+
+    from elara.events import TaskCreated
+    registry.for_owner("member-a").publish(
+        TaskCreated(
+            source="member-a",
+            message="task created",
+            task_id="task-a",
+            goal="private goal A",
+        )
+    )
+    assert len(received) == 1
+    assert b"private goal A" in received[0]
+
+    bridge_a.close()
+    bridge_b.close()
+
+
+def test_visual_route_registration_accepts_account_event_bus_registry():
+    import inspect
+
+    signature = inspect.signature(visual_routes.register_routes)
+    assert "event_bus_registry" in signature.parameters

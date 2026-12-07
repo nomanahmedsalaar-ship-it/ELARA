@@ -607,13 +607,16 @@
   const PanelSettings = {
     async load() {
       this.renderConnection();
+      let auth = null;
       try {
-        const auth = await ELARA.authCheck();
-        if (auth.authenticated) {
+        auth = await ELARA.authCheck();
+        ELARA.currentUserEmail = auth?.email || "";
+        if (auth?.email) {
+          const displayName = auth.name || auth.email;
           const userNameEl = $("#userName");
-          if (userNameEl) userNameEl.textContent = auth.username || "User";
+          if (userNameEl) userNameEl.textContent = displayName;
           const userNameDesktop = $("#userNameDesktop");
-          if (userNameDesktop) userNameDesktop.textContent = auth.username || "User";
+          if (userNameDesktop) userNameDesktop.textContent = displayName;
         } else {
           const userNameEl = $("#userName");
           if (userNameEl) userNameEl.textContent = "Login";
@@ -622,6 +625,131 @@
         }
       } catch (_) {}
       this.renderVersion();
+      const adminNav = $("#adminUsersNavItem");
+      if (adminNav) adminNav.hidden = auth?.role !== "admin";
+      this.bindAdminApprovalControls();
+    },
+    bindAdminApprovalControls() {
+      $$(".setting-category").forEach(button => {
+        if (button.dataset.bound) return;
+        button.dataset.bound = "1";
+        button.addEventListener("click", () => {
+          const category = button.getAttribute("data-category") || "";
+          const target = "settings-" + category;
+          $$(".setting-category").forEach(item => item.classList.toggle("active", item === button));
+          $$(".settings-panel").forEach(panel => {
+            panel.classList.toggle("active", panel.id === target);
+            panel.hidden = panel.id !== target;
+          });
+          if (category === "admin-users") this.loadPendingUsers();
+        });
+      });
+      const refresh = $("#btnRefreshPendingUsers");
+      if (refresh && !refresh.dataset.bound) {
+        refresh.dataset.bound = "1";
+        refresh.addEventListener("click", () => this.loadPendingUsers());
+      }
+    },
+    async loadPendingUsers() {
+      const list = $("#pendingUsersList");
+      const status = $("#pendingUsersStatus");
+      const refresh = $("#btnRefreshPendingUsers");
+      if (!list) return;
+      if (refresh) refresh.disabled = true;
+      if (status) status.textContent = "Loading accounts…";
+      list.replaceChildren();
+      try {
+        const data = await ELARA.listAdminUsers();
+        const users = Array.isArray(data?.users) ? data.users : [];
+        if (!users.length) {
+          if (status) status.textContent = "No accounts registered yet.";
+          return;
+        }
+        const pendingCount = users.filter(user => user.account_status === "pending").length;
+        if (status) status.textContent = users.length + " account(s) · " + pendingCount + " pending";
+        users.forEach(user => {
+          const row = document.createElement("div");
+          row.className = "setting-group";
+          row.style.display = "flex";
+          row.style.alignItems = "center";
+          row.style.justifyContent = "space-between";
+          row.style.gap = "12px";
+          row.style.flexWrap = "wrap";
+          const details = document.createElement("div");
+          const email = document.createElement("strong");
+          email.textContent = user.email || "Unknown email";
+          const meta = document.createElement("div");
+          meta.className = "setting-help";
+          meta.textContent = (user.name || "Google account") + " · " + (user.role || "reader") + " · " + (user.account_status || "unknown");
+          details.append(email, meta);
+          const actions = document.createElement("div");
+          actions.style.display = "flex";
+          actions.style.gap = "8px";
+          const addAction = (label, className, action) => {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = className;
+            button.textContent = label;
+            button.addEventListener("click", async () => {
+              button.disabled = true;
+              try {
+                const result = await action();
+                if (result?.cancelled) {
+                  button.disabled = false;
+                  return;
+                }
+                Toast.show("Account updated: " + user.email, "success");
+                await this.loadPendingUsers();
+              } catch (err) {
+                button.disabled = false;
+                Toast.show("Account update failed: " + err.message, "error");
+              }
+            });
+            actions.append(button);
+          };
+          if (user.account_status === "pending") {
+            addAction("Approve", "btn btn-primary", () => ELARA.approveUser(user.email));
+          } else if (user.account_status === "disabled") {
+            addAction("Enable", "btn btn-primary", () => ELARA.enableUser(user.email));
+          } else if (
+            user.email !== (ELARA.currentUserEmail || "") &&
+            user.account_status !== "deletion_pending"
+          ) {
+            addAction("Disable", "btn btn-secondary", () => ELARA.disableUser(user.email));
+          }
+          if (
+            user.email !== (ELARA.currentUserEmail || "") &&
+            user.account_status !== "deletion_pending"
+          ) {
+            addAction("Review deletion", "btn btn-secondary", async () => {
+              const preview = await ELARA.previewAccountDeletion(user.email);
+              const data = preview.personal_data || {};
+              const whatsapp = preview.whatsapp || {};
+              const summary = [
+                "Prepare deletion for " + user.email + "?",
+                "",
+                "Personal files: " + (data.files ?? 0),
+                "Personal data size: " + (data.bytes ?? 0) + " bytes",
+                "WhatsApp runtime active: " + (whatsapp.runtime_active ? "yes" : "no"),
+                "WhatsApp auto-start enabled: " + (whatsapp.auto_start_enabled ? "yes" : "no"),
+                "",
+                "This blocks sign-in and attempts to stop WhatsApp. Personal data is NOT deleted.",
+                "A separate irreversible purge is not available yet."
+              ].join("\\n");
+              if (!window.confirm(summary)) return { cancelled: true };
+              return ELARA.prepareAccountDeletion(user.email);
+            });
+          }
+          row.append(details, actions);
+          list.append(row);
+        });
+      } catch (err) {
+        if (status) status.textContent = err.status === 403
+          ? "Admin permission is required."
+          : "Could not load accounts: " + err.message;
+      } finally {
+        if (refresh) refresh.disabled = false;
+      }
     },
     renderConnection() {
       const hs = $("#systemStatus");
@@ -1135,7 +1263,11 @@
   }
 
   // ── Init ─────────────────────────────────────────────────────────────────
-  function init() {
+  async function init() {
+    // Do not initialize dashboard panels or protected sockets before sign-in.
+    const authenticated = await window.ELARA_AUTH_READY;
+    if (!authenticated) return;
+
     // Load settings
     Settings.load();
 
@@ -1188,6 +1320,12 @@
       });
     }
     setupUserMenu();
+
+    // Logout clears the session-scoped bearer token before returning to sign-in.
+    $("#menuLogout")?.addEventListener("click", () => {
+      ELARA?.setAccessToken(null);
+      window.location.reload();
+    });
 
     // Close mobile sidebar when clicking outside
     document.addEventListener("click", (e) => {

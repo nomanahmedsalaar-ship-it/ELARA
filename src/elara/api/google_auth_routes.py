@@ -1,0 +1,456 @@
+"""Google OAuth and email OTP verification for ELARA account sign-in."""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import os
+import secrets
+import smtplib
+import sqlite3
+import time
+from email.message import EmailMessage
+from urllib.parse import urlencode
+from datetime import datetime, timezone
+
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import RedirectResponse
+from pydantic import BaseModel, Field
+
+from elara.api import auth_routes as auth
+
+
+class VerifyOTPRequest(BaseModel):
+    challenge_id: str = Field(min_length=20, max_length=128)
+    code: str = Field(pattern=r"^\d{6}$")
+
+
+class AdminApprovalRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+
+
+class AdminDeletionRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+
+
+def _require_admin(request: Request) -> str:
+    header = request.headers.get("Authorization", "")
+    if not header.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Administrator authentication required")
+    try:
+        claims = auth._decode_access_token(header[7:].strip())
+    except Exception as exc:
+        raise HTTPException(status_code=401, detail="Invalid administrator session") from exc
+    claims = auth.validate_active_user_claims(claims)
+    if claims.get("role") != "admin" or not claims.get("sub"):
+        raise HTTPException(status_code=403, detail="Administrator role required")
+    return str(claims["sub"])
+
+
+def _db() -> sqlite3.Connection:
+    connection = auth._connect_users_db()
+    connection.execute(
+        """CREATE TABLE IF NOT EXISTS oauth_states (
+            state_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL
+        )"""
+    )
+    connection.execute(
+        """CREATE TABLE IF NOT EXISTS email_otps (
+            challenge_id TEXT PRIMARY KEY, email TEXT NOT NULL,
+            code_salt TEXT NOT NULL, code_hash TEXT NOT NULL,
+            expires_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+            consumed INTEGER NOT NULL DEFAULT 0
+        )"""
+    )
+    connection.commit()
+    return connection
+
+
+def _required_env(name: str) -> str:
+    value = os.environ.get(name, "").strip()
+    if not value:
+        raise HTTPException(status_code=503, detail=f"{name} is not configured")
+    return value
+
+
+def _send_otp(email: str, code: str) -> None:
+    host = _required_env("ELARA_SMTP_HOST")
+    username = _required_env("ELARA_SMTP_USERNAME")
+    password = _required_env("ELARA_SMTP_PASSWORD")
+    sender = os.environ.get("ELARA_SMTP_FROM", username).strip()
+    port = int(os.environ.get("ELARA_SMTP_PORT", "587"))
+    message = EmailMessage()
+    message["Subject"] = "Your ELARA sign-in code"
+    message["From"] = sender
+    message["To"] = email
+    message.set_content(
+        f"Your ELARA verification code is {code}. "
+        "It expires in 10 minutes. If you did not request this, ignore this email."
+    )
+    with smtplib.SMTP(host, port, timeout=15) as smtp:
+        smtp.ehlo()
+        smtp.starttls()
+        smtp.ehlo()
+        smtp.login(username, password)
+        smtp.send_message(message)
+
+
+def register_google_auth_routes(app: FastAPI) -> None:
+    @app.get("/v1/auth/google/start")
+    def google_start():
+        client_id = _required_env("ELARA_GOOGLE_CLIENT_ID")
+        redirect_uri = _required_env("ELARA_GOOGLE_REDIRECT_URI")
+        state = secrets.token_urlsafe(32)
+        connection = _db()
+        try:
+            connection.execute(
+                "INSERT INTO oauth_states(state_hash, expires_at) VALUES (?, ?)",
+                (hashlib.sha256(state.encode()).hexdigest(), int(time.time()) + 600),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+        params = urlencode({
+            "client_id": client_id,
+            "redirect_uri": redirect_uri,
+            "response_type": "code",
+            "scope": "openid email profile",
+            "state": state,
+            "prompt": "select_account",
+        })
+        return RedirectResponse(
+            f"https://accounts.google.com/o/oauth2/v2/auth?{params}",
+            status_code=302,
+        )
+
+    @app.get("/v1/auth/google/callback")
+    def google_callback(
+        code: str = Query(min_length=1),
+        state: str = Query(min_length=20),
+        error: str | None = None,
+    ):
+        if error:
+            raise HTTPException(status_code=401, detail="Google sign-in was cancelled")
+        state_hash = hashlib.sha256(state.encode()).hexdigest()
+        connection = _db()
+        try:
+            row = connection.execute(
+                "SELECT expires_at FROM oauth_states WHERE state_hash=?",
+                (state_hash,),
+            ).fetchone()
+            if row is None or row["expires_at"] < int(time.time()):
+                raise HTTPException(status_code=400, detail="Invalid or expired OAuth state")
+            connection.execute("DELETE FROM oauth_states WHERE state_hash=?", (state_hash,))
+            connection.commit()
+        finally:
+            connection.close()
+
+        client_id = _required_env("ELARA_GOOGLE_CLIENT_ID")
+        client_secret = _required_env("ELARA_GOOGLE_CLIENT_SECRET")
+        redirect_uri = _required_env("ELARA_GOOGLE_REDIRECT_URI")
+        try:
+            import requests
+            token_response = requests.post(
+                "https://oauth2.googleapis.com/token",
+                data={
+                    "code": code,
+                    "client_id": client_id,
+                    "client_secret": client_secret,
+                    "redirect_uri": redirect_uri,
+                    "grant_type": "authorization_code",
+                },
+                timeout=15,
+            )
+            token_response.raise_for_status()
+            id_token = token_response.json()["id_token"]
+            identity_response = requests.get(
+                "https://oauth2.googleapis.com/tokeninfo",
+                params={"id_token": id_token},
+                timeout=15,
+            )
+            identity_response.raise_for_status()
+            identity = identity_response.json()
+        except Exception as exc:
+            raise HTTPException(status_code=401, detail="Google identity verification failed") from exc
+
+        if identity.get("aud") != client_id:
+            raise HTTPException(status_code=401, detail="Google token audience mismatch")
+        if identity.get("iss") not in {"accounts.google.com", "https://accounts.google.com"}:
+            raise HTTPException(status_code=401, detail="Invalid Google token issuer")
+        try:
+            if int(identity.get("exp", "0")) <= int(time.time()):
+                raise ValueError("expired")
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=401, detail="Expired or invalid Google token") from exc
+        email = str(identity.get("email", "")).strip().lower()
+        if not email or identity.get("email_verified") not in {"true", True}:
+            raise HTTPException(status_code=403, detail="A verified Google email is required")
+
+        _send_otp(email, (code := f"{secrets.randbelow(1_000_000):06d}"))
+        challenge_id = secrets.token_urlsafe(32)
+        salt = secrets.token_hex(16)
+        code_hash = hashlib.pbkdf2_hmac("sha256", code.encode(), salt.encode(), 200_000).hex()
+        connection = _db()
+        try:
+            connection.execute(
+                """INSERT INTO email_otps
+                   (challenge_id,email,code_salt,code_hash,expires_at)
+                   VALUES (?,?,?,?,?)""",
+                (hashlib.sha256(challenge_id.encode()).hexdigest(), email,
+                 salt, code_hash, int(time.time()) + 600),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+        from urllib.parse import urlencode
+        return RedirectResponse(
+            "/ui/?" + urlencode({"otp_challenge": challenge_id, "otp_email": email}),
+            status_code=303,
+        )
+
+    @app.get("/v1/admin/users/pending")
+    def list_pending_google_users(request: Request):
+        _require_admin(request)
+        connection = _db()
+        try:
+            rows = connection.execute(
+                "SELECT email, name, created_at FROM users WHERE account_status='pending' ORDER BY created_at"
+            ).fetchall()
+            return {"users": [dict(row) for row in rows]}
+        finally:
+            connection.close()
+
+    @app.post("/v1/admin/users/approve")
+    def approve_google_user(request: Request, body: AdminApprovalRequest):
+        _require_admin(request)
+        email = body.email.strip().lower()
+        connection = _db()
+        try:
+            cursor = connection.execute(
+                "UPDATE users SET account_status='approved' WHERE email=? COLLATE NOCASE AND account_status='pending'",
+                (email,),
+            )
+            connection.commit()
+            if cursor.rowcount != 1:
+                raise HTTPException(status_code=404, detail="Pending account not found")
+        finally:
+            connection.close()
+        auth._ensure_users_loaded()
+        with auth._users_lock:
+            if email in auth._users:
+                auth._users[email]["account_status"] = "approved"
+        return {"approved": True, "email": email}
+
+    @app.get("/v1/admin/users/deletion-preview")
+    def preview_account_deletion(request: Request, email: str = Query(min_length=3, max_length=320)):
+        _require_admin(request)
+        normalized = email.strip().lower()
+        connection = _db()
+        try:
+            row = connection.execute(
+                "SELECT email, role, account_status, created_at FROM users WHERE email=? COLLATE NOCASE",
+                (normalized,),
+            ).fetchone()
+            if row is None:
+                raise HTTPException(status_code=404, detail="Account not found")
+        finally:
+            connection.close()
+
+        from elara.security.account_backup import AccountBackupManager
+        try:
+            inventory = AccountBackupManager().inventory(normalized)
+        except (ValueError, OSError) as exc:
+            raise HTTPException(status_code=409, detail="Account data inventory is unavailable") from exc
+
+        service = getattr(request.app.state, "whatsapp_account_service", None)
+        whatsapp_active = bool(service and service.runtime_for_user(normalized))
+        whatsapp_auto_start = bool(
+            service and normalized in service.opt_in_store.list_enabled()
+        )
+        return {
+            "account": dict(row),
+            "personal_data": {
+                "files": inventory["files"],
+                "bytes": inventory["bytes"],
+            },
+            "whatsapp": {
+                "runtime_active": whatsapp_active,
+                "auto_start_enabled": whatsapp_auto_start,
+            },
+            "purge_performed": False,
+        }
+
+    @app.post("/v1/admin/users/prepare-deletion")
+    async def prepare_account_deletion(request: Request, body: AdminDeletionRequest):
+        admin_email = _require_admin(request)
+        email = body.email.strip().lower()
+        if email == admin_email.lower():
+            raise HTTPException(status_code=409, detail="You cannot prepare deletion of your own administrator account")
+        connection = _db()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            target = connection.execute(
+                "SELECT role, account_status FROM users WHERE email=? COLLATE NOCASE", (email,)
+            ).fetchone()
+            if target is None:
+                raise HTTPException(status_code=404, detail="Account not found")
+            if target["role"] == "admin" and target["account_status"] == "approved":
+                admins = connection.execute(
+                    "SELECT COUNT(*) FROM users WHERE role='admin' AND account_status='approved'"
+                ).fetchone()[0]
+                if admins <= 1:
+                    raise HTTPException(status_code=409, detail="The last active administrator cannot be deleted")
+            if target["account_status"] != "deletion_pending":
+                connection.execute(
+                    "UPDATE users SET account_status='deletion_pending', token_version=token_version+1 "
+                    "WHERE email=? COLLATE NOCASE",
+                    (email,),
+                )
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+        auth._ensure_users_loaded()
+        with auth._users_lock:
+            if email in auth._users:
+                auth._users[email]["account_status"] = "deletion_pending"
+
+        worker_cleanup = "not_configured"
+        service = getattr(request.app.state, "whatsapp_account_service", None)
+        if service is not None:
+            try:
+                await service.stop_for_user(email)
+                worker_cleanup = "stopped_and_auto_start_disabled"
+            except Exception:
+                # Keep the account blocked. Cleanup can be retried before purge.
+                worker_cleanup = "pending_retry"
+
+        return {
+            "prepared": True,
+            "email": email,
+            "sessions_revoked": True,
+            "account_data_preserved": True,
+            "whatsapp_cleanup": worker_cleanup,
+            "purge_performed": False,
+            "message": "Account access is blocked and WhatsApp cleanup was attempted; personal data has not been deleted.",
+        }
+
+    @app.get("/v1/admin/users")
+    def list_admin_users(request: Request):
+        _require_admin(request)
+        connection = _db()
+        try:
+            rows = connection.execute(
+                "SELECT email, name, role, account_status, created_at FROM users ORDER BY created_at"
+            ).fetchall()
+            return {"users": [dict(row) for row in rows]}
+        finally:
+            connection.close()
+
+    @app.post("/v1/admin/users/disable")
+    def disable_user(request: Request, body: AdminApprovalRequest):
+        admin_email = _require_admin(request)
+        email = body.email.strip().lower()
+        if email == admin_email.lower():
+            raise HTTPException(status_code=409, detail="You cannot disable your own administrator account")
+        connection = _db()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            target = connection.execute(
+                "SELECT role, account_status FROM users WHERE email=? COLLATE NOCASE", (email,)
+            ).fetchone()
+            if target is None:
+                raise HTTPException(status_code=404, detail="Account not found")
+            if target["role"] == "admin" and target["account_status"] == "approved":
+                admins = connection.execute(
+                    "SELECT COUNT(*) FROM users WHERE role='admin' AND account_status='approved'"
+                ).fetchone()[0]
+                if admins <= 1:
+                    raise HTTPException(status_code=409, detail="The last active administrator cannot be disabled")
+            connection.execute(
+                "UPDATE users SET account_status='disabled', token_version=token_version+1 WHERE email=? COLLATE NOCASE",
+                (email,),
+            )
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+        auth._ensure_users_loaded()
+        with auth._users_lock:
+            if email in auth._users:
+                auth._users[email]["account_status"] = "disabled"
+        return {"disabled": True, "email": email}
+
+    @app.post("/v1/admin/users/enable")
+    def enable_user(request: Request, body: AdminApprovalRequest):
+        _require_admin(request)
+        email = body.email.strip().lower()
+        connection = _db()
+        try:
+            cursor = connection.execute(
+                "UPDATE users SET account_status='approved' WHERE email=? COLLATE NOCASE AND account_status='disabled'",
+                (email,),
+            )
+            connection.commit()
+            if cursor.rowcount != 1:
+                raise HTTPException(status_code=404, detail="Disabled account not found")
+        finally:
+            connection.close()
+        auth._ensure_users_loaded()
+        with auth._users_lock:
+            if email in auth._users:
+                auth._users[email]["account_status"] = "approved"
+        return {"enabled": True, "email": email}
+
+    @app.post("/v1/auth/google/verify-otp")
+    def verify_google_otp(body: VerifyOTPRequest):
+        challenge_hash = hashlib.sha256(body.challenge_id.encode()).hexdigest()
+        connection = _db()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT * FROM email_otps WHERE challenge_id=?",
+                (challenge_hash,),
+            ).fetchone()
+            if (
+                row is None or row["consumed"] or row["expires_at"] < int(time.time())
+                or row["attempts"] >= 5
+            ):
+                raise HTTPException(status_code=401, detail="OTP challenge is invalid or expired")
+            supplied_hash = hashlib.pbkdf2_hmac(
+                "sha256", body.code.encode(), row["code_salt"].encode(), 200_000
+            ).hex()
+            if not hmac.compare_digest(supplied_hash, row["code_hash"]):
+                connection.execute(
+                    "UPDATE email_otps SET attempts=attempts+1 WHERE challenge_id=?",
+                    (challenge_hash,),
+                )
+                connection.commit()
+                raise HTTPException(status_code=401, detail="Incorrect verification code")
+            connection.execute(
+                "UPDATE email_otps SET consumed=1 WHERE challenge_id=?",
+                (challenge_hash,),
+            )
+            connection.commit()
+            email = row["email"]
+        finally:
+            connection.close()
+
+        auth._ensure_users_loaded()
+        user = auth._get_or_create_google_user(email, email.split("@")[0])
+        if user.get("account_status", "approved") != "approved":
+            raise HTTPException(
+                status_code=403,
+                detail="Google account verified. ELARA administrator approval is pending.",
+            )
+        token = auth._create_access_token(email, user["role"])
+        return auth.TokenResponse(
+            access_token=token,
+            role=user["role"],
+            email=email,
+            name=user.get("name", email),
+        )

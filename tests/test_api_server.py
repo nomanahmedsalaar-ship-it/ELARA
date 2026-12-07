@@ -112,22 +112,29 @@ def test_chat_returns_response(monkeypatch) -> None:
         provider = "ollama"
 
     class FakeCore:
-        def process(self, message: str, task_type: str):
+        def process(self, message: str, task_type: str, **kwargs):
             assert message == "Hello ELARA"
             assert task_type == "voice_chat"
+            assert kwargs == {"authenticated_user_id": "member@example.com"}
             return FakeResponse()
 
     monkeypatch.setattr(
         server,
-        "get_core",
-        lambda: FakeCore(),
+        "get_current_user",
+        lambda request: {"sub": "member@example.com", "role": "reader"},
+    )
+    monkeypatch.setattr(
+        server,
+        "get_user_core",
+        lambda user_id: FakeCore(),
     )
 
     response = server.chat(
         server.ChatRequest(
             message="Hello ELARA",
             task_type="voice_chat",
-        )
+        ),
+        server.Request({"type": "http", "headers": []}),
     )
 
     assert response.content == "Hello from ELARA"
@@ -265,3 +272,82 @@ def test_visual_ready_returns_engine_when_registered(monkeypatch) -> None:
     assert result["engine"]["name"] == "three"
     assert result["engine"]["version"] == "15.0.3"
 
+
+
+def test_user_core_uses_central_provider_and_is_cached_per_identity(monkeypatch):
+    created = []
+
+    class FakeStore:
+        def create_user_core(self, user_id, settings, *, event_bus=None):
+            created.append((user_id, settings))
+            return object()
+
+    monkeypatch.setattr(server, "_central_provider_store", FakeStore())
+    monkeypatch.setattr(
+        server.ElaraSettings,
+        "from_environment",
+        classmethod(lambda cls: ElaraSettings()),
+    )
+    server.get_user_core.cache_clear()
+
+    first = server.get_user_core("member-a@example.com")
+    first_again = server.get_user_core("member-a@example.com")
+    second = server.get_user_core("member-b@example.com")
+
+    assert first is first_again
+    assert first is not second
+    assert [item[0] for item in created] == [
+        "member-a@example.com",
+        "member-b@example.com",
+    ]
+    server.get_user_core.cache_clear()
+
+
+def test_user_core_rejects_empty_identity():
+    server.get_user_core.cache_clear()
+    try:
+        server.get_user_core("")
+        assert False, "empty identity must be rejected"
+    except ValueError as exc:
+        assert "Authenticated user identity" in str(exc)
+    finally:
+        server.get_user_core.cache_clear()
+
+
+def test_shared_status_never_exposes_alert_messages(monkeypatch):
+    class FakeMonitoring:
+        healthy = True
+        agent = type("AgentHealth", (), {"healthy": True})()
+        server = type("ServerHealth", (), {"healthy": True})()
+        latest_alert = "private member message"
+        alerts = ["private member message"]
+
+    class FakeHealthMonitor:
+        def report_failure(self, message):
+            pass
+
+        def heartbeat(self):
+            pass
+
+    class FakeCore:
+        monitoring = FakeMonitoring()
+        server_health_monitor = FakeHealthMonitor()
+
+    monkeypatch.setattr(
+        server.ElaraSettings,
+        "from_environment",
+        classmethod(lambda cls: ElaraSettings(default_provider="ollama")),
+    )
+    monkeypatch.setattr(
+        server,
+        "urlopen",
+        lambda request, timeout: (_ for _ in ()).throw(URLError("offline")),
+    )
+    monkeypatch.setattr(server, "get_core", lambda: FakeCore())
+
+    result = server.status()
+
+    assert result["monitoring"]["healthy"] is True
+    assert "alerts" not in result["monitoring"]
+    assert "latest_alert" not in result["monitoring"]
+    assert "private member message" not in str(result)
