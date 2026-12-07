@@ -564,10 +564,10 @@ def clear_browser_session_cookie(response: Response, request: Request) -> None:
 
 
 def get_current_user(request: Request) -> dict[str, Any]:
-    """Extract and decode the Bearer JWT; return the claims dict.
+    """Resolve and validate a browser cookie or API bearer JWT.
 
-    Bearer-only extraction — no X-API-Key fallback. Raises 401 on missing,
-    malformed, expired or invalid token, or missing ``sub``/``role`` claim.
+    Cookie-authenticated unsafe methods require a same-origin Origin header.
+    Raises 401 on missing, malformed, expired or revoked credentials.
     """
     auth = request.headers.get("Authorization", "")
     token = ""
@@ -578,11 +578,15 @@ def get_current_user(request: Request) -> dict[str, Any]:
         token = request.cookies.get("elara_access_token", "")
         cookie_authenticated = bool(token)
     if cookie_authenticated and request.method.upper() not in {"GET", "HEAD", "OPTIONS"}:
-        origin = request.headers.get("origin")
-        if origin:
-            from urllib.parse import urlparse
-            if urlparse(origin).netloc.lower() != request.headers.get("host", "").lower():
-                raise HTTPException(status_code=403, detail="Cross-origin browser request rejected")
+        origin = request.headers.get("origin", "")
+        from urllib.parse import urlparse
+        parsed_origin = urlparse(origin)
+        if (
+            not origin
+            or parsed_origin.scheme != request.url.scheme
+            or parsed_origin.netloc.lower() != request.headers.get("host", "").lower()
+        ):
+            raise HTTPException(status_code=403, detail="Same-origin Origin header required for cookie-authenticated requests")
     if not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -841,11 +845,15 @@ def register_routes(app: FastAPI) -> None:
     def logout(request: Request, response: Response) -> dict[str, str]:
         """Revoke the current account's JWT version and clear its browser cookie."""
         if request.cookies.get("elara_access_token"):
-            origin = request.headers.get("origin")
-            if origin:
-                from urllib.parse import urlparse
-                if urlparse(origin).netloc.lower() != request.headers.get("host", "").lower():
-                    raise HTTPException(status_code=403, detail="Cross-origin browser request rejected")
+            origin = request.headers.get("origin", "")
+            from urllib.parse import urlparse
+            parsed_origin = urlparse(origin)
+            if (
+                not origin
+                or parsed_origin.scheme != request.url.scheme
+                or parsed_origin.netloc.lower() != request.headers.get("host", "").lower()
+            ):
+                raise HTTPException(status_code=403, detail="Same-origin Origin header required for cookie-authenticated requests")
         # Use the soft identity probe to get the current user for audit
         identity = get_current_identity(request)
         email = identity.get("id", "") if identity else ""
