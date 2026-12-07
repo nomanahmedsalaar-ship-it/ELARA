@@ -117,7 +117,6 @@ def register_routes(app: FastAPI) -> None:
         return SkillListResponse(skills=skills, total=len(skills))
 
     @app.post("/v1/skills/install", response_model=InstallResponse, status_code=status.HTTP_201_CREATED)
-    @app.get("/v1/skills/install", response_model=InstallResponse, status_code=status.HTTP_201_CREATED)
     def install_skill(name: str, request: Request) -> InstallResponse:
         """Install a server-wide skill; restricted to administrators."""
         _require_admin(request)
