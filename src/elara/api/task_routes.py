@@ -296,25 +296,9 @@ def register_routes(app: FastAPI, get_store: callable, get_worker: callable | No
             )
 
         # --- 2. Validate the JWT session matches user_id -----------------------
-        auth = user_request.headers.get("Authorization", "")
-        session_token = ""
-        if auth.startswith("Bearer "):
-            session_token = auth[len("Bearer "):].strip()
-        if not session_token:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Missing bearer token for session validation",
-            )
-        try:
-            claims = _decode_access_token(session_token)
-        except HTTPException:
-            raise
-        except JWTError:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid token for session validation",
-            )
-
+        # get_current_user accepts both the browser HttpOnly cookie and API
+        # bearer tokens, and validates token revocation/account status.
+        claims = get_current_user(user_request)
         session_user_id = claims.get("sub")
         if session_user_id != request.user_id:
             raise HTTPException(
