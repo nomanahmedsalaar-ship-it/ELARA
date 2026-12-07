@@ -330,10 +330,22 @@ class AgentTown:
         )
 
     def _on_agent_moved(self, event: AgentMoved) -> None:
-        snap = self._agents.get(event.agent_name)
-        if snap is None:
+        # Movement events from account APIs identify agents by stable ID;
+        # older agent-runtime events may still use the display name.
+        key = next(
+            (
+                candidate
+                for candidate, snapshot in self._agents.items()
+                if candidate == event.agent_name
+                or snapshot.id == event.agent_name
+                or snapshot.name == event.agent_name
+            ),
+            None,
+        )
+        if key is None:
             return
-        self._agents[event.agent_name] = AgentSnapshot(
+        snap = self._agents[key]
+        self._agents[key] = AgentSnapshot(
             id=snap.id,
             name=snap.name,
             kind=snap.kind,
