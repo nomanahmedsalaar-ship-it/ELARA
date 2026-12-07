@@ -42,11 +42,15 @@ def _require_admin(request: Request) -> str:
     if not token:
         raise HTTPException(status_code=401, detail="Administrator authentication required")
     if cookie_authenticated and request.method.upper() not in {"GET", "HEAD", "OPTIONS"}:
-        origin = request.headers.get("origin")
-        if origin:
-            from urllib.parse import urlparse
-            if urlparse(origin).netloc.lower() != request.headers.get("host", "").lower():
-                raise HTTPException(status_code=403, detail="Cross-origin browser request rejected")
+        origin = request.headers.get("origin", "")
+        from urllib.parse import urlparse
+        parsed_origin = urlparse(origin)
+        if (
+            not origin
+            or parsed_origin.scheme != request.url.scheme
+            or parsed_origin.netloc.lower() != request.headers.get("host", "").lower()
+        ):
+            raise HTTPException(status_code=403, detail="Same-origin Origin header required for cookie-authenticated requests")
     try:
         claims = auth._decode_access_token(token)
     except Exception as exc:
