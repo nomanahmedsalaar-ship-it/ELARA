@@ -28,7 +28,7 @@ param(
 $ErrorActionPreference = "Stop"
 $Owner = "nomanahmedsalaar-ship-it"
 $Repo = "ELARA"
-$Branch = "implementation/m1-security-hardening"
+$Branch = "security/p0-milestone"
 
 function Refresh-ProcessPath {
     $machinePath = [Environment]::GetEnvironmentVariable("Path", "Machine")
