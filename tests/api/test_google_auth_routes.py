@@ -317,7 +317,7 @@ def test_google_oauth_callback_and_email_otp_complete_browser_login(monkeypatch,
 
         def send_message(self, message):
             delivered["recipient"] = message["To"]
-            match = re.search(r"\\b(\\d{6})\\b", message.get_content())
+            match = re.search(r"\b(\d{6})\b", message.get_content())
             assert match is not None
             delivered["code"] = match.group(1)
 
