@@ -839,12 +839,13 @@ def register_routes(app: FastAPI) -> None:
 
     @app.post("/v1/auth/logout", response_model=dict, status_code=status.HTTP_200_OK)
     def logout(request: Request, response: Response) -> dict[str, str]:
-        """Logout endpoint - primarily for audit logging.
-
-        The actual JWT is stateless and cannot be revoked server-side without
-        a token blacklist. This endpoint exists to emit an auth_logout audit
-        event and to allow clients to signal session termination.
-        """
+        """Revoke the current account's JWT version and clear its browser cookie."""
+        if request.cookies.get("elara_access_token"):
+            origin = request.headers.get("origin")
+            if origin:
+                from urllib.parse import urlparse
+                if urlparse(origin).netloc.lower() != request.headers.get("host", "").lower():
+                    raise HTTPException(status_code=403, detail="Cross-origin browser request rejected")
         # Use the soft identity probe to get the current user for audit
         identity = get_current_identity(request)
         email = identity.get("id", "") if identity else ""
