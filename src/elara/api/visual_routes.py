@@ -148,8 +148,19 @@ def _get_account_bridge(owner_id: str) -> VisualEventBridge:
         if bridge is None:
             if _event_bus_registry is None:
                 raise RuntimeError("Account EventBus registry is not initialized")
+            # Seed only from this account's real registry. Never use the
+            # process-wide/demo roster for a private account visual stream.
+            from elara.api import agent_routes as _agent_api
+            registry = _agent_api._get_registry(owner)
+            roster = [
+                dict(agent)
+                for agent in getattr(registry, "_agents", {}).values()
+                if isinstance(agent, dict) and agent.get("id") and agent.get("name")
+            ]
+            town = AgentTown([])
+            _seed_town(town, roster)
             bridge = VisualEventBridge(
-                town=AgentTown([]),
+                town=town,
                 event_bus=_event_bus_registry.for_owner(owner),
             )
             _account_bridges[owner] = bridge
