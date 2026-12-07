@@ -38,7 +38,13 @@ def test_browser_login_cookie_and_logout_revokes_session(tmp_path, monkeypatch):
         )
         assert rejected.status_code == 403
 
-        logged_out = client.post("/v1/auth/logout")
+        missing_origin = client.post("/v1/auth/logout")
+        assert missing_origin.status_code == 403
+
+        logged_out = client.post(
+            "/v1/auth/logout",
+            headers={"Origin": "http://testserver"},
+        )
         assert logged_out.status_code == 200
         assert "elara_access_token" in logged_out.headers.get("set-cookie", "")
         assert client.get("/v1/auth/me").status_code == 401
