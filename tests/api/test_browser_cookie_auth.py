@@ -69,3 +69,43 @@ def test_login_sets_secure_cookie_on_https(tmp_path, monkeypatch):
         )
         assert login.status_code == 200
         assert "secure" in login.headers.get("set-cookie", "").lower()
+
+
+def test_admin_cookie_registration_requires_same_origin(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_JWT_SECRET", "browser-cookie-test-secret")
+    monkeypatch.setattr(auth_routes, "_users_loaded", False)
+    monkeypatch.setattr(auth_routes, "_users", {})
+
+    app = FastAPI()
+    auth_routes.register_routes(app)
+    with TestClient(app) as client:
+        first = client.post(
+            "/v1/auth/register",
+            json={"email": "first-admin@example.com", "password": "Strong!Pass123"},
+        )
+        assert first.status_code == 201
+        assert first.json()["role"] == "admin"
+
+        blocked = client.post(
+            "/v1/auth/register",
+            headers={"Origin": "https://attacker.example"},
+            json={
+                "email": "attacker-created@example.com",
+                "password": "Strong!Pass123",
+                "role": "admin",
+            },
+        )
+        assert blocked.status_code == 403
+
+        allowed = client.post(
+            "/v1/auth/register",
+            headers={"Origin": "http://testserver"},
+            json={
+                "email": "approved-member@example.com",
+                "password": "Strong!Pass123",
+                "role": "editor",
+            },
+        )
+        assert allowed.status_code == 201
+        assert allowed.json()["role"] == "editor"
