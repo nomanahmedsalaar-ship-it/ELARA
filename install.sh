@@ -20,7 +20,7 @@ trap 'on_error "$?" "${BASH_LINENO[0]}"' ERR
 # ============================================================================
 REPO_OWNER="nomanahmedsalaar-ship-it"
 REPO_NAME="ELARA"
-REPO_BRANCH="implementation/m1-security-hardening"
+REPO_BRANCH="security/p0-milestone"
 INSTALL_DIR="${ELARA_INSTALL_DIR:-$HOME/.local/share/elara}"
 BIN_DIR="${ELARA_BIN_DIR:-$HOME/.local/bin}"
 PYTHON_MIN_VERSION="3.14"
