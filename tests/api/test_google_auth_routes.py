@@ -30,12 +30,33 @@ def test_google_callback_rejects_unknown_state(monkeypatch, tmp_path):
     monkeypatch.setenv("ELARA_GOOGLE_CLIENT_ID", "test-client")
     monkeypatch.setenv("ELARA_GOOGLE_CLIENT_SECRET", "test-secret")
     monkeypatch.setenv("ELARA_GOOGLE_REDIRECT_URI", "http://localhost/callback")
-    response = _client().get(
+    client = _client()
+    start = client.get("/v1/auth/google/start")
+    assert start.status_code == 302
+    response = client.get(
         "/v1/auth/google/callback",
         params={"code": "fake-code", "state": "x" * 32},
     )
     assert response.status_code == 400
-    assert response.json()["detail"] == "Invalid or expired OAuth state"
+    assert response.json()["detail"] == "OAuth state does not match this browser session"
+
+
+def test_google_callback_rejects_state_from_another_browser(monkeypatch, tmp_path):
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_GOOGLE_CLIENT_ID", "test-client")
+    monkeypatch.setenv("ELARA_GOOGLE_REDIRECT_URI", "https://elara.example.test/v1/auth/google/callback")
+    initiating_browser = _client()
+    start = initiating_browser.get("/v1/auth/google/start")
+    from urllib.parse import parse_qs, urlparse
+    state = parse_qs(urlparse(start.headers["location"]).query)["state"][0]
+
+    other_browser = _client()
+    response = other_browser.get(
+        "/v1/auth/google/callback",
+        params={"code": "fake-code", "state": state},
+    )
+    assert response.status_code == 400
+    assert response.json()["detail"] == "OAuth state does not match this browser session"
 
 
 def test_otp_verification_rejects_unknown_challenge(monkeypatch, tmp_path):
