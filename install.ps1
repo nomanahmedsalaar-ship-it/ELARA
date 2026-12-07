@@ -21,6 +21,7 @@ param(
     [string]$BinDir = (Join-Path $env:LOCALAPPDATA "Programs\ELARA\bin"),
     [switch]$Uninstall,
     [switch]$SkipSystemDeps,
+    [string]$Branch = "security/p0-milestone",
     [switch]$WithVoice,
     [switch]$WithVision,
     [switch]$Help
@@ -28,7 +29,6 @@ param(
 $ErrorActionPreference = "Stop"
 $Owner = "nomanahmedsalaar-ship-it"
 $Repo = "ELARA"
-$Branch = "security/p0-milestone"
 
 function Refresh-ProcessPath {
     $machinePath = [Environment]::GetEnvironmentVariable("Path", "Machine")
@@ -93,11 +93,16 @@ if (-not $Yes) {
     if ($answer -notmatch '^[Yy]$') { exit 0 }
 }
 if (Test-Path (Join-Path $InstallDir ".git")) {
+    $workingTree = git -C $InstallDir status --porcelain
+    if ($LASTEXITCODE -ne 0) { throw "Could not inspect existing installation." }
+    if ($workingTree) {
+        throw "Install directory has local changes. Back them up or commit/stash them before updating: $InstallDir"
+    }
     git -C $InstallDir fetch origin
     if ($LASTEXITCODE -ne 0) { throw "Git fetch failed." }
     git -C $InstallDir checkout $Branch
     if ($LASTEXITCODE -ne 0) { throw "Git checkout failed." }
-    git -C $InstallDir pull --ff-only origin $Branch
+    git -C $InstallDir merge --ff-only "origin/$Branch"
     if ($LASTEXITCODE -ne 0) { throw "Git update failed." }
 } else {
     if (Test-Path $InstallDir) { throw "Install directory exists but is not an ELARA git checkout: $InstallDir" }
