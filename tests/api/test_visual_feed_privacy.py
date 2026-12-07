@@ -150,3 +150,37 @@ def test_account_visual_bridge_seeds_only_the_owners_real_agent_roster(monkeypat
 
     bridge_a.close()
     bridge_b.close()
+
+
+def test_account_visual_town_receives_only_its_own_agent_movement(monkeypatch):
+    from elara.events import AgentMoved, EventBusRegistry
+
+    registry = EventBusRegistry()
+    monkeypatch.setattr(visual_routes, "_event_bus_registry", registry)
+    monkeypatch.setattr(visual_routes, "_account_bridges", {})
+    rosters = {
+        "member-a": {"id": "a-id", "name": "a-agent", "kind": "scout", "x": 0, "y": 0},
+        "member-b": {"id": "b-id", "name": "b-agent", "kind": "scout", "x": 0, "y": 0},
+    }
+    monkeypatch.setattr(
+        "elara.api.agent_routes._get_registry",
+        lambda owner: SimpleNamespace(_agents={rosters[owner]["id"]: rosters[owner]}),
+    )
+    bridge_a = visual_routes._get_account_bridge("member-a")
+    bridge_b = visual_routes._get_account_bridge("member-b")
+
+    registry.for_owner("member-a").publish(AgentMoved(
+        source="agent_routes",
+        message="move a-agent",
+        agent_name="a-id",
+        x=4,
+        y=5,
+    ))
+
+    state_a = bridge_a.town().snapshot().to_dict()["agents"]
+    state_b = bridge_b.town().snapshot().to_dict()["agents"]
+    assert (state_a[0]["x"], state_a[0]["y"]) == (4, 5)
+    assert (state_b[0]["x"], state_b[0]["y"]) == (0, 0)
+
+    bridge_a.close()
+    bridge_b.close()
