@@ -29,6 +29,26 @@ def test_skill_management_is_admin_only(tmp_path, monkeypatch):
     assert client.get("/v1/skills").status_code == 200
     assert client.delete("/v1/skills/shared-tool").status_code == 200
 
+    # Names must be a single safe path component on every supported OS.
+    for bad_name in ("../outside", r"..\\..\\outside", "/tmp/outside"):
+        assert client.post("/v1/skills/install", params={"name": bad_name}).status_code == 400
+    assert client.delete("/v1/skills/../outside").status_code in {400, 404}
+    assert not (tmp_path.parent / "outside").exists()
+
+    # A directory symlink must not let an admin endpoint delete outside data.
+    outside = tmp_path.parent / "outside-skill-data"
+    outside.mkdir()
+    sentinel = outside / "keep.txt"
+    sentinel.write_text("preserve", encoding="utf-8")
+    link = tmp_path / "linked-skill"
+    try:
+        link.symlink_to(outside, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pass
+    else:
+        assert client.delete("/v1/skills/linked-skill").status_code == 400
+        assert sentinel.read_text(encoding="utf-8") == "preserve"
+
 
 def test_shared_improvement_log_and_rollback_are_admin_only(monkeypatch):
     monkeypatch.setattr(improvement_routes, "_improvements", [])
