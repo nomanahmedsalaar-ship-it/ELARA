@@ -256,3 +256,24 @@ def test_task_lifecycle_updates_account_town_status(town):
     assert failed.status == "failed"
     assert failed.completed_at
     assert "sensitive exception detail" not in str(failed.to_dict())
+
+
+def test_agent_moved_resolves_account_agent_by_stable_id():
+    from elara.events import AgentMoved
+
+    town = AgentTown([
+        {"id": "agent-uuid-1", "name": "Scout-1", "kind": "scout", "x": 1, "y": 2}
+    ])
+    town.handle_event(AgentMoved(
+        source="agent_routes",
+        message="moved agent-uuid-1 to (8, 9)",
+        agent_name="agent-uuid-1",
+        x=8,
+        y=9,
+    ))
+
+    agent = town.snapshot().agents[0]
+    assert agent.id == "agent-uuid-1"
+    assert agent.name == "Scout-1"
+    assert (agent.x, agent.y) == (8, 9)
+    assert agent.status == "moving"
