@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - implementation/m1-security-hardening
+      - implementation/m1-runtime-completion
       - security/p0-milestone
       - main
     paths:
