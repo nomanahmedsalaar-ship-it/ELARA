@@ -261,9 +261,11 @@ async def api_key_middleware(request: Request, call_next):
         return await call_next(request)
 
     auth = request.headers.get("Authorization", "")
-    if auth.startswith("Bearer "):
-        # A non-empty header is not authentication: verify signature, expiry,
-        # subject, and role before allowing access to protected routes.
+    has_bearer = auth.startswith("Bearer ")
+    has_browser_cookie = bool(request.cookies.get("elara_access_token"))
+    if has_bearer or has_browser_cookie:
+        # A non-empty credential is not authentication: verify signature,
+        # expiry, subject, role, revocation and cookie Origin protection.
         try:
             get_current_user(request)
         except (HTTPException, RuntimeError, ValueError):
