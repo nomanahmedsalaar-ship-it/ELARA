@@ -136,3 +136,25 @@ def test_schedules_are_private_and_owner_scoped(api_clients):
     assert get_task_store().get_schedule_for_owner(
         schedule_id, "a@example.test"
     )["owner_id"] == "a@example.test"
+
+
+def test_task_approval_accepts_browser_cookie_session(api_clients):
+    client_a, _client_b, headers_a, _headers_b = api_clients
+    created = client_a.post(
+        "/tasks", headers=headers_a, json={"goal": "Cookie approval task"}
+    )
+    task_id = created.json()["id"]
+    set_waiting_approval(get_task_store(), task_id, "approval-request")
+    token = headers_a["Authorization"].removeprefix("Bearer ")
+    client_a.cookies.set("elara_access_token", token)
+
+    response = client_a.post(
+        f"/tasks/{task_id}/approval",
+        headers={"Origin": "http://testserver"},
+        json={
+            "response": "yes",
+            "session_id": "browser-session",
+            "user_id": "a@example.test",
+        },
+    )
+    assert response.status_code == 200
