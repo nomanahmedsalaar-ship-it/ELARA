@@ -233,13 +233,22 @@ class AgentTown:
             name = str(agent.get("name", "")).strip()
             if not agent_id or not name:
                 continue
-            existing = self._agents.get(name)
-            if existing is not None:
-                if existing.id != agent_id:
-                    # A replacement agent with the same display name starts idle.
-                    existing = None
-                else:
+            existing_key = next(
+                (
+                    key for key, snapshot in self._agents.items()
+                    if snapshot.id == agent_id or snapshot.name == name
+                ),
+                None,
+            )
+            if existing_key is not None:
+                existing = self._agents[existing_key]
+                if existing.id == agent_id:
+                    # The initial visual seed may key agents by ID while
+                    # AgentTown's constructor keys them by display name.
+                    # Treat either representation as the same agent.
                     continue
+                # A replacement agent with the same display name starts idle.
+                self._agents.pop(existing_key, None)
             kind = str(agent.get("kind", "generic"))
             self._agents[name] = AgentSnapshot(
                 id=agent_id,
