@@ -577,10 +577,8 @@ def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
 def _websocket_identity(websocket: WebSocket) -> dict[str, Any] | None:
     """Validate a WebSocket bearer credential before accepting the connection.
 
-    Browser clients may use the token query parameter when they cannot set an
-    Authorization header. Prefer Authorization or the HttpOnly cookie when
-    available; query-string tokens should be migrated away because URLs can
-    be captured by access logs and intermediaries.
+    Browser sessions authenticate with the HttpOnly cookie. Query-string tokens
+    are deliberately rejected because URLs are commonly captured by logs.
     """
     authorization = websocket.headers.get("authorization", "")
     token = (
@@ -591,10 +589,18 @@ def _websocket_identity(websocket: WebSocket) -> dict[str, Any] | None:
     if not token:
         token = websocket.cookies.get("elara_access_token", "")
     if not token:
-        token = websocket.query_params.get("token", "")
+        token = websocket.cookies.get("elara_access_token", "")
 
     if not token:
         return None
+
+    if websocket.cookies.get("elara_access_token") and not authorization:
+        origin = websocket.headers.get("origin", "")
+        host = websocket.headers.get("host", "").lower()
+        if origin:
+            from urllib.parse import urlparse
+            if urlparse(origin).netloc.lower() != host:
+                return None
 
     try:
         claims = validate_active_user_claims(_decode_access_token(token))
