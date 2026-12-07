@@ -15,7 +15,7 @@ from elara.api.google_auth_routes import register_google_auth_routes
 def _client() -> TestClient:
     app = FastAPI()
     register_google_auth_routes(app)
-    return TestClient(app)
+    return TestClient(app, follow_redirects=False)
 
 
 def test_google_start_requires_client_configuration(monkeypatch):
