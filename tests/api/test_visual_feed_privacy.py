@@ -184,3 +184,33 @@ def test_account_visual_town_receives_only_its_own_agent_movement(monkeypatch):
 
     bridge_a.close()
     bridge_b.close()
+
+
+def test_account_visual_bridge_picks_up_agents_registered_after_first_connect(monkeypatch):
+    from elara.events import EventBusRegistry
+
+    registry = EventBusRegistry()
+    monkeypatch.setattr(visual_routes, "_event_bus_registry", registry)
+    monkeypatch.setattr(visual_routes, "_account_bridges", {})
+    agents = {}
+    monkeypatch.setattr(
+        "elara.api.agent_routes._get_registry",
+        lambda owner: SimpleNamespace(_agents=agents),
+    )
+
+    bridge = visual_routes._get_account_bridge("late-member")
+    assert bridge.town().snapshot().agents == ()
+
+    agents["late-id"] = {
+        "id": "late-id", "name": "Late Scout", "kind": "scout",
+        "x": 5, "y": 6, "status": "idle",
+    }
+    same_bridge = visual_routes._get_account_bridge("late-member")
+    snapshot = same_bridge.town().snapshot()
+
+    assert same_bridge is bridge
+    assert len(snapshot.agents) == 1
+    assert snapshot.agents[0].id == "late-id"
+    assert snapshot.agents[0].name == "Late Scout"
+    assert (snapshot.agents[0].x, snapshot.agents[0].y) == (5, 6)
+    bridge.close()
