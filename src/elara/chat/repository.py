@@ -80,6 +80,7 @@ class ConversationStore:
                    VALUES (?, ?, ?, ?, ?)""",
                 (conversation_id, owner_id, safe_title, now, now),
             )
+            conn.commit()
         return self.get(owner_id, conversation_id)
 
     def list_for_owner(self, owner_id: str, limit: int = 100, offset: int = 0) -> list[dict]:
