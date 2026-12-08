@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import os
 import shlex
+import ctypes
+from ctypes import wintypes
 import signal
 import subprocess
 import sys
@@ -82,17 +84,37 @@ def is_server_running(pid: int) -> bool:
         # We may not signal it, but it is still alive.
         return True
 
-    # Avoid mistaking an unrelated pid for our server.  The pc_server entry
-    # point always ends up as a Python process, so check that its first
-    # command-line argument names a Python interpreter.
+    # Windows has no /proc filesystem. Query the process image through Win32.
+    if os.name == "nt":
+        process_query_limited_information = 0x1000
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.QueryFullProcessImageNameW.argtypes = [
+            wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        handle = kernel32.OpenProcess(process_query_limited_information, False, pid)
+        if not handle:
+            return False
+        try:
+            size = wintypes.DWORD(32768)
+            image_path = ctypes.create_unicode_buffer(size.value)
+            if not kernel32.QueryFullProcessImageNameW(handle, 0, image_path, ctypes.byref(size)):
+                return False
+            return Path(image_path.value).name.lower() in {"python.exe", "pythonw.exe"}
+        finally:
+            kernel32.CloseHandle(handle)
+
+    # On POSIX, verify the Python launcher through procfs.
     try:
-        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\\0")
     except (OSError, ValueError):
         return False
-
     if not cmdline:
         return False
-
     first = cmdline[0].decode(errors="replace")
     return first.endswith("python") or first.endswith("python3") or first.endswith("python.exe")
 
@@ -218,6 +240,12 @@ class Server:
         pid = self.pid
         if pid is None:
             return
+        if os.name == "nt":
+            try:
+                self._proc.send_signal(signal.CTRL_BREAK_EVENT)
+            except (OSError, ValueError):
+                self._proc.terminate()
+            return
         try:
             os.kill(pid, signal.SIGTERM)
         except ProcessLookupError:
@@ -228,6 +256,10 @@ class Server:
     def _force_kill(self) -> None:
         pid = self.pid
         if pid is None:
+            return
+        if os.name == "nt":
+            if self._proc is not None:
+                self._proc.kill()
             return
         try:
             os.killpg(os.getpgid(pid), signal.SIGKILL)
@@ -269,7 +301,8 @@ class Server:
                 env=full_env,
                 stdout=self._stdout,
                 stderr=self._stderr,
-                start_new_session=True,
+                start_new_session=(os.name != "nt"),
+                creationflags=(subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0),
                 close_fds=True,
             )
         except OSError as exc:
@@ -295,13 +328,23 @@ class Server:
             existing = self._existing_pid()
             if existing is None or not is_server_running(existing):
                 raise ServerNotRunning("server is not running")
-            # Found an externally started server; kill it.
-            try:
-                os.kill(existing, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-            except PermissionError as exc:
-                raise ServerError(f"Cannot stop server PID {existing}: permission denied") from exc
+            # Found a server started by another CLI process.
+            if os.name == "nt":
+                result = subprocess.run(
+                    ["taskkill", "/PID", str(existing), "/T", "/F"],
+                    capture_output=True, text=True, check=False,
+                )
+                if result.returncode != 0 and is_server_running(existing):
+                    raise ServerError(
+                        f"Cannot stop server PID {existing}: {result.stderr.strip() or result.stdout.strip()}"
+                    )
+            else:
+                try:
+                    os.kill(existing, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+                except PermissionError as exc:
+                    raise ServerError(f"Cannot stop server PID {existing}: permission denied") from exc
 
             # Wait for it to terminate
             start = time.monotonic()
@@ -311,10 +354,16 @@ class Server:
                 time.sleep(0.2)
             else:
                 # Force kill if still alive
-                try:
-                    os.killpg(os.getpgid(existing), signal.SIGKILL)
-                except Exception:
-                    pass
+                if os.name != "nt":
+                    try:
+                        os.killpg(os.getpgid(existing), signal.SIGKILL)
+                    except Exception:
+                        pass
+                elif is_server_running(existing):
+                    subprocess.run(
+                        ["taskkill", "/PID", str(existing), "/T", "/F"],
+                        capture_output=True, text=True, check=False,
+                    )
 
             remove_pid_file(self.pid_file)
             return 0
