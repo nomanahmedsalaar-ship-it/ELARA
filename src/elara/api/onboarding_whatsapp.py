@@ -61,6 +61,9 @@ def _require_admin(request: Request) -> dict[str, Any]:
     claims = get_current_user(request)
     if claims.get("role") != "admin":
         raise HTTPException(status_code=403, detail="WhatsApp management is admin-only until account isolation is enabled")
+    from elara.api.auth_routes import is_google_verified_user
+    if not is_google_verified_user(str(claims.get("sub") or "")):
+        raise HTTPException(status_code=403, detail="WhatsApp self-chat requires a verified Google account")
     return claims
 
 
