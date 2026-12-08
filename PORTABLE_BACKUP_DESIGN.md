@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-08  
 **Branch:** `main`  
-**Status:** Design decision; implementation and end-to-end acceptance are pending.
+**Status:** Initial implementation is on `main`; CI and end-to-end acceptance are pending.
 
 ## Goal
 
@@ -48,17 +48,24 @@ Instead:
 
 ### Provider store
 
-Add explicit methods with strict owner scoping:
-- `export_backup_config(owner_id)`: return a validated map of supported provider configurations; abort on any decryption/validation error; never include unrelated credential-vault entries.
-- `import_backup_config(owner_id, configs)`: validate the complete map before writing; use the destination vault; reject unsupported providers and malformed values. Provide rollback or stage-and-swap behavior so an import cannot partially update providers.
+Initial implementation on `main`:
+- `export_backup_config(owner_id)` returns validated supported provider configurations and aborts on decryption/validation failure.
+- `import_backup_config(owner_id, configs, _target_dir=...)` validates the full map and writes a new encrypted destination vault using the destination installation's local key. Restore can target its private staging directory; existing vaults are never overwritten.
+- The import staging path is constrained to the data root and an ELARA restore staging directory.
+- The member archive excludes the raw `providers.vault`; portable configs are included as a dedicated JSON member inside the outer AES-GCM encrypted archive.
+- Restore re-encrypts provider configs before publishing the staged account directory. Central provider settings remain excluded.
+- Live WhatsApp directories are excluded; restore reports that WhatsApp re-pairing is required.
+- Legacy archives containing raw machine-bound provider vaults or WhatsApp session state are rejected rather than restored incorrectly.
+
+Remaining: full failure-injection/rollback coverage, stronger atomic directory publication review, archive manifest compatibility review, and real second-machine acceptance.
 
 Central provider store must not be reachable through these member backup methods.
 
 ### Archive manager
 
-- Add a versioned archive manifest describing included data categories, account binding, creation time, and format version.
-- Exclude `providers.vault` and live WhatsApp session secrets from raw file traversal.
-- Store provider configs in a dedicated member only when present.
+- [x] Add a versioned archive manifest describing included data categories, account binding, creation time, and format version (format 2).
+- [x] Exclude `providers.vault` and live WhatsApp directories from raw file traversal.
+- [x] Store provider configs in a dedicated member only when present, protected by the archive passphrase encryption.
 - Restore must reject duplicate, traversal, symlink, unexpected-root, and unsupported-version entries.
 - Validate all archive members and provider schemas before filesystem publication.
 - Publish with atomic same-filesystem staging and a no-overwrite operation. Do not rely on a check-then-rename sequence that can overwrite a concurrently created destination.
