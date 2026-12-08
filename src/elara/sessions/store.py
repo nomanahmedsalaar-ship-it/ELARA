@@ -21,6 +21,16 @@ class SessionStore:
 
     def __init__(self, db_path: str | Path | None = None) -> None:
         self.db_path = Path(db_path) if db_path is not None else get_data_dir() / "sessions.db"
+        if db_path is None:
+            from elara.data_migration import migrate_legacy_database_candidates
+
+            migrate_legacy_database_candidates(
+                self.db_path,
+                (
+                    Path.cwd() / "data" / "sessions.db",
+                    Path(__file__).resolve().parents[3] / "data" / "sessions.db",
+                ),
+            )
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_schema()
 
