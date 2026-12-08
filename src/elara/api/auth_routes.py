@@ -869,7 +869,9 @@ def register_routes(app: FastAPI) -> None:
     @app.post("/v1/auth/guest/recovery-code")
     def create_guest_recovery_code(request: Request) -> dict[str, str]:
         """Create or rotate a one-time-display recovery credential for a guest."""
-        claims = get_current_user(request)
+        # register_routes also defines the /auth/me handler named get_current_user;
+        # explicitly call the module-level auth dependency to obtain validated claims.
+        claims = globals()["get_current_user"](request)
         if claims.get("identity_type") != "guest":
             raise HTTPException(status_code=403, detail="Recovery codes are only for unlinked guest profiles")
         guest_id = str(claims["sub"])
