@@ -1333,6 +1333,18 @@
         const item = $(selector);
         if (item) item.hidden = !canLinkGoogle;
       });
+      ["#menuGuestRecovery", "#menuGuestRecoveryDesktop"].forEach(selector => {
+        const item = $(selector);
+        if (item) item.hidden = !canLinkGoogle;
+        item?.addEventListener("click", async () => {
+          try {
+            const result = await ELARA.createGuestRecoveryCode();
+            window.prompt("Save this new recovery code securely. It replaces your previous code:", result.recovery_code);
+          } catch (err) {
+            Toast.show("Could not create recovery code: " + err.message, "error");
+          }
+        });
+      });
     } catch (_) {}
 
     // Logout clears the session-scoped bearer token before returning to sign-in.
