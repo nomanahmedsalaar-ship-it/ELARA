@@ -759,7 +759,7 @@ def get_current_identity(request: Request) -> dict | None:
     try:
         claims = _decode_access_token(token)
         return {
-            "type": claims.get("identity_type", "google"),
+            "type": "guest" if claims.get("identity_type") == "guest" else "user",
             "id": claims.get("sub", ""),
             "session": claims.get("sid", ""),
             "role": claims.get("role", ""),
