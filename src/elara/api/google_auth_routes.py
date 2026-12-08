@@ -58,7 +58,7 @@ def _require_admin(request: Request) -> str:
     claims = auth.validate_active_user_claims(claims)
     if claims.get("role") != "admin" or not claims.get("sub"):
         raise HTTPException(status_code=403, detail="Administrator role required")
-    return str(claims["sub"])
+    return str(claims.get("email") or claims["sub"])
 
 
 def _db() -> sqlite3.Connection:
@@ -478,6 +478,46 @@ def register_google_auth_routes(app: FastAPI) -> None:
                 status_code=403,
                 detail="Google account verified. ELARA administrator approval is pending.",
             )
+
+        # If this browser already has a valid guest session, attach the
+        # verified Google account to that stable guest identity. All existing
+        # user-scoped stores continue to use the unchanged guest ID.
+        guest_token = request.cookies.get("elara_access_token", "")
+        if guest_token:
+            try:
+                guest_claims = auth.validate_active_user_claims(
+                    auth._decode_access_token(guest_token)
+                )
+            except HTTPException:
+                guest_claims = None
+            if guest_claims and guest_claims.get("identity_type") == "guest":
+                guest_id = str(guest_claims["sub"])
+                link_connection = _db()
+                try:
+                    link_connection.execute("BEGIN IMMEDIATE")
+                    guest_row = link_connection.execute(
+                        "SELECT linked_google_email FROM guest_identities WHERE guest_id=?",
+                        (guest_id,),
+                    ).fetchone()
+                    if guest_row is None:
+                        raise HTTPException(status_code=401, detail="Guest identity no longer exists")
+                    linked_email = str(guest_row["linked_google_email"] or "").strip().lower()
+                    if linked_email and linked_email != email:
+                        raise HTTPException(status_code=409, detail="This guest identity is already linked to another Google account")
+                    try:
+                        link_connection.execute(
+                            "UPDATE guest_identities SET linked_google_email=? WHERE guest_id=? AND linked_google_email IS NULL",
+                            (email, guest_id),
+                        )
+                    except sqlite3.IntegrityError as exc:
+                        raise HTTPException(status_code=409, detail="This Google account is already linked to another ELARA identity") from exc
+                    link_connection.commit()
+                except Exception:
+                    link_connection.rollback()
+                    raise
+                finally:
+                    link_connection.close()
+
         token = auth._create_access_token(email, user["role"])
         auth.set_browser_session_cookie(response, request, token)
         return auth.TokenResponse(
