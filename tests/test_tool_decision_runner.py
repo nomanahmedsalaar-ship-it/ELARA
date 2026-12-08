@@ -92,3 +92,59 @@ def test_runner_rejects_missing_tool_name():
     assert result is not None
     assert result.success is False
     assert result.error == "Tool decision requires a tool name"
+
+
+def test_controlled_tool_fails_closed_even_with_legacy_approval_manager():
+    from unittest.mock import Mock
+    from elara.tools.approval_manager import ApprovalManager
+
+    validator = Mock()
+    validator.validate.return_value = []
+    executor = Mock()
+    runner = ToolDecisionRunner(
+        validator=validator,
+        executor=executor,
+        approval_manager=ApprovalManager(),
+    )
+
+    result = runner.run(
+        ToolDecision(
+            action="tool",
+            tool_name="terminal",
+            arguments={"command": "echo unsafe"},
+        ),
+        user_id="member@example.test",
+    )
+
+    assert result is not None
+    assert result.success is False
+    assert "CONTROLLED_ACTION_BLOCKED" in result.error
+    executor.execute.assert_not_called()
+
+
+def test_plain_text_approval_cannot_execute_controlled_tool():
+    from unittest.mock import Mock
+    from elara.tools.approval_manager import ApprovalManager
+
+    validator = Mock()
+    validator.validate.return_value = []
+    executor = Mock()
+    runner = ToolDecisionRunner(
+        validator=validator,
+        executor=executor,
+        approval_manager=ApprovalManager(),
+    )
+
+    result = runner.run(
+        ToolDecision(
+            action="tool",
+            tool_name="terminal",
+            arguments={"command": "echo unsafe"},
+        ),
+        user_id="member@example.test",
+    )
+    assert result is not None and not result.success
+
+    follow_up = runner.provide_approval("YES")
+    assert not follow_up.success
+    executor.execute.assert_not_called()
