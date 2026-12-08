@@ -102,14 +102,9 @@ async def lifespan(app: FastAPI):
     # A missing provider configuration must not prevent the API from starting.
     from elara.api import auth_routes as _auth_api
     def _whatsapp_owner_exists(owner_id: str) -> bool:
-        connection = _auth_api._connect_users_db()
-        try:
-            return connection.execute(
-                "SELECT 1 FROM users WHERE email = ? COLLATE NOCASE",
-                (owner_id,),
-            ).fetchone() is not None
-        finally:
-            connection.close()
+        # Never resurrect a persisted WhatsApp worker for a guest/local account
+        # or an account that is no longer approved.
+        return _auth_api.is_google_verified_user(owner_id)
 
     try:
         recovery = await whatsapp_account_service.restore_opted_in_accounts(
