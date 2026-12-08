@@ -1,5 +1,7 @@
 ﻿from urllib.error import URLError
 
+import pytest
+
 from elara.api import server
 from elara.config import ElaraSettings
 from elara.providers import GeminiProvider, OllamaProvider
