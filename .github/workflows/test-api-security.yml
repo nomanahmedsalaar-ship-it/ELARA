@@ -23,6 +23,7 @@ on:
       - "src/elara/api/chat_routes.py"
       - "src/elara/chat/**"
       - "tests/api/test_chat_conversation_routes.py"
+      - "tests/test_api_server.py"
       - "tests/chat/**"
       - "src/elara/api/account_backup_routes.py"
       - "tests/api/test_account_backup_routes.py"
