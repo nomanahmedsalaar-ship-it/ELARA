@@ -146,51 +146,48 @@ async def test_client_call_completes_real_challenge_response(guardian_socket):
 
 
 @pytest.mark.asyncio
-async def test_guardian_approval_is_bound_to_exact_command_and_expiry(guardian_socket):
-    from datetime import datetime, timedelta, timezone
+async def test_shared_ipc_token_cannot_create_human_approval(guardian_socket):
     from elara.security.guardian import SecurityGuardian
 
     config = GuardianConfig(socket_path=Path(guardian_socket), token="approval-test-token")
     guardian = SecurityGuardian(config)
-    expiry = (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()
-    created = await guardian._handle_provide_approval(
-        "create",
-        {"command": "echo safe", "approved": True, "session_id": "s1",
-         "user_id": "u1", "expires_at": expiry},
-        guardian,
-    )
-    action_id = created["action_id"]
-
-    wrong_command = await guardian._handle_check_approval(
-        "check", {"action_id": action_id, "command": "echo unsafe",
-                  "session_id": "s1", "user_id": "u1"}, guardian
-    )
-    assert wrong_command["approved"] is False
-    assert wrong_command["reason"] == "Command mismatch"
-
-    valid = await guardian._handle_check_approval(
-        "check", {"action_id": action_id, "command": "echo safe",
-                  "session_id": "s1", "user_id": "u1"}, guardian
-    )
-    assert valid["approved"] is True
+    await guardian.start()
+    try:
+        result = await guardian.call(
+            "provide_approval",
+            {
+                "command": "echo unsafe",
+                "approved": True,
+                "session_id": "s1",
+                "user_id": "u1",
+            },
+        )
+        assert "error" in result
+        assert "separately enrolled human approver" in result["error"]["message"]
+        assert guardian._approvals == {}
+    finally:
+        await guardian.stop()
 
 
 @pytest.mark.asyncio
-async def test_guardian_rejects_expired_approval(guardian_socket):
-    from datetime import datetime, timedelta, timezone
+async def test_legacy_approval_handler_rejects_even_well_formed_requests(guardian_socket):
     from elara.security.guardian import SecurityGuardian
 
     guardian = SecurityGuardian(
         GuardianConfig(socket_path=Path(guardian_socket), token="approval-test-token")
     )
-    expiry = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
-    with pytest.raises(ValueError, match="future timezone-aware"):
+    with pytest.raises(PermissionError, match="separately enrolled human approver"):
         await guardian._handle_provide_approval(
             "create",
-            {"command": "echo safe", "approved": True, "session_id": "s1",
-             "user_id": "u1", "expires_at": expiry},
+            {
+                "command": "echo safe",
+                "approved": True,
+                "session_id": "s1",
+                "user_id": "u1",
+            },
             guardian,
         )
+    assert guardian._approvals == {}
 
 
 @pytest.mark.asyncio
