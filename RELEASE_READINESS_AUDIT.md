@@ -196,3 +196,11 @@ A passing workflow is evidence only for the jobs and tests it actually ran. A fe
 - Added focused tests for cross-owner access denial, restart persistence, deletion cascade, input validation, and owner requirement in `tests/chat/test_repository.py`.
 - These commits add the persistence primitive only. The FastAPI endpoints, JWT-derived owner wiring, bounded history passed into `ElaraCore.process()`, browser conversation list/restore, and API-level cross-account tests are not yet implemented. Do not call chat persistence integrated or release-ready.
 - No GitHub Actions run was returned for the test commit at the time of this audit update; tests have not been represented as passing.
+
+
+### Authenticated conversation API integration (2026-12-08)
+- Added `src/elara/api/chat_routes.py` with authenticated list/create/read-messages/delete endpoints. Owner identity is derived from the validated JWT subject via `get_current_user`; no owner ID is accepted from the client.
+- Updated `POST /chat` to create or resolve an owner-scoped conversation, persist the user turn, pass prior stored turns as `conversation_history` to Core, persist the assistant response, and return `conversation_id`. Foreign conversation IDs return 404. Provider exceptions now return HTTP 503 rather than a false successful response.
+- Added API-level route tests for cross-account list/read/delete isolation and missing authentication in `tests/api/test_chat_conversation_routes.py`.
+- GitHub Actions did not return a workflow run for test commit `3272bf491bc960f7559184d14f0b2fbd832b03b3` at the time of this update. Runtime tests have not yet been verified by CI.
+- Remaining P0: browser UI must consume conversation list/create/history endpoints, preserve the returned conversation ID, and restore history after refresh. Need API tests for `POST /chat` ownership/history/provider failure and real browser acceptance. Do not mark family chat persistence release-ready yet.
