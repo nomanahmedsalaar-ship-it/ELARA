@@ -504,6 +504,7 @@
                   <li><button class="setting-category active" data-category="general" role="listitem"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 1 4.6 9a1.65 1.65 0 0 1 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 1-.33 1.82V9a1.65 1.65 0 0 1 1.51-1H9a2 2 0 0 1 2-2 2 2 0 0 1 2 2h.09a1.65 1.65 0 0 1 1 1.51 1.65 1.65 0 0 1 1.82.33l.06.06a2 2 0 0 0 2.83 0 2 2 0 0 0 0-2.83l.06-.06a1.65 1.65 0 0 1 .33-1.82V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 1 1 1.51 1.65 1.65 0 0 1 1.82.33l.06.06a2 2 0 0 0 2.83 0 2 2 0 0 0 0-2.83l.06-.06a1.65 1.65 0 0 0-.33-1.82 1.65 1.65 0 0 0-1.51-1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0 2.83l.06.06a1.65 1.65 0 0 0 .33 1.82V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09a1.65 1.65 0 0 0-1.51-1z"/></svg> General</button></li>
                   <li><button class="setting-category" data-category="appearance" role="listitem"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/></svg> Appearance</button></li>
                   <li><button class="setting-category" data-category="api" role="listitem"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="2"/><path d="M12 22V12M12 2V12M2 12H22"/></svg> API & Auth</button></li>
+                  <li><button class="setting-category" data-category="backups" role="listitem">Backups</button></li>
                   <li><button class="setting-category" data-category="notifications" role="listitem"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg> Notifications</button></li>
                   <li><button class="setting-category" data-category="shortcuts" role="listitem"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h12M6 12h10M6 16h8"/></svg> Keyboard Shortcuts</button></li>
                   <li><button class="setting-category" data-category="advanced" role="listitem"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg> Advanced</button></li>
@@ -758,6 +759,18 @@
                     <dt>API Version</dt><dd id="apiVersion">-</dd>
                   </dl>
                 </div>
+              <div class="settings-panel" id="settings-backups" role="tabpanel" aria-labelledby="cat-backups" hidden>
+                <h3>Google Drive Backup</h3>
+                <p class="setting-help">Connect the Google account linked to your ELARA profile. ELARA stores the refresh credential encrypted on this server and never sends it to the browser.</p>
+                <div class="setting-group">
+                  <div id="googleDriveBackupStatus" class="auth-status" role="status" aria-live="polite">Not checked</div>
+                  <div class="auth-actions">
+                    <button class="btn btn-primary" id="btnGoogleDriveConnect">Connect Google Drive</button>
+                    <button class="btn btn-secondary" id="btnGoogleDriveDisconnect" disabled>Disconnect</button>
+                  </div>
+                </div>
+                <p class="setting-help">Drive connection is being prepared. Encrypted backup upload, listing and restore are not available yet.</p>
+              </div>
               <div class="settings-panel" id="settings-admin-users" role="tabpanel" aria-labelledby="cat-admin-users" hidden>
                 <h3>Manage accounts</h3>
                 <p class="setting-help">Approve accounts, disable or re-enable access, and review safe deletion preparation. Preparation blocks access but does not erase personal data.</p>
