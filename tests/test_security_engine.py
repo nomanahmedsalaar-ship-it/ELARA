@@ -342,6 +342,43 @@ class TestCredentialVault:
         assert metadata["metadata"]["notes"] == "test"
         assert "key_version" in metadata
 
+    def test_unreadable_credential_does_not_look_missing(self, temp_vault):
+        """Wrong-key decryption must raise rather than masquerade as no credential."""
+        vault = temp_vault
+        vault.store_credential("https://example.com", "user", "secret")
+        entry = vault._entries["https://example.com|user"]
+        entry.encrypted_password = CryptoEngine(b"x" * 32).encrypt(b"secret")
+
+        with pytest.raises(ValueError, match="could not be decrypted"):
+            vault.retrieve_credential("https://example.com", "user")
+
+    def test_export_aborts_instead_of_silently_skipping_unreadable_credentials(
+        self, temp_vault
+    ):
+        vault = temp_vault
+        vault.store_credential("https://example.com", "user", "secret")
+        entry = vault._entries["https://example.com|user"]
+        entry.encrypted_password = CryptoEngine(b"x" * 32).encrypt(b"secret")
+
+        with pytest.raises(ValueError, match="export aborted"):
+            vault.export_credentials()
+
+    def test_rotation_aborts_before_changing_key_when_entry_is_unreadable(
+        self, temp_vault
+    ):
+        vault = temp_vault
+        vault.store_credential("https://example.com", "user", "secret")
+        original_key = vault.keyring_manager.ensure_master_key()
+        original_file = vault.vault_path.read_bytes()
+        entry = vault._entries["https://example.com|user"]
+        entry.encrypted_password = CryptoEngine(b"x" * 32).encrypt(b"secret")
+
+        with pytest.raises(ValueError, match="rotation aborted"):
+            vault.rotate_master_key(b"n" * 32)
+
+        assert vault.keyring_manager.ensure_master_key() == original_key
+        assert vault.vault_path.read_bytes() == original_file
+
 
 # =============================================================================
 # Migration Engine Tests
