@@ -138,7 +138,11 @@ class AccountProviderConfigStore:
         return exported
 
     def import_backup_config(
-        self, owner_id: str, configs: dict[str, dict[str, Any]]
+        self,
+        owner_id: str,
+        configs: dict[str, dict[str, Any]],
+        *,
+        _target_dir: str | Path | None = None,
     ) -> list[str]:
         """Atomically import validated provider configs into a fresh local vault.
 
@@ -159,7 +163,7 @@ class AccountProviderConfigStore:
             raise ValueError("Provider data root cannot be a symlink")
         if not validated:
             return []
-        account_dir = self._root / account_key
+        account_dir = Path(_target_dir) if _target_dir is not None else self._root / account_key
         if account_dir.is_symlink():
             raise ValueError("Provider account directory cannot be a symlink")
         account_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -188,7 +192,8 @@ class AccountProviderConfigStore:
             # Hard-link publication is atomic and fails if a destination
             # appeared concurrently; it never replaces another vault.
             os.link(staged_vault_path, destination)
-            self._vaults[account_key] = published_vault
+            if _target_dir is None:
+                self._vaults[account_key] = published_vault
             return sorted(validated)
         finally:
             shutil.rmtree(stage, ignore_errors=True)
