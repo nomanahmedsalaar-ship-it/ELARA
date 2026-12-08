@@ -135,17 +135,36 @@ class HumanApprovalAuthority:
     def enroll_approver(
         self, approver_id: str, public_key_bytes: bytes, allowed_users: set[str]
     ) -> None:
-        if not approver_id or not allowed_users:
-            raise ApprovalProtocolError("approver identity and user scope are required")
+        if (
+            not isinstance(approver_id, str)
+            or not approver_id.strip()
+            or not isinstance(allowed_users, set)
+            or not allowed_users
+            or any(not isinstance(user_id, str) or not user_id.strip() for user_id in allowed_users)
+        ):
+            raise ApprovalProtocolError("approver identity and non-empty user scope are required")
         try:
             key = Ed25519PublicKey.from_public_bytes(public_key_bytes)
         except (TypeError, ValueError) as exc:
             raise ApprovalProtocolError("invalid Ed25519 public key") from exc
         with self._lock:
+            if approver_id in self._approvers:
+                raise ApprovalProtocolError("approver identity is already enrolled")
+            self._audit({
+                "event": "human_approver_enrolled",
+                "approver_id": approver_id,
+                "user_scope_count": str(len(allowed_users)),
+            })
             self._approvers[approver_id] = (key, frozenset(allowed_users))
 
     def revoke_approver(self, approver_id: str) -> None:
         with self._lock:
+            if approver_id not in self._approvers:
+                return
+            self._audit({
+                "event": "human_approver_revoked",
+                "approver_id": approver_id,
+            })
             self._approvers.pop(approver_id, None)
 
     def create_challenge(
