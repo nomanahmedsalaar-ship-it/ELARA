@@ -106,7 +106,13 @@ def test_settings_loads_gemini_live_model(monkeypatch) -> None:
     assert settings.gemini_live_model == "live-test-model"
 
 
-def test_chat_returns_response(monkeypatch) -> None:
+def test_chat_returns_response_and_persists_turns(tmp_path, monkeypatch) -> None:
+    from elara.api import chat_routes
+    from elara.chat.repository import ConversationStore
+
+    store = ConversationStore(tmp_path / "chat.db")
+    monkeypatch.setattr(chat_routes, "_store", store)
+
     class FakeResponse:
         content = "Hello from ELARA"
         provider = "ollama"
@@ -115,7 +121,10 @@ def test_chat_returns_response(monkeypatch) -> None:
         def process(self, message: str, task_type: str, **kwargs):
             assert message == "Hello ELARA"
             assert task_type == "voice_chat"
-            assert kwargs == {"authenticated_user_id": "member@example.com"}
+            assert kwargs == {
+                "authenticated_user_id": "member@example.com",
+                "conversation_history": [],
+            }
             return FakeResponse()
 
     monkeypatch.setattr(
@@ -123,22 +132,21 @@ def test_chat_returns_response(monkeypatch) -> None:
         "get_current_user",
         lambda request: {"sub": "member@example.com", "role": "reader"},
     )
-    monkeypatch.setattr(
-        server,
-        "get_user_core",
-        lambda user_id: FakeCore(),
-    )
+    monkeypatch.setattr(server, "get_user_core", lambda user_id: FakeCore())
 
     response = server.chat(
-        server.ChatRequest(
-            message="Hello ELARA",
-            task_type="voice_chat",
-        ),
+        server.ChatRequest(message="Hello ELARA", task_type="voice_chat"),
         server.Request({"type": "http", "headers": []}),
     )
 
     assert response.content == "Hello from ELARA"
     assert response.provider == "ollama"
+    assert response.conversation_id
+    messages = store.list_messages("member@example.com", response.conversation_id)
+    assert [(item["role"], item["content"]) for item in messages] == [
+        ("user", "Hello ELARA"),
+        ("assistant", "Hello from ELARA"),
+    ]
 
 
 def test_chat_request_rejects_empty_message() -> None:
