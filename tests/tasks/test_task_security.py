@@ -477,3 +477,13 @@ class TestRecoveryScenarios(_StoreFixture):
             s2.close()
         except AttributeError:
             pass
+
+
+
+def test_task_store_constructor_defaults_to_platform_data_directory(tmp_path, monkeypatch):
+    from elara.paths import get_data_dir
+    from elara.tasks.repository import TaskStore
+
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path / "persistent"))
+    store = TaskStore()
+    assert store.db_path == get_data_dir() / "tasks.db"
