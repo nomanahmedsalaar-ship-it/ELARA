@@ -1,0 +1,150 @@
+# ELARA Release Readiness Audit
+
+**Audit date:** 2026-12-08  
+**Branch reviewed:** `main`  
+**Scope:** Broad product/release audit; this is not a claim of a complete line-by-line security review.
+
+## Executive decision
+
+**Status: NOT RELEASE READY.** The latest Guardian Security workflow and Core Runtime matrix (Ubuntu, Windows, macOS) passed on the reviewed revision. Those jobs validate selected test suites, not the full product or real-device installation.
+
+The following blockers should be resolved before a public stable release.
+
+## P0 — Release blockers
+
+### 1. No persistent guest/local identity flow
+
+Evidence:
+- `ui/scripts/auth.js` creates a blocking sign-in gate and offers only Google sign-up/sign-in plus OTP.
+- `src/elara/api/auth_routes.py` stores accounts in a SQLite table keyed by email; the reviewed routes expose email/password registration and login, but no browser guest identity bootstrap.
+- `src/elara/api/server.py` protects non-public routes with authenticated credentials.
+
+Impact:
+- A family member who does not use Google cannot simply open the Android browser and start a normal session through the current dashboard.
+- There is no verified persistent anonymous/local profile flow to keep that member's chats tied to a browser identity.
+
+Required:
+- Add a server-issued, high-entropy local profile identity and secure HttpOnly browser cookie.
+- Persist guest profiles and conversations under a stable opaque user ID, not an IP address or a client-chosen ID.
+- Keep guest profiles isolated from one another and from registered accounts.
+- Provide an optional account-link/upgrade path (Google or another recovery method) without losing history.
+- Explain browser-data loss/recovery limits in the UI; do not silently merge identities.
+- Test two browsers, two phones, cookie rotation/revocation, restart persistence, and cross-user access denial.
+
+### 2. First-run setup is not yet hands-off
+
+Evidence:
+- `src/elara/api/auth_routes.py::_get_jwt_secret` refuses to sign/verify tokens unless `ELARA_JWT_SECRET` is explicitly configured.
+- `docs/windows-home-server.md` asks the operator to set host, port and JWT secret manually, then run `elara start`.
+- `install.ps1` installs the package and launcher but does not provision a persistent server service or complete first-run configuration.
+
+Impact:
+- Installation does not yet deliver the appliance-like experience requested for a family home server.
+
+Required:
+- Generate and persist a cryptographically random JWT secret during first setup in a platform-appropriate private data directory.
+- Make setup idempotent and safe to rerun; never overwrite an existing secret or user database.
+- Provide one clear first-run path for admin/provider configuration, followed by a simple LAN-ready screen.
+- Do not require Google OAuth or SMTP to use local guest mode.
+- Add clean-install and upgrade tests.
+
+### 3. Data directory is not consistently provisioned
+
+Evidence:
+- `src/elara/api/auth_routes.py::_users_db_path` defaults to relative `data/auth_users.db` unless `ELARA_DATA_DIR` is set.
+- The reviewed installers do not establish a canonical persistent `ELARA_DATA_DIR` for the server.
+- Windows documentation describes logs under the user profile but does not establish the same canonical location for the auth database.
+
+Impact:
+- Data placement can depend on the process working directory, which is fragile for service startup, upgrades, shortcuts and recovery.
+
+Required:
+- Define one platform-specific application-data root and use it consistently for auth DB, sessions, conversations, provider config, WhatsApp state, backups and logs.
+- Keep runtime data outside the source checkout/virtual environment.
+- Add migration and backup/restore tests; uninstall must preserve user data unless the user explicitly chooses data deletion.
+
+## P1 — Must resolve or explicitly scope before stable release
+
+### 4. Automatic service lifecycle and recovery are incomplete
+
+Evidence:
+- `docs/windows-home-server.md` documents manual start/stop and notes that the current doctor includes a systemd check rather than a Windows service installer.
+- No verified Windows/macOS service installation, boot startup, restart policy or unattended recovery acceptance run was identified in the reviewed release path.
+
+Required:
+- Implement platform service adapters or clearly scope the first release to a supervised foreground process.
+- Test boot/start, crash recovery, clean shutdown, upgrade restart and stale PID cleanup on each supported OS.
+- Never claim 24/7 self-management until these tests pass.
+
+### 5. Release artifacts and release gating are incomplete
+
+Evidence:
+- `.github/workflows/release.yml` creates a Windows source ZIP and checksum.
+- The release workflow does not show a dependency on the full cross-platform test and installer workflows.
+- Linux/macOS source installation is tested in CI, but equivalent release artifacts/checksums are not produced by this release workflow.
+
+Required:
+- Make release creation depend on all required CI checks.
+- Publish clearly named platform/source artifacts and SHA-256 checksums for supported platforms.
+- Add a tagged-release smoke test that installs the exact artifact, starts the server, checks health, and exercises a minimal authenticated/guest flow.
+
+### 6. Guardian approval is not integrated end-to-end
+
+Evidence:
+- `src/elara/security/human_approval.py` documents an in-memory protocol core not wired into ToolDecisionRunner.
+- Controlled/restricted actions are deliberately blocked until the independent approver protocol is complete.
+
+Impact:
+- Terminal and controlled file operations remain unavailable. This is safer than a weak approval bypass, but capability limitations must be explicit.
+
+Required:
+- Keep controlled actions blocked until durable approver enrollment, signed action-bound approval, one-time consumption, durable audit and end-to-end tests are complete.
+- Alternatively, ship the first stable release with these capabilities clearly disabled and documented.
+
+### 7. Google OAuth/OTP deployment requirements need a polished optional path
+
+Evidence:
+- `src/elara/api/google_auth_routes.py` requires Google OAuth settings and SMTP configuration for email OTP.
+- `docs/google-oauth-setup.md` documents external Google Console and SMTP setup.
+- The dashboard implements OTP entry, but OAuth from another device requires a trusted HTTPS callback as described in the Windows pilot guide.
+
+Required:
+- Keep Google login optional for LAN guest use.
+- Make missing Google/SMTP configuration a clear optional-feature state, not a blocker to local use.
+- Provide a documented HTTPS deployment path and clear setup diagnostics.
+
+## P2 — Quality and operational readiness
+
+### 8. Python/runtime support is narrow
+
+Evidence:
+- `pyproject.toml` requires Python `>=3.14,<3.15`; installers enforce Python 3.14.
+
+Required:
+- Either test and support the declared runtime consistently, or broaden the supported range only after full dependency and OS matrix tests.
+- Document minimum RAM/disk expectations and a lightweight mode for modest home hardware.
+
+### 9. Full release acceptance is not yet evidenced
+
+Evidence:
+- `docs/windows-home-server.md` explicitly says its checklist is a manual pilot and not proof of live testing on every Windows machine.
+- Current passing CI workflows cover selected automated suites, not the complete browser, provider, WhatsApp, backup/restore and real-network journey.
+
+Required:
+- Run the documented clean-install acceptance checklist on a real Windows PC and one Linux/macOS host.
+- Test Android browser at common phone viewport sizes on the same Wi-Fi.
+- Verify two family members, guest + registered identity, provider sharing, chat isolation, restart persistence, backup/restore and network loss/recovery.
+- Keep a dated evidence report with exact OS/runtime versions and sanitized logs.
+
+## Release sequence
+
+1. **Foundation:** canonical data directory, generated persistent secrets, idempotent first-run setup.
+2. **Family access:** guest/local identity, private profile storage, optional Google account linking, Android browser UX.
+3. **Reliability:** service lifecycle, health monitoring, recovery, safe updates/rollback and backup/restore.
+4. **Capability scope:** complete Guardian integration or explicitly disable restricted tools in the stable release.
+5. **Release engineering:** cross-platform test gates, platform artifacts/checksums, tagged artifact smoke tests.
+6. **Real-device acceptance:** Windows home-server pilot plus Android LAN browser and at least one additional OS.
+
+## Evidence discipline
+
+A passing workflow is evidence only for the jobs and tests it actually ran. A feature is not marked release-ready until implementation, automated tests, failure-path tests, documentation and the relevant real-device acceptance evidence exist.
