@@ -144,6 +144,9 @@ def test_admin_can_backup_and_restore_only_central_provider_config(monkeypatch, 
 
     target_root = tmp_path / "target"
     target_store = central_store(target_root, tmp_path / "target-keyring")
+    from elara.providers.account_config import CENTRAL_PROVIDER_OWNER
+    central_key = target_store._store._account_key(CENTRAL_PROVIDER_OWNER)
+    target_store._store._vaults[central_key] = object()
     target_app = FastAPI()
     cache_invalidations = []
     register_routes(
@@ -162,6 +165,7 @@ def test_admin_can_backup_and_restore_only_central_provider_config(monkeypatch, 
 
     assert restored.status_code == 200
     assert restored.json()["providers_restored"] == ["gemini"]
+    assert central_key not in target_store._store._vaults
     assert target_store.get_provider("gemini") == {
         "api_key": "central-portable-secret",
         "model": "gemini-2.5-flash",
