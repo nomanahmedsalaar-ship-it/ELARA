@@ -22,17 +22,16 @@ git --version
 
 The current package requires Python 3.14.x.
 
-## 2. Set the server and signing secret
+## 2. Server settings and persistent identity secret
 
-For a one-session test, set these values in the same PowerShell window before starting ELARA:
+The default server listens on `0.0.0.0:8000`, so devices on the same LAN can connect. You can override the host or port for a special setup:
 
 ```powershell
 $env:ELARA_HOST = "0.0.0.0"
 $env:ELARA_PORT = "8000"
-$env:ELARA_JWT_SECRET = python -c "import secrets; print(secrets.token_urlsafe(48))"
 ```
 
-ELARA requires an explicit `ELARA_JWT_SECRET`; it will not start authenticated sessions without one. Keep this secret private and do not paste it into chats, screenshots, or source control. If you restart PowerShell, set the variables again. For a persistent home server, store the secret in a secure local secret manager and configure the server process to load it at startup; do not use a shared Windows account.
+ELARA now creates a random JWT signing secret automatically on first authenticated use and stores it in its persistent application-data directory (normally `%LOCALAPPDATA%\\ELARA\\jwt_secret.key`). It reuses the same secret after restart; do not delete this file or share it. Back it up together with ELARA's user data. An explicitly configured `ELARA_JWT_SECRET` still takes precedence for managed deployments.
 
 ## 3. Start ELARA
 
@@ -80,7 +79,7 @@ elara stop
 elara start
 ```
 
-Keep the PowerShell environment values available to the process each time it starts. If the server fails, inspect the ELARA server log under `%USERPROFILE%\.elara\logs\` and check whether port 8000 is already in use:
+Keep any custom host/port environment values available to the process each time it starts. The generated JWT secret is persistent and does not need to be recreated. If the server fails, inspect the ELARA server log under `%USERPROFILE%\.elara\logs\` and check whether port 8000 is already in use:
 
 ```powershell
 Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue
