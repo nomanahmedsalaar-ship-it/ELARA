@@ -115,7 +115,21 @@ Required:
 
 ## P2 — Quality and operational readiness
 
-### 8. Python/runtime support is narrow
+### 8. WhatsApp self-chat is a Google-account-only capability
+
+Product requirement confirmed on 2026-12-08:
+- WhatsApp self-chat pairing and all WhatsApp-specific features (QR pairing/reconnect, inbound voice notes and voice replies) are available only to users authenticated with a linked Google account.
+- Guest/local users can continue using normal ELARA features, but must not be able to pair WhatsApp or call WhatsApp APIs.
+- Linking a guest profile to Google must preserve the existing profile and conversation history; WhatsApp access becomes available after the account link is successfully verified.
+- Each Google user must have a separate WhatsApp session and private state.
+
+Required implementation and acceptance:
+- Enforce the entitlement on the server/API and WhatsApp worker boundary; hiding dashboard controls alone is insufficient.
+- Return a clear authorization response for guest attempts and do not create QR codes, sessions or background WhatsApp connections for guests.
+- Test guest denial across every WhatsApp endpoint/action, Google-user pairing, session isolation between two Google users, and guest-to-Google linking without data loss.
+- Document that Google sign-in is required specifically for WhatsApp, not for ordinary local ELARA use.
+
+### 9. Python/runtime support is narrow
 
 Evidence:
 - `pyproject.toml` requires Python `>=3.14,<3.15`; installers enforce Python 3.14.
