@@ -298,3 +298,14 @@ A passing workflow is evidence only for the jobs and tests it actually ran. A fe
 - Added `PORTABLE_BACKUP_DESIGN.md` (commit `1abfb1592a9747c0d9a0613b17786a97f68fd355`). Decision: never export or copy the source machine's master key, OS keyring entry, fallback salt, or machine-bound key material. Portable provider backup must decrypt only the authenticated member's provider configs into the passphrase-encrypted archive, then re-encrypt them using the destination installation's local key on restore.
 - The design excludes central provider config from member backups; it also requires live WhatsApp session secrets to be excluded until a separate tested re-pair/restore flow exists. It specifies all-or-nothing validation/restore and cross-platform plus real second-machine tests.
 - This is a design document only. The current archive still copies raw per-user `providers.vault` ciphertext and is not a complete cross-machine provider restore. Do not mark portable provider backup complete or release-ready.
+
+
+### Portable provider backup integration (2026-12-08)
+
+- API Security run #458 passed for the initial provider-store import/export primitives: https://github.com/nomanahmedsalaar-ship-it/ELARA/actions/runs/48008729420. Core run #273 has Ubuntu and Windows test steps passing; macOS remained queued at last inspection: https://github.com/nomanahmedsalaar-ship-it/ELARA/actions/runs/48008729467.
+- Implemented format-2 encrypted account archive integration on `main`: provider configs are decrypted from the authenticated account's per-user provider vault and stored only as a dedicated member inside the outer passphrase-encrypted archive; raw `providers.vault` is excluded. Restore validates the provider map and stages a fresh provider vault encrypted under the destination machine's local key before publishing account data.
+- Live WhatsApp directories are excluded from portable archive; restore response includes `whatsapp_repair_required`. Legacy archives containing raw machine-bound `providers.vault` or WhatsApp state are rejected rather than silently restoring unusable session/key material.
+- Central provider configuration remains excluded from member backups. Admin-wide central backup remains a separate, not-yet-implemented feature.
+- New tests cover different source/destination master keys, credential recovery, exclusion of raw vault ciphertext and WhatsApp session bytes, and aborting backup when provider decryption fails.
+- Relevant commits: `477ba0c`, `c14338c`, `99c46d2`, `fe7dc2c`, `bd58284`, documentation `8f207fb`.
+- Latest integration commits have not yet been verified by CI. This is initial implementation, not release acceptance. Still required: full failure injection/rollback tests, archive manifest compatibility review, atomic directory publication review, API-level portable restore test, Windows/macOS CI, and real second-machine acceptance.
