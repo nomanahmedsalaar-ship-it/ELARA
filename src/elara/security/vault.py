@@ -307,7 +307,12 @@ class CredentialVault:
                     "username": username,
                     "error": str(e),
                 })
-                return None
+                # A decryption failure is not equivalent to an absent
+                # credential. Fail closed so callers cannot silently treat
+                # an unreadable vault as an unconfigured provider.
+                raise ValueError(
+                    "Stored credential could not be decrypted; preserve the vault and key material"
+                ) from e
     
     def delete_credential(self, site: str, username: str) -> bool:
         """
@@ -392,33 +397,49 @@ class CredentialVault:
             old_engine = self._get_crypto_engine()
             new_engine = CryptoEngine(new_master_key)
             
-            reencrypted = 0
+            # Decrypt every entry before changing either the vault or keyring.
+            # If one entry is unreadable, abort without partially rotating keys.
+            plaintext_entries: dict[str, bytes] = {}
             for key, entry in self._entries.items():
                 try:
-                    # Decrypt with old key
-                    plaintext = old_engine.decrypt(entry.encrypted_password)
-                    # Re-encrypt with new key
-                    new_encrypted = new_engine.encrypt(plaintext)
-                    # Update entry
-                    entry.encrypted_password = new_encrypted
-                    entry.key_version += 1
-                    reencrypted += 1
-                except Exception as e:
+                    plaintext_entries[key] = old_engine.decrypt(entry.encrypted_password)
+                except Exception as exc:
                     self._audit("credential_rotate_failed", {
                         "site": entry.credential.site,
                         "username": entry.credential.username,
-                        "error": str(e),
+                        "error": str(exc),
                     })
-                    # Keep old encryption for this entry
-                    continue
-            
-            # Update master key in keyring
+                    raise ValueError(
+                        "Master-key rotation aborted: at least one credential could not be decrypted"
+                    ) from exc
+
+            rotated_entries: dict[str, VaultEntry] = {}
+            for key, entry in self._entries.items():
+                rotated_entries[key] = VaultEntry(
+                    credential=entry.credential,
+                    encrypted_password=new_engine.encrypt(plaintext_entries[key]),
+                    key_version=entry.key_version + 1,
+                )
+            reencrypted = len(rotated_entries)
+
+            # Update master key in keyring only after all entries were re-encrypted.
+            previous_master_key = self._master_key or self.keyring_manager.ensure_master_key()
             self.keyring_manager.set_master_key(new_master_key)
+            self._master_key_before_rotation = previous_master_key
             self._master_key = new_master_key
             self._crypto_engine = new_engine
             
             # Save vault with new encryption
-            self._save_vault()
+            previous_entries = self._entries
+            self._entries = rotated_entries
+            try:
+                self._save_vault()
+            except Exception:
+                self._entries = previous_entries
+                # Restore the prior key when persistence of the rotated vault
+                # fails, so the on-disk vault remains readable.
+                self.keyring_manager.set_master_key(self._master_key_before_rotation)
+                raise
             
             self._audit("master_key_rotate", {
                 "reencrypted_count": reencrypted,
@@ -463,9 +484,12 @@ class CredentialVault:
                         "password": plaintext.decode(),
                         "metadata": entry.credential.metadata,
                     })
-                except Exception:
-                    # Skip entries that can't be decrypted
-                    continue
+                except Exception as exc:
+                    # Never produce a partial backup/export when any entry
+                    # cannot be decrypted; that would silently omit secrets.
+                    raise ValueError(
+                        "Credential export aborted because a stored entry could not be decrypted"
+                    ) from exc
             
             self._audit("credential_export", {"count": len(result)})
             return result
