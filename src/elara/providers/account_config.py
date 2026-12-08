@@ -267,9 +267,7 @@ class CentralProviderConfigStore:
             default_provider=default_provider,
         )
         user_key = hashlib.sha256(str(user_id).strip().lower().encode("utf-8")).hexdigest()
-        data_dir = Path(
-            os.environ.get("ELARA_DATA_DIR", "data")
-        ).expanduser()
+        data_dir = get_data_dir()
         user_dir = data_dir / "users" / user_key
         user_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         try:
