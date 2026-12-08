@@ -204,3 +204,11 @@ A passing workflow is evidence only for the jobs and tests it actually ran. A fe
 - Added API-level route tests for cross-account list/read/delete isolation and missing authentication in `tests/api/test_chat_conversation_routes.py`.
 - GitHub Actions did not return a workflow run for test commit `3272bf491bc960f7559184d14f0b2fbd832b03b3` at the time of this update. Runtime tests have not yet been verified by CI.
 - Remaining P0: browser UI must consume conversation list/create/history endpoints, preserve the returned conversation ID, and restore history after refresh. Need API tests for `POST /chat` ownership/history/provider failure and real browser acceptance. Do not mark family chat persistence release-ready yet.
+
+
+### Browser chat UI integration (2026-12-08)
+- `ui/scripts/api.js` now exposes conversation list/create/read/delete methods and sends `conversation_id` with each `/chat` turn.
+- Active dashboard entry point is `ui/scripts/main.js` (not the older `app.js`). Chat panel now loads the user's conversation list, restores the newest conversation on entry, opens prior conversations, starts new conversations, refreshes stored messages after each reply, and supports deleting all of the current user's conversations.
+- Added conversation route/repository tests to the API security workflow trigger and pytest command. This was necessary because the prior workflow did not include the new test files.
+- Workflow run #428 (run ID `48003661242`) was observed in progress after the CI change; no passing result is claimed yet. The earlier run #427 was cancelled while a newer run superseded it.
+- Still required: confirm CI passes, add end-to-end tests for `POST /chat` history/ownership/provider failure, test browser refresh and multi-account separation on a real device, and address pending legacy-data migration before public release.
