@@ -145,7 +145,11 @@ def test_admin_can_backup_and_restore_only_central_provider_config(monkeypatch, 
     target_root = tmp_path / "target"
     target_store = central_store(target_root, tmp_path / "target-keyring")
     target_app = FastAPI()
-    register_routes(target_app, target_store)
+    cache_invalidations = []
+    register_routes(
+        target_app, target_store,
+        on_change=lambda: cache_invalidations.append("cleared"),
+    )
     target_client = TestClient(target_app)
     restored = target_client.post(
         "/v1/admin/backup/central-provider/restore",
@@ -162,6 +166,7 @@ def test_admin_can_backup_and_restore_only_central_provider_config(monkeypatch, 
         "api_key": "central-portable-secret",
         "model": "gemini-2.5-flash",
     }
+    assert cache_invalidations == ["cleared"]
 
 
 def test_central_provider_restore_rejects_member_account_archive(monkeypatch, tmp_path):
