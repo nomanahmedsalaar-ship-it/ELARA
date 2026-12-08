@@ -32,6 +32,7 @@ def test_google_verified_flag_defaults_off_and_is_persisted(tmp_path, monkeypatc
 
 def test_google_verified_flag_is_not_granted_to_unapproved_accounts(tmp_path, monkeypatch):
     monkeypatch.setattr(auth_routes, "_users_db_path", lambda: tmp_path / "users.db")
+    auth_routes._get_or_create_google_user("first-admin@example.test", "Admin")
     user = auth_routes._get_or_create_google_user("pending@example.test", "Pending")
     assert user["google_verified"] == 1
     assert auth_routes.is_google_verified_user("pending@example.test") is False
