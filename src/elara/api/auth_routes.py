@@ -92,8 +92,16 @@ def _connect_users_db() -> sqlite3.Connection:
             guest_id TEXT PRIMARY KEY,
             name TEXT NOT NULL,
             created_at TEXT NOT NULL,
-            token_version INTEGER NOT NULL DEFAULT 0
+            token_version INTEGER NOT NULL DEFAULT 0,
+            linked_google_email TEXT
         )"""
+    )
+    guest_columns = {row["name"] for row in connection.execute("PRAGMA table_info(guest_identities)").fetchall()}
+    if "linked_google_email" not in guest_columns:
+        connection.execute("ALTER TABLE guest_identities ADD COLUMN linked_google_email TEXT")
+    connection.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_guest_linked_google_email "
+        "ON guest_identities(linked_google_email) WHERE linked_google_email IS NOT NULL"
     )
     connection.execute(
         """CREATE TABLE IF NOT EXISTS users (
@@ -122,16 +130,19 @@ def _connect_users_db() -> sqlite3.Connection:
 
 
 
-def is_google_verified_user(email: str) -> bool:
-    """Return whether this account completed the verified Google OAuth + OTP flow."""
-    normalized = str(email or "").strip().lower()
+def is_google_verified_user(identity: str) -> bool:
+    """Return whether an email or linked stable guest identity has an approved Google account."""
+    normalized = str(identity or "").strip().lower()
     if not normalized:
         return False
     connection = _connect_users_db()
     try:
         row = connection.execute(
-            "SELECT google_verified, account_status FROM users WHERE email=? COLLATE NOCASE",
-            (normalized,),
+            """SELECT u.google_verified, u.account_status
+               FROM users u
+               LEFT JOIN guest_identities g ON g.linked_google_email=u.email
+               WHERE u.email=? COLLATE NOCASE OR g.guest_id=?""",
+            (normalized, identity),
         ).fetchone()
         return bool(row and row["google_verified"] and row["account_status"] == "approved")
     finally:
@@ -525,24 +536,39 @@ def _create_guest_access_token(guest_id: str) -> str:
 
 def _create_access_token(email: str, role: str) -> str:
     from jose import jwt
-    token_version = 0
+    normalized = email.strip().lower()
     connection = _connect_users_db()
     try:
-        row = connection.execute(
+        user = connection.execute(
             "SELECT token_version FROM users WHERE email=? COLLATE NOCASE",
-            (email.strip().lower(),),
+            (normalized,),
         ).fetchone()
-        if row is not None:
-            token_version = int(row["token_version"])
+        linked_guest = connection.execute(
+            "SELECT guest_id, token_version FROM guest_identities WHERE linked_google_email=? COLLATE NOCASE",
+            (normalized,),
+        ).fetchone()
     finally:
         connection.close()
-    payload = {
-        "sub": email,
-        "role": role,
-        "ver": token_version,
-        "iat": int(time.time()),
-        "exp": int(time.time()) + (7 * 24 * 60 * 60),  # 7 days
-    }
+    now = int(time.time())
+    if linked_guest is not None:
+        payload = {
+            "sub": linked_guest["guest_id"],
+            "email": normalized,
+            "role": role,
+            "identity_type": "guest_linked",
+            "ver": int(linked_guest["token_version"]),
+            "uver": int(user["token_version"]) if user else 0,
+            "iat": now,
+            "exp": now + (7 * 24 * 60 * 60),
+        }
+    else:
+        payload = {
+            "sub": normalized,
+            "role": role,
+            "ver": int(user["token_version"]) if user else 0,
+            "iat": now,
+            "exp": now + (7 * 24 * 60 * 60),
+        }
     return jwt.encode(payload, _get_jwt_secret(), algorithm="HS256")
 
 
@@ -586,6 +612,7 @@ class UserResponse(BaseModel):
     name: str
     role: str
     created_at: str
+    identity_type: str = "google"
 
 
 class ChangePasswordRequest(BaseModel):
@@ -619,20 +646,36 @@ def validate_active_user_claims(claims: dict[str, Any]) -> dict[str, Any]:
     subject = str(claims.get("sub", "")).strip()
     if not subject:
         raise HTTPException(status_code=401, detail="Invalid token: missing subject")
-    if identity_type == "guest":
+    if identity_type in {"guest", "guest_linked"}:
         connection = _connect_users_db()
         try:
             guest = connection.execute(
-                "SELECT token_version FROM guest_identities WHERE guest_id=?",
+                "SELECT token_version, linked_google_email FROM guest_identities WHERE guest_id=?",
                 (subject,),
             ).fetchone()
+            if guest is None:
+                raise HTTPException(status_code=401, detail="Guest identity no longer exists")
+            if int(claims.get("ver", 0)) != int(guest["token_version"]):
+                raise HTTPException(status_code=401, detail="This ELARA guest session has been revoked")
+            if identity_type == "guest":
+                return {**claims, "sub": subject, "role": "reader", "identity_type": "guest"}
+            email = str(claims.get("email", "")).strip().lower()
+            if not email or email != str(guest["linked_google_email"] or "").lower():
+                raise HTTPException(status_code=401, detail="Linked Google identity does not match this guest")
+            user = connection.execute(
+                "SELECT role, account_status, token_version, google_verified FROM users WHERE email=? COLLATE NOCASE",
+                (email,),
+            ).fetchone()
+            if user is None or not user["google_verified"] or user["account_status"] != "approved":
+                raise HTTPException(status_code=403, detail="Linked Google account is not active")
+            if int(claims.get("uver", -1)) != int(user["token_version"]):
+                raise HTTPException(status_code=401, detail="Linked Google account session has been revoked")
+            return {
+                **claims, "sub": subject, "email": email,
+                "role": user["role"], "identity_type": "guest_linked",
+            }
         finally:
             connection.close()
-        if guest is None:
-            raise HTTPException(status_code=401, detail="Guest identity no longer exists")
-        if int(claims.get("ver", 0)) != int(guest["token_version"]):
-            raise HTTPException(status_code=401, detail="This ELARA guest session has been revoked")
-        return {**claims, "sub": subject, "role": "reader", "identity_type": "guest"}
     email = subject.lower()
     connection = _connect_users_db()
     try:
@@ -759,7 +802,7 @@ def get_current_identity(request: Request) -> dict | None:
     try:
         claims = _decode_access_token(token)
         return {
-            "type": "guest" if claims.get("identity_type") == "guest" else "user",
+            "type": "guest" if claims.get("identity_type") in {"guest", "guest_linked"} else "user",
             "id": claims.get("sub", ""),
             "session": claims.get("sid", ""),
             "role": claims.get("role", ""),
@@ -958,22 +1001,30 @@ def register_routes(app: FastAPI) -> None:
                 detail="Missing authorization token",
             )
         claims = validate_active_user_claims(_decode_access_token(token))
-        if claims.get("identity_type") == "guest":
+        if claims.get("identity_type") in {"guest", "guest_linked"}:
             connection = _connect_users_db()
             try:
                 guest = connection.execute(
-                    "SELECT guest_id, name, created_at FROM guest_identities WHERE guest_id=?",
+                    "SELECT guest_id, name, created_at, linked_google_email FROM guest_identities WHERE guest_id=?",
                     (claims["sub"],),
                 ).fetchone()
+                linked_user = None
+                if guest and guest["linked_google_email"]:
+                    linked_user = connection.execute(
+                        "SELECT name, role FROM users WHERE email=? COLLATE NOCASE",
+                        (guest["linked_google_email"],),
+                    ).fetchone()
             finally:
                 connection.close()
             if guest is None:
                 raise HTTPException(status_code=404, detail="Guest identity not found")
+            linked = claims.get("identity_type") == "guest_linked"
             return UserResponse(
-                email=f"guest-{guest['guest_id']}@local.elara",
-                name=guest["name"],
-                role="reader",
+                email=(guest["linked_google_email"] if linked else f"guest-{guest['guest_id']}@local.elara"),
+                name=(linked_user["name"] if linked and linked_user else guest["name"]),
+                role=(claims["role"] if linked else "reader"),
                 created_at=guest["created_at"],
+                identity_type=("guest_linked" if linked else "guest"),
             )
         email = claims.get("sub", "")
         _ensure_users_loaded()
