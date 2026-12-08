@@ -48,6 +48,7 @@ def test_skill_management_is_admin_only(tmp_path, monkeypatch):
     else:
         assert client.delete("/v1/skills/linked-skill").status_code == 400
         assert sentinel.read_text(encoding="utf-8") == "preserve"
+        assert "linked-skill" not in {item["id"] for item in client.get("/v1/skills").json()["skills"]}
 
 
 def test_shared_improvement_log_and_rollback_are_admin_only(monkeypatch):
