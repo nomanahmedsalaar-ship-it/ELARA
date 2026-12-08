@@ -13,6 +13,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from elara.paths import get_data_dir
 from elara.security.keyring import create_keyring_manager
 from elara.security.vault import CredentialVault
 
@@ -29,11 +30,7 @@ class AccountProviderConfigStore:
         *,
         vault_factory=None,
     ) -> None:
-        root = Path(
-            data_dir
-            if data_dir is not None
-            else os.environ.get("ELARA_DATA_DIR", "data")
-        ).expanduser()
+        root = Path(data_dir).expanduser() if data_dir is not None else get_data_dir()
         self._root = root / "users"
         self._vault_factory = vault_factory or self._create_vault
         self._vaults: dict[str, CredentialVault] = {}
