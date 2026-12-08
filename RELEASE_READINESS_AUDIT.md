@@ -325,3 +325,10 @@ A passing workflow is evidence only for the jobs and tests it actually ran. A fe
 - Added an authenticated API-level test for downloading/restoring provider credentials with distinct source/destination keyrings. Added 64 KiB provider-config archive limit and corrected archive entry count for manifest + provider member. Backup inventory now reports provider names and WhatsApp re-pair requirement, while file/byte totals exclude machine-bound vault and WhatsApp directories.
 - Latest CI for these final follow-up changes is run #468 and remains in progress: https://github.com/nomanahmedsalaar-ship-it/ELARA/actions/runs/48009697314.
 - Portable backup integration is still not release-accepted until #468 passes, failure-injection/rollback tests are added, atomic directory publication is reviewed, and a real second-machine restore is performed.
+
+
+### Portable restore rollback test and cross-platform gate (2026-12-08)
+
+- API Security run #469 passed after adding injected provider-import failure coverage; the restore test confirms staged account files are removed and no partial account directory is published: https://github.com/nomanahmedsalaar-ship-it/ELARA/actions/runs/48009828531.
+- Added `tests/security/test_account_backup.py` to the Core Runtime matrix on Ubuntu, Windows and macOS, including push/PR path filters. Run #276 is now queued/in progress: https://github.com/nomanahmedsalaar-ship-it/ELARA/actions/runs/48009908020.
+- This extends platform verification to the archive/restore implementation itself; the earlier #275 success covered provider-store portability but not the account archive tests.
