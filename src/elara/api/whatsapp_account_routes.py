@@ -25,6 +25,9 @@ def _owner(request: Request) -> str:
     owner_id = str(claims.get("sub") or "").strip()
     if not owner_id:
         raise HTTPException(status_code=401, detail="Authenticated account required")
+    from elara.api.auth_routes import is_google_verified_user
+    if not is_google_verified_user(owner_id):
+        raise HTTPException(status_code=403, detail="WhatsApp self-chat requires a verified Google account")
     return owner_id
 
 
