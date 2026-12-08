@@ -27,11 +27,10 @@ Still required before release:
 - End-to-end tests proving chats, memories, tasks, providers and other stores remain isolated and are migrated atomically during linking.
 - Android browser real-device acceptance and documentation of guest recovery limitations.
 
-### 2. First-run setup
 ### 2. First-run setup is not yet hands-off
 
 Evidence:
-- `src/elara/api/auth_routes.py::_get_jwt_secret` refuses to sign/verify tokens unless `ELARA_JWT_SECRET` is explicitly configured.
+- JWT secret provisioning is now automatic and persistent; remaining first-run work includes provider setup, service lifecycle and complete onboarding.
 - `docs/windows-home-server.md` asks the operator to set host, port and JWT secret manually, then run `elara start`.
 - `install.ps1` installs the package and launcher but does not provision a persistent server service or complete first-run configuration.
 
