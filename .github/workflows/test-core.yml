@@ -22,7 +22,8 @@ on:
       - "tests/test_whatsapp_account_runtime.py"
       - "tests/test_whatsapp_recovery.py"
       - "tests/test_whatsapp_live_readiness.py"
-      - "tests/test_whatsapp_voice_worker.py tests/test_cli_lifecycle.py"
+      - "tests/test_whatsapp_voice_worker.py"
+      - "tests/test_cli_lifecycle.py"
       - "tests/test_account_provider_config.py"
       - "src/elara/sessions/**"
       - "tests/test_memory.py"
@@ -32,7 +33,6 @@ on:
       - "install.sh"
       - "pyproject.toml"
       - "src/elara/cli/lifecycle.py"
-      - "tests/test_cli_lifecycle.py"
       - ".github/workflows/test-core.yml"
       - ".github/workflows/test-installer.yml"
   pull_request:
@@ -91,10 +91,10 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ".[whatsapp]"
           python -m pip install pytest pytest-asyncio
-      - name: Run memory, provider, and session tests
+      - name: Run memory, provider, session, WhatsApp, and lifecycle tests
         env:
           PYTHONPATH: src
-        run: python -m pytest -q tests/test_memory.py tests/test_provider_router.py tests/test_provider_factory.py tests/test_sessions.py tests/test_whatsapp_account_runtime.py tests/test_whatsapp_recovery.py tests/test_whatsapp_live_readiness.py tests/test_account_provider_config.py tests/test_whatsapp_voice_worker.py
+        run: python -m pytest -q tests/test_memory.py tests/test_provider_router.py tests/test_provider_factory.py tests/test_sessions.py tests/test_whatsapp_account_runtime.py tests/test_whatsapp_recovery.py tests/test_whatsapp_live_readiness.py tests/test_account_provider_config.py tests/test_whatsapp_voice_worker.py tests/test_cli_lifecycle.py
       - name: Test macOS installer
         if: runner.os == 'macOS'
         env:
