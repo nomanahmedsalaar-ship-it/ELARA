@@ -71,6 +71,8 @@ elara doctor
 
 Then use the browser dashboard to create the first account and configure the central AI provider as administrator. The first account is the initial administrator; later accounts must follow the configured approval flow.
 
+**Windows doctor note:** `elara doctor` currently includes a systemd service check and placeholder provider checks. On Windows, a service-registration warning and “provider not checked” warnings are expected; this command is a diagnostic snapshot, not a Windows service installer or a live provider connectivity test.
+
 ## 6. Stop and restart
 
 ```powershell
