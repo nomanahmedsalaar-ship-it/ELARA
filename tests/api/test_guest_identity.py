@@ -1,6 +1,8 @@
 """Persistent local guest identity and session isolation tests."""
 from __future__ import annotations
 
+import hashlib
+
 import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
