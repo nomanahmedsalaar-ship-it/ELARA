@@ -33,30 +33,35 @@ _VAULTS: dict[str, CredentialVault] = {}
 _VAULTS_LOCK = threading.RLock()
 
 
-def _owner_email(claims: dict) -> str:
-    """Resolve the verified Google identity associated with this ELARA account."""
-    owner_id = str(claims.get("sub") or "").strip()
+def _verified_google_email(owner_id: str) -> str:
+    """Resolve the current approved Google identity from the persistent account store."""
     if not owner_id or not auth_routes.is_google_verified_user(owner_id):
         raise HTTPException(
             status_code=403,
             detail="Google Drive backup requires an approved, Google-verified account",
         )
-    identity_type = str(claims.get("identity_type", "google"))
-    if identity_type in {"guest", "guest_linked"}:
-        connection = auth_routes._connect_users_db()
-        try:
+    connection = auth_routes._connect_users_db()
+    try:
+        row = connection.execute(
+            "SELECT email FROM users WHERE email=? COLLATE NOCASE",
+            (owner_id,),
+        ).fetchone()
+        if row is None:
             row = connection.execute(
-                "SELECT linked_google_email FROM guest_identities WHERE guest_id=?",
+                "SELECT linked_google_email AS email FROM guest_identities WHERE guest_id=?",
                 (owner_id,),
             ).fetchone()
-        finally:
-            connection.close()
-        email = str(row["linked_google_email"] or "").strip().lower() if row else ""
-    else:
-        email = str(claims.get("email") or owner_id).strip().lower()
+    finally:
+        connection.close()
+    email = str(row["email"] or "").strip().lower() if row else ""
     if not email:
         raise HTTPException(status_code=403, detail="A linked Google account is required for Drive backup")
     return email
+
+
+def _owner_email(claims: dict) -> str:
+    """Resolve the verified Google identity associated with this ELARA account."""
+    return _verified_google_email(str(claims.get("sub") or "").strip())
 
 
 def _token_vault(owner_id: str) -> CredentialVault:
@@ -239,6 +244,10 @@ def register_routes(app: FastAPI) -> None:
         owner_id, expected_email = _consume_state(
             state, request.cookies.get(_STATE_COOKIE, "")
         )
+        # Re-check approval and account-to-Google binding at callback time; an
+        # account may have been disabled or unlinked during the OAuth round trip.
+        if not hmac.compare_digest(_verified_google_email(owner_id), expected_email):
+            raise HTTPException(status_code=403, detail="Google identity binding changed during authorization")
         client_id = _required_env("ELARA_GOOGLE_CLIENT_ID")
         client_secret = _required_env("ELARA_GOOGLE_CLIENT_SECRET")
         redirect_uri = _required_env("ELARA_GOOGLE_DRIVE_REDIRECT_URI")
@@ -285,4 +294,4 @@ def register_routes(app: FastAPI) -> None:
         claims = get_current_user(request)
         _owner_email(claims)
         deleted = _delete_refresh_token(str(claims["sub"]))
-        return {"disconnected": deleted or True}
+        return {"disconnected": True}
