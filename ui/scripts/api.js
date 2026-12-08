@@ -87,8 +87,18 @@
     status() { return this.get("/status"); }          // GET /status (public)
 
     // ── Chat ───────────────────────────────────────────────────────────
-    chat({ message, context = "" }) {
-      return this.post("/chat", { body: { message, context } });
+    chat({ message, conversation_id = null, context = "" }) {
+      return this.post("/chat", { body: { message, conversation_id, context } });
+    }
+    listConversations() { return this.get("/v1/conversations"); }
+    createConversation(title = "New conversation") {
+      return this.post("/v1/conversations", { body: { title } });
+    }
+    getConversationMessages(id) {
+      return this.get("/v1/conversations/" + encodeURIComponent(id) + "/messages");
+    }
+    deleteConversation(id) {
+      return this.delete("/v1/conversations/" + encodeURIComponent(id));
     }
 
     // ── Agents ─────────────────────────────────────────────────────────
