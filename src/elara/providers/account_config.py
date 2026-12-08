@@ -91,6 +91,12 @@ class AccountProviderConfigStore:
                 self._vaults[account_key] = vault
             return vault
 
+    def invalidate_owner_cache(self, owner_id: str) -> None:
+        """Drop a cached vault handle after an out-of-band atomic restore."""
+        account_key = self._account_key(owner_id)
+        with self._lock:
+            self._vaults.pop(account_key, None)
+
     def set_provider(self, owner_id: str, provider: str, config: dict[str, Any]) -> None:
         name = str(provider or "").strip().lower()
         clean = self._validate(name, config)
