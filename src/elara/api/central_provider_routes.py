@@ -93,6 +93,9 @@ def register_routes(
             result = backup_manager().restore_provider_backup(
                 CENTRAL_PROVIDER_OWNER, passphrase, payload
             )
+            account_store = getattr(provider_store, "_store", None)
+            if account_store is not None:
+                account_store.invalidate_owner_cache(CENTRAL_PROVIDER_OWNER)
             if on_change is not None:
                 on_change()
             return result
