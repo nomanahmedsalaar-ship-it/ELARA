@@ -225,9 +225,17 @@ class FallbackKeyringBackend(KeyringBackend):
             blob_data = self._key_file.read_bytes()
             blob = EncryptedBlob.from_bytes(blob_data)
             engine = self._get_file_engine()
-            return engine.decrypt(blob)
-        except Exception:
-            return None
+            master_key = engine.decrypt(blob)
+            if len(master_key) != KEY_SIZE:
+                raise ValueError(f"Stored master key must be {KEY_SIZE} bytes")
+            return master_key
+        except Exception as exc:
+            # A present but unreadable key is not the same as a missing key.
+            # Propagate the failure so ensure_master_key() cannot silently
+            # generate a replacement and destroy access to an existing vault.
+            raise KeyringError(
+                "Existing encrypted master key cannot be read; preserve the key and salt files and restore the original machine/user identity or passphrase"
+            ) from exc
     
     def _write_encrypted_master_key(self, master_key: bytes) -> None:
         """Encrypt and write the master key to file."""
