@@ -9,6 +9,14 @@ from elara.security.account_backup import (
 )
 
 
+def test_backup_manager_defaults_to_platform_data_directory(tmp_path, monkeypatch):
+    from elara.paths import get_data_dir
+
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path / "elara-data"))
+    manager = AccountBackupManager()
+    assert manager.root == get_data_dir().resolve()
+
+
 def test_backup_restore_round_trip_is_account_scoped(tmp_path):
     manager = AccountBackupManager(tmp_path)
     alice = manager.account_path("alice@example.com")
