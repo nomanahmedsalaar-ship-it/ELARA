@@ -190,3 +190,104 @@ def test_one_google_account_cannot_be_linked_to_two_guest_identities(tmp_path, m
         headers={"Origin": "http://testserver"},
     )
     assert conflict.status_code == 409
+
+
+def test_guest_recovery_code_restores_same_identity_once_and_revokes_old_session(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_JWT_SECRET", "test-guest-recovery-secret-that-is-long-enough")
+    app = _client().app
+    client = TestClient(app)
+
+    started = client.post("/v1/auth/guest")
+    assert started.status_code == 201
+    guest_id = started.json()["user_id"]
+    old_token = client.cookies.get("elara_access_token")
+
+    issued = client.post(
+        "/v1/auth/guest/recovery-code",
+        headers={"Origin": "http://testserver"},
+    )
+    assert issued.status_code == 200
+    recovery_code = issued.json()["recovery_code"]
+    assert len(recovery_code) >= 32
+
+    # The database stores only a one-way digest, never the bearer recovery code.
+    connection = auth_routes._connect_users_db()
+    try:
+        stored = connection.execute(
+            "SELECT code_hash FROM guest_recovery_codes WHERE guest_id=?",
+            (guest_id,),
+        ).fetchone()
+        assert stored is not None
+        assert stored["code_hash"] != recovery_code
+        assert stored["code_hash"] == hashlib.sha256(recovery_code.encode()).hexdigest()
+    finally:
+        connection.close()
+
+    recovered_client = TestClient(app)
+    recovered = recovered_client.post(
+        "/v1/auth/guest/recover",
+        json={"recovery_code": recovery_code},
+    )
+    assert recovered.status_code == 200
+    assert recovered.json()["user_id"] == guest_id
+    assert recovered_client.get("/v1/auth/me").status_code == 200
+
+    # Recovery rotates the session version; the stolen/lost browser cookie is no longer valid.
+    with pytest.raises(HTTPException) as revoked:
+        auth_routes.validate_active_user_claims(auth_routes._decode_access_token(old_token))
+    assert revoked.value.status_code == 401
+
+    replay = TestClient(app).post(
+        "/v1/auth/guest/recover",
+        json={"recovery_code": recovery_code},
+    )
+    assert replay.status_code == 401
+
+
+def test_guest_recovery_code_rotation_invalidates_previous_code(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_JWT_SECRET", "test-guest-recovery-secret-that-is-long-enough")
+    client = TestClient(_client().app)
+    assert client.post("/v1/auth/guest").status_code == 201
+
+    first = client.post(
+        "/v1/auth/guest/recovery-code",
+        headers={"Origin": "http://testserver"},
+    )
+    second = client.post(
+        "/v1/auth/guest/recovery-code",
+        headers={"Origin": "http://testserver"},
+    )
+    assert first.status_code == second.status_code == 200
+    assert first.json()["recovery_code"] != second.json()["recovery_code"]
+
+    invalidated = TestClient(client.app).post(
+        "/v1/auth/guest/recover",
+        json={"recovery_code": first.json()["recovery_code"]},
+    )
+    assert invalidated.status_code == 401
+
+
+def test_linked_google_guest_cannot_create_guest_recovery_code(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_JWT_SECRET", "test-guest-recovery-secret-that-is-long-enough")
+    monkeypatch.setattr(auth_routes, "_users_loaded", False)
+    monkeypatch.setattr(auth_routes, "_users", {})
+    auth_routes._get_or_create_google_user("linked@example.com", "Linked")
+    app = FastAPI()
+    auth_routes.register_routes(app)
+    google_auth_routes.register_google_auth_routes(app)
+    client = TestClient(app)
+    assert client.post("/v1/auth/guest").status_code == 201
+    challenge = _issue_google_otp("linked@example.com")
+    assert client.post(
+        "/v1/auth/google/verify-otp",
+        json={"challenge_id": challenge, "code": "123456"},
+        headers={"Origin": "http://testserver"},
+    ).status_code == 200
+    denied = client.post(
+        "/v1/auth/guest/recovery-code",
+        headers={"Origin": "http://testserver"},
+    )
+    assert denied.status_code == 403
