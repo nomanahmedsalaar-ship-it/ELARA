@@ -81,3 +81,22 @@ def migrate_legacy_sqlite_database(
             temporary.unlink(missing_ok=True)
         except OSError:
             pass
+
+
+
+def migrate_legacy_database_candidates(
+    destination_path: str | Path,
+    legacy_paths: tuple[str | Path, ...] | list[str | Path],
+) -> Path:
+    """Import the first existing legacy SQLite file into an absent destination."""
+    destination = Path(destination_path).expanduser()
+    for candidate in dict.fromkeys(Path(path).expanduser().resolve() for path in legacy_paths):
+        if candidate == destination.resolve():
+            continue
+        if not candidate.is_file():
+            continue
+        if migrate_legacy_sqlite_database(candidate, destination):
+            break
+        if destination.exists():
+            break
+    return destination
