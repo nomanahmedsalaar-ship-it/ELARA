@@ -1,7 +1,8 @@
 """Persistent local guest identity and session isolation tests."""
 from __future__ import annotations
 
-from fastapi import FastAPI
+import pytest
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from elara.api import auth_routes
@@ -59,5 +60,6 @@ def test_guest_sessions_are_separate_and_unknown_guest_tokens_are_rejected(tmp_p
     finally:
         connection.close()
 
-    with __import__("pytest").raises(Exception):
+    with pytest.raises(HTTPException) as error:
         auth_routes.validate_active_user_claims(auth_routes._decode_access_token(token))
+    assert error.value.status_code == 401
