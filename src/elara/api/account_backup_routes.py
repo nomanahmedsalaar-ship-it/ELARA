@@ -1,8 +1,6 @@
 """Authenticated per-account encrypted backup download and restore endpoints."""
 from __future__ import annotations
 
-import os
-
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
@@ -18,7 +16,7 @@ class BackupCreateRequest(BaseModel):
 
 
 def _manager() -> AccountBackupManager:
-    return AccountBackupManager(os.environ.get("ELARA_DATA_DIR", "data"))
+    return AccountBackupManager()
 
 
 def register_routes(app: FastAPI) -> None:
