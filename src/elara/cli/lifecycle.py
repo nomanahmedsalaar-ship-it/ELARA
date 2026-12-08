@@ -76,15 +76,8 @@ def is_server_running(pid: int) -> bool:
     if pid <= 0:
         return False
 
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        # We may not signal it, but it is still alive.
-        return True
-
-    # Windows has no /proc filesystem. Query the process image through Win32.
+    # Windows has no /proc filesystem or POSIX signal-0 semantics. Query
+    # the process image directly through Win32 before deciding it is alive.
     if os.name == "nt":
         process_query_limited_information = 0x1000
         kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -107,6 +100,14 @@ def is_server_running(pid: int) -> bool:
             return Path(image_path.value).name.lower() in {"python.exe", "pythonw.exe"}
         finally:
             kernel32.CloseHandle(handle)
+
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        # We may not signal it, but it is still alive.
+        return True
 
     # On POSIX, verify the Python launcher through procfs.
     try:
