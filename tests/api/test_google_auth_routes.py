@@ -406,6 +406,7 @@ def test_google_oauth_callback_and_email_otp_complete_browser_login(monkeypatch,
 
     replay = client.post(
         "/v1/auth/google/verify-otp",
+        headers={"Origin": "https://elara.example.test"},
         json={"challenge_id": challenge_id, "code": delivered["code"]},
     )
     assert replay.status_code == 401
