@@ -68,3 +68,14 @@ def test_conversation_api_requires_authentication(tmp_path, monkeypatch):
     chat_routes.register_routes(app)
     response = TestClient(app).get("/v1/conversations")
     assert response.status_code == 401
+
+
+def test_conversation_api_rejects_missing_subject(tmp_path, monkeypatch):
+    from fastapi import HTTPException
+
+    app = FastAPI()
+    monkeypatch.setattr(chat_routes, "_store", ConversationStore(tmp_path / "bad-sub.db"))
+    monkeypatch.setattr(chat_routes, "get_current_user", lambda _request: {"role": "reader"})
+    chat_routes.register_routes(app)
+    response = TestClient(app).get("/v1/conversations")
+    assert response.status_code == 401
