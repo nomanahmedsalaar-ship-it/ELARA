@@ -259,3 +259,14 @@ A passing workflow is evidence only for the jobs and tests it actually ran. A fe
 - Legacy ownership finding: old default `data/memories.json` is a single shared/standalone file and has no reliable owner identifier. It must not be copied into every `data/users/<hash>` account. Automatic migration is deferred until an explicit first-admin adoption flow can verify and assign ownership; original file must remain intact until successful adoption.
 - `LayeredMemory` also persists consent at `<workspace>/data/consent.json` and its MemoryStore at `<workspace>/data/memories.json`. Current authenticated memory workspaces are hashed per-account directories. Working and episodic buffers are in-memory by default; semantic memory has no disk persistence in the current implementation. This is distinct from the Core `MemoryStore` file.
 - Documentation still contains stale claims about `data/memories.json` and `~/.elara/`; reconcile docs with actual platform paths before release.
+
+
+### Verified follow-up results (2026-12-08)
+
+- Cross-platform migration workflow run #269 (48006717847) completed successfully on **Ubuntu, Windows and macOS**. The matrix executed the legacy SQLite migration test suite on all three operating systems, including the no-overwrite publication behavior. This is CI evidence only; it does not replace upgrade testing against real user installations.
+- API Authentication Security workflow run #450 (48007227225) completed successfully after adding three direct /chat endpoint regression tests:
+  - a second turn receives the persisted user/assistant history from the same conversation;
+  - a conversation belonging to another account returns 404 without invoking that account's Core or exposing messages;
+  - a provider failure returns 503, preserves the submitted user message, and does not persist an assistant response.
+- These results supersede the earlier pending/unknown CI notes above for the migration matrix and browser chat API integration. Browser refresh, Android viewport behavior, real multi-device use and full clean-install acceptance remain unverified.
+- The release decision remains **NOT RELEASE READY**. In particular, installer/service lifecycle, encrypted-vault backup and key continuity, explicit adoption of legacy unowned memory, release artifact gating, and real-device acceptance remain open.
