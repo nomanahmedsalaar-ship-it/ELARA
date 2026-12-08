@@ -1,0 +1,83 @@
+"""Safe one-time migration helpers for legacy ELARA data files."""
+
+from __future__ import annotations
+
+import os
+import sqlite3
+import tempfile
+from pathlib import Path
+
+
+class DataMigrationError(RuntimeError):
+    """Raised when legacy data cannot be migrated without risking data loss."""
+
+
+def migrate_legacy_sqlite_database(
+    legacy_path: str | Path,
+    destination_path: str | Path,
+) -> bool:
+    """Copy a legacy SQLite database if and only if the destination is absent.
+
+    SQLite's backup API captures committed data consistently, including data
+    still present in a WAL file. The legacy source is never modified or removed.
+    A temporary database is created beside the destination and published with
+    an atomic hard-link operation, which cannot overwrite a concurrently-created
+    destination. Returns True only when this call published the migrated DB.
+    """
+    source_path = Path(legacy_path).expanduser()
+    destination = Path(destination_path).expanduser()
+
+    if not source_path.is_file():
+        return False
+    destination.parent.mkdir(parents=True, exist_ok=True)
+
+    if destination.exists():
+        return False
+    if source_path.resolve() == destination.resolve():
+        return False
+
+    fd, temporary_name = tempfile.mkstemp(
+        prefix=f".{destination.name}.migration-",
+        suffix=".tmp",
+        dir=destination.parent,
+    )
+    os.close(fd)
+    temporary = Path(temporary_name)
+    try:
+        source_uri = source_path.resolve().as_uri() + "?mode=ro"
+        source = sqlite3.connect(source_uri, uri=True, timeout=10)
+        target = sqlite3.connect(str(temporary), timeout=10)
+        try:
+            source.backup(target)
+            target.commit()
+        finally:
+            target.close()
+            source.close()
+
+        try:
+            os.chmod(temporary, 0o600)
+        except OSError:
+            pass
+
+        try:
+            os.link(temporary, destination)
+        except FileExistsError:
+            return False
+        except OSError as exc:
+            raise DataMigrationError(
+                "Could not safely publish migrated database; "
+                "legacy data was left untouched"
+            ) from exc
+        return True
+    except DataMigrationError:
+        raise
+    except Exception as exc:
+        raise DataMigrationError(
+            f"Could not migrate legacy database {source_path}; "
+            "legacy data was left untouched"
+        ) from exc
+    finally:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
