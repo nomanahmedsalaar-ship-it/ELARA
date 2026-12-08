@@ -1,7 +1,6 @@
 """Security tests for account-bound Google Drive OAuth credentials."""
 from __future__ import annotations
 
-from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from fastapi import FastAPI
