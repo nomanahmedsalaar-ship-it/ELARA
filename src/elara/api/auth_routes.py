@@ -104,6 +104,13 @@ def _connect_users_db() -> sqlite3.Connection:
         "ON guest_identities(linked_google_email) WHERE linked_google_email IS NOT NULL"
     )
     connection.execute(
+        """CREATE TABLE IF NOT EXISTS guest_recovery_codes (
+            guest_id TEXT PRIMARY KEY REFERENCES guest_identities(guest_id) ON DELETE CASCADE,
+            code_hash TEXT NOT NULL UNIQUE,
+            created_at TEXT NOT NULL
+        )"""
+    )
+    connection.execute(
         """CREATE TABLE IF NOT EXISTS users (
             email TEXT PRIMARY KEY COLLATE NOCASE,
             password TEXT NOT NULL,
@@ -620,6 +627,9 @@ class ChangePasswordRequest(BaseModel):
     current_password: str = Field(min_length=1)
     new_password: str = Field(min_length=1)
 
+class GuestRecoveryRequest(BaseModel):
+    recovery_code: str = Field(min_length=32, max_length=128)
+
 
 # ---------------------------------------------------------------------------
 # Role-based permission helper
@@ -854,6 +864,85 @@ def register_routes(app: FastAPI) -> None:
             "name": "Guest",
             "role": "reader",
             "created_at": created_at,
+        }
+
+    @app.post("/v1/auth/guest/recovery-code")
+    def create_guest_recovery_code(request: Request) -> dict[str, str]:
+        """Create or rotate a one-time-display recovery credential for a guest."""
+        claims = get_current_user(request)
+        if claims.get("identity_type") != "guest":
+            raise HTTPException(status_code=403, detail="Recovery codes are only for unlinked guest profiles")
+        guest_id = str(claims["sub"])
+        recovery_code = secrets.token_urlsafe(32)
+        code_hash = hashlib.sha256(recovery_code.encode("utf-8")).hexdigest()
+        connection = _connect_users_db()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            guest = connection.execute(
+                "SELECT linked_google_email FROM guest_identities WHERE guest_id=?",
+                (guest_id,),
+            ).fetchone()
+            if guest is None or guest["linked_google_email"]:
+                raise HTTPException(status_code=403, detail="This profile is not eligible for guest recovery")
+            connection.execute(
+                """INSERT INTO guest_recovery_codes(guest_id, code_hash, created_at)
+                   VALUES (?, ?, ?)
+                   ON CONFLICT(guest_id) DO UPDATE SET
+                     code_hash=excluded.code_hash, created_at=excluded.created_at""",
+                (guest_id, code_hash, datetime.now(timezone.utc).isoformat()),
+            )
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+        return {"recovery_code": recovery_code, "warning": "Save this code securely. It is shown only once and replaces any previous code."}
+
+    @app.post("/v1/auth/guest/recover")
+    def recover_guest(request: Request, response: Response, body: GuestRecoveryRequest) -> dict[str, Any]:
+        """Consume a one-time recovery code and issue a fresh guest session."""
+        code_hash = hashlib.sha256(body.recovery_code.encode("utf-8")).hexdigest()
+        connection = _connect_users_db()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                """SELECT r.guest_id FROM guest_recovery_codes r
+                   JOIN guest_identities g ON g.guest_id=r.guest_id
+                   WHERE r.code_hash=? AND g.linked_google_email IS NULL""",
+                (code_hash,),
+            ).fetchone()
+            if row is None:
+                raise HTTPException(status_code=401, detail="Invalid or already-used guest recovery code")
+            guest_id = str(row["guest_id"])
+            consumed = connection.execute(
+                "DELETE FROM guest_recovery_codes WHERE guest_id=? AND code_hash=?",
+                (guest_id, code_hash),
+            ).rowcount
+            if consumed != 1:
+                raise HTTPException(status_code=401, detail="Invalid or already-used guest recovery code")
+            connection.execute(
+                "UPDATE guest_identities SET token_version=token_version+1 WHERE guest_id=?",
+                (guest_id,),
+            )
+            guest = connection.execute(
+                "SELECT name, created_at FROM guest_identities WHERE guest_id=?",
+                (guest_id,),
+            ).fetchone()
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+        token = _create_guest_access_token(guest_id)
+        set_browser_session_cookie(response, request, token)
+        return {
+            "identity_type": "guest",
+            "user_id": guest_id,
+            "name": guest["name"],
+            "role": "reader",
+            "created_at": guest["created_at"],
         }
 
     @app.post("/v1/auth/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
