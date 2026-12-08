@@ -351,3 +351,27 @@ def test_shared_status_never_exposes_alert_messages(monkeypatch):
     assert "alerts" not in result["monitoring"]
     assert "latest_alert" not in result["monitoring"]
     assert "private member message" not in str(result)
+
+
+def test_chat_rejects_whitespace_only_message(tmp_path, monkeypatch) -> None:
+    from fastapi import HTTPException
+    from elara.api import chat_routes
+    from elara.chat.repository import ConversationStore
+
+    monkeypatch.setattr(
+        chat_routes, "_store", ConversationStore(tmp_path / "blank-message.db")
+    )
+    monkeypatch.setattr(
+        server, "get_current_user",
+        lambda request: {"sub": "member@example.test", "role": "reader"},
+    )
+    monkeypatch.setattr(
+        server, "get_user_core",
+        lambda user_id: (_ for _ in ()).throw(AssertionError("Core must not run")),
+    )
+    with pytest.raises(HTTPException) as error:
+        server.chat(
+            server.ChatRequest(message="   "),
+            server.Request({"type": "http", "headers": []}),
+        )
+    assert error.value.status_code == 422
