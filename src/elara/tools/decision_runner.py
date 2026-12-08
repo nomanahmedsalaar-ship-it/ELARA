@@ -90,28 +90,19 @@ class ToolDecisionRunner:
                 error="Tool decision requires a tool name",
             )
 
-        # -- approval gate -------------------------------------------------
-        if (
-            self.approval_manager is not None
-            and self._is_controlled_tool(tool_name)
-        ):
-            target = self._extract_target(tool_name, arguments)
-            request = self.approval_manager.create_request(
-                action=tool_name,
-                target=target,
-                description=f"Approval required for {tool_name} on {target}",
-            )
-            self._pending_request = request
-            self._pending_decision = decision
-            self._pending_user_id = user_id
+        # -- fail-closed approval gate ------------------------------------
+        # The legacy ApprovalManager accepts plain chat text (for example
+        # "YES"). That is not a separately authenticated human approval.
+        # Until Guardian's enrolled-approver protocol is wired end-to-end,
+        # controlled actions must remain disabled rather than falling back
+        # to the legacy text approval path.
+        if self._is_controlled_tool(tool_name):
             return ToolResult(
                 success=False,
                 output="",
                 error=(
-                    f"APPROVAL_REQUIRED:"
-                    f"request_id={request.request_id}:"
-                    f"action={tool_name}:"
-                    f"target={target}"
+                    "CONTROLLED_ACTION_BLOCKED: Guardian-backed human approval "
+                    "is not available; no controlled action was executed."
                 ),
             )
 
