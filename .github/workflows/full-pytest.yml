@@ -41,7 +41,7 @@ jobs:
           ELARA_JWT_SECRET: unit-test-jwt-secret-never-use-in-production
         run: |
           set -o pipefail
-          python -m pytest -vv -ra --durations=30 --timeout=180 -o faulthandler_timeout=60 2>&1 | tee pytest-full.log
+          python -m pytest -vv -ra --tb=short --durations=30 --timeout=180 --timeout-method=signal 2>&1 | tee pytest-full.log
       - name: Upload full pytest log
         if: always()
         uses: actions/upload-artifact@v4
