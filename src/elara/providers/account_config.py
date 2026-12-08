@@ -166,6 +166,13 @@ class AccountProviderConfigStore:
         account_dir = Path(_target_dir) if _target_dir is not None else self._root / account_key
         if account_dir.is_symlink():
             raise ValueError("Provider account directory cannot be a symlink")
+        if _target_dir is not None:
+            try:
+                account_dir.resolve().relative_to(self._root.resolve())
+            except ValueError as exc:
+                raise ValueError("Provider import staging directory must be inside the data root") from exc
+            if not account_dir.name.startswith(".elara-restore-"):
+                raise ValueError("Provider import staging directory is invalid")
         account_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         try:
             account_dir.chmod(0o700)
