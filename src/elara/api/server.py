@@ -351,6 +351,8 @@ init_task_store()
 # Phase 15 — new route modules (register system routes BEFORE cell routes
 # so /v1/cells/health-scores isn't swallowed by /v1/cells/{cell_id})
 from elara.api.auth_routes import register_routes as register_auth_routes  # noqa: E402
+from elara.api.chat_routes import register_routes as register_chat_routes  # noqa: E402
+register_chat_routes(app)  # noqa: E402
 from elara.api.google_auth_routes import register_google_auth_routes  # noqa: E402
 from elara.api.system_routes import register_routes as register_system_routes  # noqa: E402
 from elara.api.agent_routes import register_routes as register_agent_routes  # noqa: E402
@@ -427,13 +429,15 @@ register_execution_routes(app, get_task_store)  # noqa: E402
 
 
 class ChatRequest(BaseModel):
-    message: str = Field(min_length=1)
+    message: str = Field(min_length=1, max_length=20000)
     task_type: str = Field(default="normal_chat", min_length=1)
+    conversation_id: str | None = None
 
 
 class ChatResponse(BaseModel):
     content: str
     provider: str
+    conversation_id: str | None = None
 
 
 @lru_cache(maxsize=1)
@@ -555,21 +559,47 @@ def get_user_core(user_id: str) -> ElaraCore:
 
 @app.post("/chat", response_model=ChatResponse)
 def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
-    try:
-        claims = get_current_user(http_request)
-        authenticated_user_id = str(claims["sub"])
-        process_kwargs = {"task_type": request.task_type.strip().lower()}
-        process_kwargs["authenticated_user_id"] = authenticated_user_id
-        response = get_user_core(authenticated_user_id).process(request.message.strip(), **process_kwargs)
-    except Exception as exc:
-        return ChatResponse(
-            content=f"LLM temporarily unavailable: {exc}",
-            provider="freellm",
-    )
+    from elara.api.chat_routes import _store as conversation_store
 
+    claims = get_current_user(http_request)
+    authenticated_user_id = str(claims["sub"])
+    conversation_id = request.conversation_id
+    if conversation_id:
+        if conversation_store.get(authenticated_user_id, conversation_id) is None:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+    else:
+        conversation_id = conversation_store.create(authenticated_user_id)["id"]
+
+    message = request.message.strip()
+    prior_messages = conversation_store.list_messages(
+        authenticated_user_id, conversation_id
+    ) or []
+    conversation_store.append_message(
+        authenticated_user_id, conversation_id, "user", message
+    )
+    history = [(item["role"], item["content"]) for item in prior_messages]
+    process_kwargs = {
+        "task_type": request.task_type.strip().lower(),
+        "authenticated_user_id": authenticated_user_id,
+        "conversation_history": history,
+    }
+    try:
+        response = get_user_core(authenticated_user_id).process(
+            message, **process_kwargs
+        )
+    except Exception as exc:
+        logging.getLogger(__name__).exception("Chat provider request failed")
+        raise HTTPException(
+            status_code=503, detail="Chat provider temporarily unavailable"
+        ) from exc
+
+    conversation_store.append_message(
+        authenticated_user_id, conversation_id, "assistant", response.content
+    )
     return ChatResponse(
         content=response.content,
         provider=response.provider,
+        conversation_id=conversation_id,
     )
 
 
