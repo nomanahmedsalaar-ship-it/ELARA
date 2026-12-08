@@ -30,6 +30,7 @@
       '<button type="submit" style="width:100%;padding:13px;margin-top:12px;border:0;border-radius:9px;background:#68d3c5;color:#071512;font-weight:700;cursor:pointer">Verify and open ELARA</button></form>' +
       '<p id="elara-auth-error" role="alert" style="color:#ff9d9d;min-height:22px;margin-bottom:0"></p></section>';
     document.body.appendChild(gate);
+    const error = gate.querySelector("#elara-auth-error");
     const startGoogle = () => window.location.assign("/v1/auth/google/start");
     gate.querySelector("#elara-google-signup").addEventListener("click", startGoogle);
     gate.querySelector("#elara-google-signin").addEventListener("click", startGoogle);
@@ -91,6 +92,8 @@
       button.hidden = true;
       signupButton.hidden = true;
       gate.querySelector("#elara-guest-start").hidden = true;
+      gate.querySelector("#elara-guest-recover-toggle").hidden = true;
+      gate.querySelector("#elara-guest-recover-form").hidden = true;
       form.hidden = false;
       description.textContent = "Enter the verification code sent to " + (email || "your verified email") + ". The code expires in 10 minutes.";
       form.addEventListener("submit", async event => {
