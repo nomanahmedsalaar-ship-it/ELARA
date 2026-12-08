@@ -1,0 +1,73 @@
+from __future__ import annotations
+
+import sqlite3
+
+import pytest
+
+from elara.data_migration import DataMigrationError, migrate_legacy_sqlite_database
+
+
+def _make_database(path, value: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(path) as connection:
+        connection.execute("CREATE TABLE sample (value TEXT NOT NULL)")
+        connection.execute("INSERT INTO sample VALUES (?)", (value,))
+
+
+def test_migration_copies_committed_rows_and_preserves_legacy_source(tmp_path):
+    legacy = tmp_path / "old" / "data" / "auth_users.db"
+    destination = tmp_path / "new" / "auth_users.db"
+    _make_database(legacy, "existing-account")
+
+    assert migrate_legacy_sqlite_database(legacy, destination) is True
+    assert legacy.exists()
+    with sqlite3.connect(destination) as connection:
+        assert connection.execute("SELECT value FROM sample").fetchone() == (
+            "existing-account",
+        )
+
+
+def test_existing_destination_is_never_overwritten(tmp_path):
+    legacy = tmp_path / "legacy.db"
+    destination = tmp_path / "current.db"
+    _make_database(legacy, "legacy")
+    _make_database(destination, "current")
+
+    assert migrate_legacy_sqlite_database(legacy, destination) is False
+    with sqlite3.connect(destination) as connection:
+        assert connection.execute("SELECT value FROM sample").fetchone() == ("current",)
+    assert legacy.exists()
+
+
+def test_missing_legacy_database_is_a_noop(tmp_path):
+    destination = tmp_path / "data" / "auth_users.db"
+    assert migrate_legacy_sqlite_database(tmp_path / "missing.db", destination) is False
+    assert not destination.exists()
+
+
+def test_corrupt_legacy_database_fails_without_deleting_source(tmp_path):
+    legacy = tmp_path / "legacy.db"
+    legacy.write_bytes(b"not a sqlite database")
+    destination = tmp_path / "new.db"
+
+    with pytest.raises(DataMigrationError):
+        migrate_legacy_sqlite_database(legacy, destination)
+    assert legacy.exists()
+    assert not destination.exists()
+
+
+def test_auth_database_path_imports_legacy_working_directory_database(tmp_path, monkeypatch):
+    from elara.api import auth_routes
+
+    legacy = tmp_path / "data" / "auth_users.db"
+    _make_database(legacy, "old-data")
+    destination_dir = tmp_path / "canonical"
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("ELARA_DATA_DIR", str(destination_dir))
+
+    destination = auth_routes._users_db_path()
+
+    assert destination == destination_dir / "auth_users.db"
+    with sqlite3.connect(destination) as connection:
+        assert connection.execute("SELECT value FROM sample").fetchone() == ("old-data",)
+    assert legacy.exists()
