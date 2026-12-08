@@ -23,7 +23,8 @@ Implementation on `main` now includes:
 
 Still required before release:
 - Verified guest-to-Google linking is now implemented: OAuth + email OTP binds one approved Google account to the existing guest ID, and Google sessions continue using that unchanged ID as the data owner for memories, tasks and account backups.
-- Remaining: end-to-end verification of every chat/session/provider store, link recovery UX, unlink/relink policy and full Android browser acceptance.
+- Automated linking tests now verify that the guest owner ID remains unchanged after linking, a second device signs in to the same owner ID, the guest-scoped account-backup data remains under that ID, and a second guest cannot claim the same Google account. The API Auth Security workflow passed these tests on 2026-12-08 (run 48000265231).
+- Still remaining: end-to-end verification of every chat/session/provider store, link recovery UX, unlink/relink policy and full Android browser acceptance. Passing the account-backup marker test does not prove every application data store is migrated.
 - Cross-device guest recovery or a clear, safe recovery/export path. Clearing browser cookies currently loses the browser's only credential for that guest identity.
 - End-to-end tests proving chats, memories, tasks, providers and other stores remain isolated and are migrated atomically during linking.
 - Android browser real-device acceptance and documentation of guest recovery limitations.
