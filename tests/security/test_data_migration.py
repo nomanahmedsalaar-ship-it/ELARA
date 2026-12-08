@@ -71,3 +71,41 @@ def test_auth_database_path_imports_legacy_working_directory_database(tmp_path, 
     with sqlite3.connect(destination) as connection:
         assert connection.execute("SELECT value FROM sample").fetchone() == ("old-data",)
     assert legacy.exists()
+
+
+def test_default_task_store_imports_legacy_tasks_database(tmp_path, monkeypatch):
+    from elara.tasks.repository import TaskStore
+
+    legacy = tmp_path / "data" / "tasks.db"
+    _make_database(legacy, "legacy-task-db")
+    destination_dir = tmp_path / "canonical"
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("ELARA_DATA_DIR", str(destination_dir))
+
+    store = TaskStore()
+
+    assert store.db_path == destination_dir / "tasks.db"
+    with sqlite3.connect(store.db_path) as connection:
+        assert connection.execute("SELECT value FROM sample").fetchone() == (
+            "legacy-task-db",
+        )
+    assert legacy.exists()
+
+
+def test_default_session_store_imports_legacy_sessions_database(tmp_path, monkeypatch):
+    from elara.sessions.store import SessionStore
+
+    legacy = tmp_path / "data" / "sessions.db"
+    _make_database(legacy, "legacy-session-db")
+    destination_dir = tmp_path / "canonical"
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("ELARA_DATA_DIR", str(destination_dir))
+
+    store = SessionStore()
+
+    assert store.db_path == destination_dir / "sessions.db"
+    with sqlite3.connect(store.db_path) as connection:
+        assert connection.execute("SELECT value FROM sample").fetchone() == (
+            "legacy-session-db",
+        )
+    assert legacy.exists()
