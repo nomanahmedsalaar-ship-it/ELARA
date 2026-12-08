@@ -102,12 +102,31 @@ def _connect_users_db() -> sqlite3.Connection:
         connection.execute("ALTER TABLE users ADD COLUMN account_status TEXT NOT NULL DEFAULT 'approved'")
     if "token_version" not in columns:
         connection.execute("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0")
+    if "google_verified" not in columns:
+        connection.execute("ALTER TABLE users ADD COLUMN google_verified INTEGER NOT NULL DEFAULT 0")
     connection.commit()
     try:
         os.chmod(path, 0o600)
     except OSError:
         pass
     return connection
+
+
+
+def is_google_verified_user(email: str) -> bool:
+    """Return whether this account completed the verified Google OAuth + OTP flow."""
+    normalized = str(email or "").strip().lower()
+    if not normalized:
+        return False
+    connection = _connect_users_db()
+    try:
+        row = connection.execute(
+            "SELECT google_verified, account_status FROM users WHERE email=? COLLATE NOCASE",
+            (normalized,),
+        ).fetchone()
+        return bool(row and row["google_verified"] and row["account_status"] == "approved")
+    finally:
+        connection.close()
 
 
 def _ensure_users_loaded() -> None:
@@ -170,7 +189,12 @@ def _get_or_create_google_user(email: str, name: str = "") -> dict[str, Any]:
             (normalized_email,),
         ).fetchone()
         if row is not None:
+            connection.execute(
+                "UPDATE users SET google_verified=1 WHERE email=? COLLATE NOCASE",
+                (normalized_email,),
+            )
             user = dict(row)
+            user["google_verified"] = 1
         else:
             count = connection.execute("SELECT COUNT(*) FROM users").fetchone()[0]
             user = {
@@ -180,6 +204,7 @@ def _get_or_create_google_user(email: str, name: str = "") -> dict[str, Any]:
                 "name": name.strip() or normalized_email.split("@")[0],
                 "created_at": datetime.now(timezone.utc).isoformat(),
                 "account_status": "approved" if count == 0 else "pending",
+                "google_verified": 1,
             }
             connection.execute(
                 """INSERT INTO users
