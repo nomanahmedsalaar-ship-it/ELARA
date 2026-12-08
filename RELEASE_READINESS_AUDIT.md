@@ -212,3 +212,9 @@ A passing workflow is evidence only for the jobs and tests it actually ran. A fe
 - Added conversation route/repository tests to the API security workflow trigger and pytest command. This was necessary because the prior workflow did not include the new test files.
 - Workflow run #428 (run ID `48003661242`) was observed in progress after the CI change; no passing result is claimed yet. The earlier run #427 was cancelled while a newer run superseded it.
 - Still required: confirm CI passes, add end-to-end tests for `POST /chat` history/ownership/provider failure, test browser refresh and multi-account separation on a real device, and address pending legacy-data migration before public release.
+
+
+### Conversation-store CI regression and correction (2026-12-08)
+- API security workflow run #428 exposed a real persistence defect: `ConversationStore.create()` used a custom connection context manager that closes SQLite connections without auto-committing. New conversation rows therefore disappeared, causing seven failures (351 passed, 7 failed).
+- Fixed by explicitly committing the conversation INSERT before reading it back (commit `f0b61e827fa22523067662dd7834215e113d0703`). Updated the existing `/chat` regression to expect `conversation_history` and verify both user and assistant turns are persisted (commit `76f2a2daef1d5c2795bb038a9b8316ae677d70b8`; equivalent main-branch update `3f9992cfc82562cf0c4b5ead3ea9d51dbf4159fe`).
+- Workflow run #429 caught the now-fixed expectation mismatch in the old API test (357 passed, 1 failed). CI path filters now include `tests/test_api_server.py`; run #431 was observed in progress after the main-branch test update. No green result claimed until the full job completes.
