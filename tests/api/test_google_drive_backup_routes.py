@@ -202,3 +202,18 @@ def test_drive_disconnect_removes_only_current_accounts_token(monkeypatch, tmp_p
     assert response.status_code == 200
     assert drive_routes._get_refresh_token("owner@example.com") is None
     assert drive_routes._get_refresh_token("another@example.com") == "other-token"
+
+
+
+def test_settings_exposes_google_drive_connection_controls():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    html = (root / "ui" / "index.html").read_text(encoding="utf-8")
+    script = (root / "ui" / "scripts" / "main.js").read_text(encoding="utf-8")
+    api = (root / "ui" / "scripts" / "api.js").read_text(encoding="utf-8")
+    assert 'data-category="backups"' in html
+    assert 'id="btnGoogleDriveConnect"' in html
+    assert 'id="btnGoogleDriveDisconnect"' in html
+    assert "loadGoogleDriveBackupStatus" in script
+    assert "startGoogleDriveBackupConnection" in api
