@@ -466,42 +466,15 @@ class SecurityGuardian(GuardianIPC):
             }
 
     async def _handle_provide_approval(self, request_id: str, params: dict[str, Any], ipc: GuardianIPC) -> dict[str, Any]:
-        """Provide an approval decision through the daemon."""
-        command = params.get("command", "")
-        approved = params.get("approved", False)
-        session_id = params.get("session_id", "")
-        user_id = params.get("user_id", "")
-        expires_at = params.get("expires_at", "")
+        """Reject legacy approval writes authenticated only by the shared IPC token.
 
-        if not isinstance(command, str) or not command.strip():
-            raise ValueError("A non-empty command is required for approval")
-        if not isinstance(approved, bool):
-            raise ValueError("Approval decision must be a boolean")
-        if not session_id or not user_id:
-            raise ValueError("Session and user are required for approval")
-        if expires_at:
-            try:
-                expiry = datetime.fromisoformat(str(expires_at).replace("Z", "+00:00"))
-            except (TypeError, ValueError) as exc:
-                raise ValueError("Approval expiry must be an ISO-8601 timestamp") from exc
-            if expiry.tzinfo is None or expiry <= datetime.now(timezone.utc):
-                raise ValueError("Approval expiry must be a future timezone-aware timestamp")
-
-        action_id = f"cmd:{uuid.uuid4().hex}"
-        approval = {
-            "action_id": action_id,
-            "command": command,
-            "approved": approved,
-            "session_id": session_id,
-            "user_id": user_id,
-            "approved_by": user_id,
-            "approved_at": datetime.now(timezone.utc).isoformat(),
-            "expires_at": expires_at,
-        }
-        with self._lock:
-            self._approvals[action_id] = approval
-
-        return {"action_id": action_id, "approved": approved}
+        The shared token authenticates an ELARA process, not a human approver.
+        The cryptographic human-approval protocol must be used instead.
+        """
+        raise PermissionError(
+            "Legacy approval RPC is disabled: a separately enrolled human approver "
+            "credential is required."
+        )
 
     async def _handle_get_decision(self, request_id: str, params: dict[str, Any], ipc: GuardianIPC) -> dict[str, Any]:
         """Get the recorded decision for an action."""
