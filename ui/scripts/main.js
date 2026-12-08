@@ -650,6 +650,55 @@
       const adminNav = $("#adminUsersNavItem");
       if (adminNav) adminNav.hidden = auth?.role !== "admin";
       this.bindAdminApprovalControls();
+      this.bindGoogleDriveBackupControls();
+      const query = new URLSearchParams(window.location.search);
+      if (query.get("drive_backup") === "connected") {
+        Toast.show("Google Drive connected securely.", "success");
+        query.delete("drive_backup");
+        const suffix = query.toString();
+        window.history.replaceState({}, "", window.location.pathname + (suffix ? "?" + suffix : "") + window.location.hash);
+      }
+    },
+    bindGoogleDriveBackupControls() { 
+      const connect = $("#btnGoogleDriveConnect");
+      const disconnect = $("#btnGoogleDriveDisconnect");
+      if (connect && !connect.dataset.bound) {
+        connect.dataset.bound = "1";
+        connect.addEventListener("click", () => ELARA.startGoogleDriveBackupConnection());
+      }
+      if (disconnect && !disconnect.dataset.bound) {
+        disconnect.dataset.bound = "1";
+        disconnect.addEventListener("click", async () => {
+          if (!window.confirm("Disconnect this ELARA account from Google Drive?")) return;
+          disconnect.disabled = true;
+          try {
+            await ELARA.disconnectGoogleDriveBackup();
+            Toast.show("Google Drive disconnected.", "success");
+            await this.loadGoogleDriveBackupStatus();
+          } catch (err) {
+            Toast.show("Could not disconnect Google Drive: " + err.message, "error");
+            disconnect.disabled = false;
+          }
+        });
+      }
+    },
+    async loadGoogleDriveBackupStatus() {
+      const status = $("#googleDriveBackupStatus");
+      const disconnect = $("#btnGoogleDriveDisconnect");
+      if (!status) return;
+      status.textContent = "Checking Google Drive connection…";
+      if (disconnect) disconnect.disabled = true;
+      try {
+        const result = await ELARA.googleDriveBackupStatus();
+        status.textContent = result.connected
+          ? "Connected to " + (result.google_email || "your Google account")
+          : "Google Drive is not connected.";
+        if (disconnect) disconnect.disabled = !result.connected;
+      } catch (err) {
+        status.textContent = err.status === 403
+          ? "An approved Google sign-in is required before connecting Drive."
+          : "Google Drive status is unavailable: " + err.message;
+      }
     },
     bindAdminApprovalControls() {
       $$(".setting-category").forEach(button => {
@@ -664,6 +713,7 @@
             panel.hidden = panel.id !== target;
           });
           if (category === "admin-users") this.loadPendingUsers();
+          if (category === "backups") this.loadGoogleDriveBackupStatus();
         });
       });
       const refresh = $("#btnRefreshPendingUsers");
