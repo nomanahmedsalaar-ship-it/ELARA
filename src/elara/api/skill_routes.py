@@ -35,7 +35,8 @@ def _list_skill_dirs() -> list[str]:
         return []
     return [
         d for d in os.listdir(_SKILLS_DIR)
-        if os.path.isdir(os.path.join(_SKILLS_DIR, d))
+        if not os.path.islink(os.path.join(_SKILLS_DIR, d))
+        and os.path.isdir(os.path.join(_SKILLS_DIR, d))
     ]
 
 
