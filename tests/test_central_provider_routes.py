@@ -143,7 +143,6 @@ def test_admin_can_backup_and_restore_only_central_provider_config(monkeypatch, 
     assert b"not part of provider backup" not in response.content
 
     target_root = tmp_path / "target"
-    monkeypatch.setenv("ELARA_DATA_DIR", str(target_root))
     target_store = central_store(target_root, tmp_path / "target-keyring")
     target_app = FastAPI()
     register_routes(target_app, target_store)
