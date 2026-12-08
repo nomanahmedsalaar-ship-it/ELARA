@@ -205,3 +205,18 @@ def test_provider_store_defaults_to_platform_data_directory(tmp_path, monkeypatc
     monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path / "elara-data"))
     store = AccountProviderConfigStore(vault_factory=lambda path: None)
     assert store._root == tmp_path / "elara-data" / "users"
+
+
+def test_corrupt_provider_vault_fails_closed_without_overwriting_original(tmp_path):
+    store = _store(tmp_path)
+    owner = "member@example.com"
+    account_key = store._account_key(owner)
+    vault_path = tmp_path / "data" / "users" / account_key / "providers.vault"
+    vault_path.parent.mkdir(parents=True, exist_ok=True)
+    original = b'{"version":999,"entries":[{"encrypted_password":"preserve-me"}]}'
+    vault_path.write_bytes(original)
+
+    with pytest.raises(ValueError, match="original file preserved"):
+        store.get_provider(owner, "gemini")
+
+    assert vault_path.read_bytes() == original
