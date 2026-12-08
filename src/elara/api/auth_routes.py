@@ -1046,16 +1046,23 @@ def register_routes(app: FastAPI) -> None:
         if email:
             connection = _connect_users_db()
             try:
-                connection.execute(
-                    "UPDATE users SET token_version=token_version+1 WHERE email=? COLLATE NOCASE",
-                    (email,),
-                )
+                if identity and identity.get("type") == "guest":
+                    connection.execute(
+                        "UPDATE guest_identities SET token_version=token_version+1 WHERE guest_id=?",
+                        (email,),
+                    )
+                else:
+                    connection.execute(
+                        "UPDATE users SET token_version=token_version+1 WHERE email=? COLLATE NOCASE",
+                        (email,),
+                    )
                 connection.commit()
             finally:
                 connection.close()
-            with _users_lock:
-                if email in _users:
-                    _users[email]["token_version"] = int(_users[email].get("token_version", 0)) + 1
+            if not identity or identity.get("type") != "guest":
+                with _users_lock:
+                    if email in _users:
+                        _users[email]["token_version"] = int(_users[email].get("token_version", 0)) + 1
         clear_browser_session_cookie(response, request)
         logger.info("User logged out: %s", email)
         return {"message": "Logged out successfully"}
