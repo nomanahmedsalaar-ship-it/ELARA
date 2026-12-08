@@ -242,3 +242,44 @@ def test_portable_backup_aborts_if_provider_config_cannot_be_decrypted(tmp_path)
     manager = AccountBackupManager(root, provider_store=store)
     with pytest.raises(AccountBackupError, match="Provider credential export failed"):
         manager.create_backup(owner, "correct horse battery")
+
+
+
+def test_restore_rolls_back_staged_files_when_provider_import_fails(tmp_path, monkeypatch):
+    from elara.providers.account_config import AccountProviderConfigStore
+    from elara.security.keyring import KeyringManager
+    from elara.security.vault import CredentialVault
+
+    def provider_store(root: Path, keyring_dir: Path) -> AccountProviderConfigStore:
+        def factory(path: Path) -> CredentialVault:
+            return CredentialVault(
+                vault_path=path,
+                keyring_manager=KeyringManager(
+                    config_dir=keyring_dir,
+                    prefer_fallback=True,
+                ),
+            )
+        return AccountProviderConfigStore(root, vault_factory=factory)
+
+    owner = "alice@example.com"
+    source_root = tmp_path / "source"
+    source_store = provider_store(source_root, tmp_path / "source-keyring")
+    source_store.set_provider(owner, "gemini", {"api_key": "backup-secret"})
+    archive = AccountBackupManager(
+        source_root, provider_store=source_store
+    ).create_backup(owner, "correct horse battery")
+
+    target_root = tmp_path / "target"
+    target_store = provider_store(target_root, tmp_path / "target-keyring")
+
+    def fail_import(*args, **kwargs):
+        raise ValueError("injected provider import failure")
+
+    monkeypatch.setattr(target_store, "import_backup_config", fail_import)
+    target = AccountBackupManager(target_root, provider_store=target_store)
+
+    with pytest.raises(AccountBackupError, match="could not be safely restored"):
+        target.restore_backup(owner, "correct horse battery", archive)
+
+    assert not target.account_path(owner).exists()
+    assert not list(target.users_root.glob(".elara-restore-*"))
