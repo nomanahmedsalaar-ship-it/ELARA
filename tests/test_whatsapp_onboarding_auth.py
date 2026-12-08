@@ -13,6 +13,8 @@ def _request() -> Request:
 
 def test_shared_whatsapp_onboarding_allows_admin(monkeypatch):
     monkeypatch.setattr(onboarding_whatsapp, "get_current_user", lambda request: {"sub": "admin@example.com", "role": "admin"})
+    from elara.api import auth_routes
+    monkeypatch.setattr(auth_routes, "is_google_verified_user", lambda email: True)
     claims = onboarding_whatsapp._require_admin(_request())
     assert claims["sub"] == "admin@example.com"
 
