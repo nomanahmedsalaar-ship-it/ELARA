@@ -253,6 +253,11 @@ class AccountBackupManager:
                     relative = Path(*name.parts[1:])
                     if not relative.parts:
                         continue
+                    relative_name = relative.as_posix()
+                    if relative_name == "providers.vault" or relative_name.startswith("whatsapp/"):
+                        raise AccountBackupError(
+                            "Legacy backup contains machine-bound provider or WhatsApp state; create a fresh portable backup"
+                        )
                     target = stage.joinpath(*relative.parts)
                     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
                     with archive.open(item, "r") as src, target.open("xb") as dst:
