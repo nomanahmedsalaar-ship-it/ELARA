@@ -25,7 +25,12 @@ class AdminBackupCreateRequest(BaseModel):
     passphrase: str = Field(min_length=12, max_length=1024)
 
 
-def register_routes(app: FastAPI, store: CentralProviderConfigStore | None = None) -> None:
+def register_routes(
+    app: FastAPI,
+    store: CentralProviderConfigStore | None = None,
+    *,
+    on_change=None,
+) -> None:
     provider_store = store or CentralProviderConfigStore()
 
     def require_admin(request: Request) -> dict[str, Any]:
@@ -85,9 +90,12 @@ def register_routes(app: FastAPI, store: CentralProviderConfigStore | None = Non
         if len(payload) > _MAX_BACKUP_UPLOAD_BYTES:
             raise HTTPException(status_code=413, detail="Backup file exceeds the maximum size")
         try:
-            return backup_manager().restore_provider_backup(
+            result = backup_manager().restore_provider_backup(
                 CENTRAL_PROVIDER_OWNER, passphrase, payload
             )
+            if on_change is not None:
+                on_change()
+            return result
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         except OSError as exc:
