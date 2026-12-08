@@ -81,6 +81,7 @@ on:
       - "src/elara/api/onboarding_consolidated.py"
       - "src/elara/api/onboarding_whatsapp.py"
       - "tests/test_whatsapp_onboarding_auth.py"
+      - "tests/api/test_whatsapp_google_entitlement.py"
       - "src/elara/tools/executor.py"
       - "src/elara/tools/safety_policy.py"
       - "tests/test_tool_executor.py"
@@ -186,6 +187,7 @@ jobs:
           tests/test_whatsapp_recovery.py
           tests/test_whatsapp_live_readiness.py
           tests/test_whatsapp_onboarding_auth.py
+          tests/api/test_whatsapp_google_entitlement.py
           tests/test_tool_executor.py
           tests/test_safety_policy.py
           tests/security/test_account_backup.py
