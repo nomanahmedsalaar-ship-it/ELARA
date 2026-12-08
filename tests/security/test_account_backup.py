@@ -82,6 +82,8 @@ def test_inventory_exposes_metadata_only(tmp_path):
         "account_key": account_directory_key("alice@example.com"),
         "files": 1,
         "bytes": len("not returned"),
+        "providers": [],
+        "whatsapp_repair_required": False,
     }
     assert "not returned" not in str(inventory)
 
