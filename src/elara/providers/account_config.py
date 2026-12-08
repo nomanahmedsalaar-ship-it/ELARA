@@ -150,7 +150,11 @@ class AccountProviderConfigStore:
                 raise ValueError("Duplicate provider in backup configuration")
             validated[name] = self._validate(name, config)
 
+        if self._root.is_symlink():
+            raise ValueError("Provider data root cannot be a symlink")
         account_dir = self._root / account_key
+        if account_dir.is_symlink():
+            raise ValueError("Provider account directory cannot be a symlink")
         account_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         try:
             account_dir.chmod(0o700)
