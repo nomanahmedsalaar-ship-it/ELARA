@@ -43,7 +43,7 @@ jobs:
         run: |
           set -uo pipefail
           : > pytest-full.log
-          mapfile -t test_files < <(find tests -type f \\( -name 'test_*.py' -o -name '*_test.py' \\) | sort)
+          mapfile -t test_files < <(find tests -type f \( -name 'test_*.py' -o -name '*_test.py' \) | sort)
           echo "Discovered ${#test_files[@]} test files" | tee -a pytest-full.log
           failed=0
           for test_file in "${test_files[@]}"; do
