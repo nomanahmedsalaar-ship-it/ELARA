@@ -35,13 +35,33 @@ jobs:
           python -m pip install -e ".[whatsapp,voice]"
           python -m pip install pytest pytest-asyncio pytest-timeout playwright
           python -m playwright install chromium
-      - name: Run the complete test suite with diagnostics
+      - name: Run test files in isolated pytest processes
         env:
           PYTHONPATH: src
           ELARA_JWT_SECRET: unit-test-jwt-secret-never-use-in-production
+        shell: bash
         run: |
-          set -o pipefail
-          python -m pytest -vv -ra --tb=short --durations=30 --timeout=180 --timeout-method=signal 2>&1 | tee pytest-full.log
+          set -uo pipefail
+          : > pytest-full.log
+          mapfile -t test_files < <(find tests -type f \\( -name 'test_*.py' -o -name '*_test.py' \\) | sort)
+          echo "Discovered ${#test_files[@]} test files" | tee -a pytest-full.log
+          failed=0
+          for test_file in "${test_files[@]}"; do
+            echo "::group::pytest ${test_file}"
+            echo "===== ${test_file} =====" | tee -a pytest-full.log
+            if python -m pytest -q -ra --tb=short --timeout=180 --timeout-method=signal "${test_file}" >> pytest-full.log 2>&1; then
+              echo "PASS: ${test_file}"
+            else
+              code=$?
+              echo "FAIL (exit ${code}): ${test_file}"
+              failed=$((failed + 1))
+            fi
+            echo "::endgroup::"
+          done
+          echo "Files failed: ${failed} / ${#test_files[@]}" | tee -a pytest-full.log
+          if [ "${failed}" -ne 0 ]; then
+            exit 1
+          fi
       - name: Upload full pytest log
         if: always()
         uses: actions/upload-artifact@v4
