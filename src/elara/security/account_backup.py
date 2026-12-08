@@ -119,8 +119,16 @@ class AccountBackupManager:
             "whatsapp_repair_required": whatsapp_repair_required,
         }
 
-    def create_backup(self, account_id: str, passphrase: str) -> bytes:
-        """Return an authenticated AES-GCM encrypted ZIP backup for one account."""
+    def create_backup(
+        self,
+        account_id: str,
+        passphrase: str,
+        *,
+        _scope: str = "account",
+    ) -> bytes:
+        """Return an authenticated AES-GCM encrypted account or provider-only archive."""
+        if _scope not in {"account", "provider-config-only"}:
+            raise AccountBackupError("Unsupported backup scope")
         account_key = account_directory_key(account_id)
         self._check_users_root()
         source = self.account_path(account_id)
@@ -140,9 +148,10 @@ class AccountBackupManager:
                     "Provider credential export failed; no partial backup was created"
                 ) from exc
         whatsapp_dir = source / "whatsapp"
-        whatsapp_repair_required = whatsapp_dir.exists()
+        whatsapp_repair_required = _scope == "account" and whatsapp_dir.exists()
         manifest = {
             "format": 2,
+            "scope": _scope,
             "account_key": account_key,
             "created_at": datetime.now(timezone.utc).isoformat(),
             "hash": "sha256",
@@ -161,7 +170,7 @@ class AccountBackupManager:
             archive.writestr("manifest.json", json.dumps(manifest, sort_keys=True))
             if provider_configs:
                 archive.writestr("provider-config.json", provider_payload)
-            if source.exists():
+            if _scope == "account" and source.exists():
                 for path in sorted(source.rglob("*")):
                     if path.is_symlink():
                         raise AccountBackupError("Symlinks are not allowed in account data")
@@ -190,8 +199,29 @@ class AccountBackupManager:
         ciphertext = AESGCM(key).encrypt(nonce, plaintext, _MAGIC + account_key.encode())
         return _MAGIC + salt + nonce + ciphertext
 
-    def restore_backup(self, account_id: str, passphrase: str, payload: bytes) -> dict:
-        """Restore only into the matching account directory; never overwrite existing data."""
+    def create_provider_backup(self, owner_id: str, passphrase: str) -> bytes:
+        """Create a portable archive containing only the owner's provider configs."""
+        return self.create_backup(owner_id, passphrase, _scope="provider-config-only")
+
+    def restore_provider_backup(
+        self, owner_id: str, passphrase: str, payload: bytes
+    ) -> dict:
+        """Restore only provider configs; reject member-data archives."""
+        return self.restore_backup(
+            owner_id, passphrase, payload, _expected_scope="provider-config-only"
+        )
+
+    def restore_backup(
+        self,
+        account_id: str,
+        passphrase: str,
+        payload: bytes,
+        *,
+        _expected_scope: str = "account",
+    ) -> dict:
+        """Restore only into the matching account directory and expected archive scope."""
+        if _expected_scope not in {"account", "provider-config-only"}:
+            raise AccountBackupError("Unsupported restore scope")
         account_key = account_directory_key(account_id)
         if not isinstance(payload, (bytes, bytearray)) or len(payload) < len(_MAGIC) + 28:
             raise AccountBackupError("Backup file is incomplete")
@@ -214,8 +244,11 @@ class AccountBackupManager:
         destination = self.account_path(account_id)
         destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         self._check_users_root()
+        if destination.is_symlink():
+            raise AccountBackupError("Account data directory cannot be a symlink")
         if destination.exists():
-            raise AccountBackupError("Account data already exists; restore will not overwrite it")
+            if not destination.is_dir() or any(destination.iterdir()):
+                raise AccountBackupError("Account data already exists; restore will not overwrite it")
         stage = Path(tempfile.mkdtemp(prefix=".elara-restore-", dir=destination.parent))
         try:
             with zipfile.ZipFile(io.BytesIO(plaintext), "r") as archive:
@@ -229,9 +262,14 @@ class AccountBackupManager:
                 if manifest_info is None or manifest_info.file_size > 16_384:
                     raise AccountBackupError("Backup manifest is missing or invalid")
                 manifest = json.loads(archive.read(manifest_info))
+                manifest_scope = (
+                    manifest.get("scope", "account")
+                    if isinstance(manifest, dict) else None
+                )
                 if (
                     not isinstance(manifest, dict)
                     or manifest.get("format") not in (1, 2)
+                    or manifest_scope != _expected_scope
                     or manifest.get("hash") != "sha256"
                     or not isinstance(manifest.get("created_at"), str)
                     or not hmac.compare_digest(str(manifest.get("account_key", "")), account_key)
@@ -307,8 +345,12 @@ class AccountBackupManager:
                 stage.chmod(0o700)
             except OSError:
                 pass
-            if destination.exists() or destination.is_symlink():
-                raise AccountBackupError("Account data already exists; restore will not overwrite it")
+            if destination.is_symlink():
+                raise AccountBackupError("Account data directory cannot be a symlink")
+            if destination.exists():
+                if not destination.is_dir() or any(destination.iterdir()):
+                    raise AccountBackupError("Account data already exists; restore will not overwrite it")
+                destination.rmdir()
             stage.rename(destination)
             return {
                 "restored": True,
