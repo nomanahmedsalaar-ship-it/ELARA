@@ -78,10 +78,17 @@ def _users_db_path() -> Path:
     from elara.data_migration import migrate_legacy_sqlite_database
 
     destination = get_data_dir() / "auth_users.db"
-    legacy = Path.cwd() / "data" / "auth_users.db"
+    legacy_candidates = (
+        Path.cwd() / "data" / "auth_users.db",
+        Path(__file__).resolve().parents[3] / "data" / "auth_users.db",
+    )
     try:
-        if migrate_legacy_sqlite_database(legacy, destination):
-            logger.info("Migrated legacy auth database to %s", destination)
+        for legacy in dict.fromkeys(path.resolve() for path in legacy_candidates):
+            if migrate_legacy_sqlite_database(legacy, destination):
+                logger.info("Migrated legacy auth database from %s to %s", legacy, destination)
+                break
+            if destination.exists():
+                break
     except Exception:
         logger.exception("Legacy auth database migration failed; source was preserved")
         raise
