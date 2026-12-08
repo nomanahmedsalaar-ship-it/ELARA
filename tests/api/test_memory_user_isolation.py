@@ -76,3 +76,38 @@ def test_memory_api_uses_jwt_subject_for_workspace(tmp_path, monkeypatch):
     payload = response.json()
     assert payload["total"] == 1
     assert payload["entries"][0]["content"] == "Alice API-only content"
+
+def test_user_approved_memory_and_consent_persist_per_account(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    memory_routes._layered_memories.clear()
+
+    alice = memory_routes.get_memory("alice@example.test")
+    alice.grant_consent(memory_routes.MemoryLayer.USER_APPROVED)
+    assert alice.write_user_approved("Alice's private saved memory")
+
+    bob = memory_routes.get_memory("bob@example.test")
+    bob.grant_consent(memory_routes.MemoryLayer.USER_APPROVED)
+    assert bob.write_user_approved("Bob's private saved memory")
+
+    alice_workspace = alice.store.path.parent
+    bob_workspace = bob.store.path.parent
+    assert alice_workspace != bob_workspace
+    assert "alice@example.test" not in str(alice_workspace)
+    assert "bob@example.test" not in str(bob_workspace)
+    assert (alice_workspace / "consent.json").exists()
+    assert (bob_workspace / "consent.json").exists()
+
+    # Recreate the account-scoped objects to simulate an application restart.
+    memory_routes._layered_memories.clear()
+    restored_alice = memory_routes.get_memory("alice@example.test")
+    restored_bob = memory_routes.get_memory("bob@example.test")
+
+    assert restored_alice.check_consent(memory_routes.MemoryLayer.USER_APPROVED)
+    assert restored_bob.check_consent(memory_routes.MemoryLayer.USER_APPROVED)
+    assert [item.content for item in restored_alice.store.all()] == [
+        "Alice's private saved memory"
+    ]
+    assert [item.content for item in restored_bob.store.all()] == [
+        "Bob's private saved memory"
+    ]
+
