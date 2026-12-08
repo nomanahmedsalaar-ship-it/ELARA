@@ -362,3 +362,11 @@ A passing workflow is evidence only for the jobs and tests it actually ran. A fe
 - API Security run #482 passed with 428 tests, including admin-only central provider archive creation/restoration, member-vs-provider archive scope rejection, central provider cache invalidation, and member portable restore rollback: https://github.com/nomanahmedsalaar-ship-it/ELARA/actions/runs/48011092438.
 - Core run #279 has Ubuntu and Windows successful, including portable account archive tests and provider-cache changes. macOS job remains queued, so the cross-platform archive matrix is not fully complete: https://github.com/nomanahmedsalaar-ship-it/ELARA/actions/runs/48010986004.
 - Admin archive is provider-config-only, not full ELARA server recovery. Google Drive upload, backup retention, and real second-machine restore remain unimplemented/unverified.
+
+
+### Google Drive OAuth connection foundation (2026-12-08)
+
+- Added `src/elara/api/google_drive_backup_routes.py` and registered it in the API. Approved Google-verified accounts can initiate a separate incremental OAuth grant requesting `drive.file` with offline access; OAuth state is one-time, browser-cookie-bound and tied to the ELARA owner. Callback verifies the Google ID token identity matches the account's persisted linked Google identity and rechecks approval before saving.
+- Refresh tokens are stored only in an account-specific encrypted `google_drive.vault` under the account data directory; they are never returned to browser responses. Added status/connect/disconnect endpoints and browser API client methods. Added tests for scope/consent parameters, pending-account denial, callback identity mismatch, encrypted token storage, and per-account disconnect isolation.
+- Google Console requires an additional exact redirect URI configured through `ELARA_GOOGLE_DRIVE_REDIRECT_URI`. This new OAuth connection is not a completed backup feature: Drive upload/list/download/restore, retention and real-account acceptance remain unimplemented.
+- New code/tests are in API Security CI; run #486 was in progress and run #487 pending at the time of this audit update. Do not treat the OAuth connection as CI-accepted until the latest run passes.
