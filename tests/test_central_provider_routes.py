@@ -94,7 +94,10 @@ def test_admin_can_remove_shared_provider(monkeypatch, tmp_path):
 
 def test_admin_can_backup_and_restore_only_central_provider_config(monkeypatch, tmp_path):
     from pathlib import Path
-    from elara.providers.account_config import AccountProviderConfigStore
+    from elara.providers.account_config import (
+        AccountProviderConfigStore,
+        CentralProviderConfigStore,
+    )
     from elara.security.keyring import KeyringManager
     from elara.security.vault import CredentialVault
 
