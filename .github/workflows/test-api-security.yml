@@ -40,6 +40,8 @@ on:
       - "src/elara/config/settings.py"
       - "tests/test_core_default_memory_path.py"
       - "src/elara/security/vault.py"
+      - "src/elara/security/keyring.py"
+      - "tests/test_security_engine.py"
       - "tests/test_account_provider_config.py"
       - "src/elara/core/core.py"
       - "src/elara/events/__init__.py"
@@ -191,6 +193,7 @@ jobs:
           tests/test_central_provider_routes.py
           tests/test_core_default_memory_path.py
           tests/test_account_provider_config.py
+          tests/test_security_engine.py
           tests/api/test_auth_routes.py
           tests/api/test_guest_identity.py
           tests/api/test_browser_cookie_auth.py
