@@ -84,6 +84,7 @@ def test_inventory_exposes_metadata_only(tmp_path):
         "bytes": len("not returned"),
         "providers": [],
         "whatsapp_repair_required": False,
+        "google_drive_reconnect_required": False,
     }
     assert "not returned" not in str(inventory)
 
@@ -189,11 +190,13 @@ def test_portable_provider_backup_reencrypts_on_restore_and_excludes_whatsapp(tm
     whatsapp_dir = account_dir / "whatsapp"
     whatsapp_dir.mkdir()
     (whatsapp_dir / "session.db").write_bytes(b"live-whatsapp-session-secret")
+    (account_dir / "google_drive.vault").write_bytes(b"machine-bound-google-refresh-token-vault")
 
     source_key = source_providers._vault_for(owner).keyring_manager.ensure_master_key()
     archive = source_account.create_backup(owner, "correct horse battery")
     assert b"portable-gemini-secret" not in archive
     assert b"live-whatsapp-session-secret" not in archive
+    assert b"machine-bound-google-refresh-token-vault" not in archive
     assert (account_dir / "providers.vault").read_bytes() not in archive
 
     target_root = tmp_path / "target"
@@ -216,6 +219,8 @@ def test_portable_provider_backup_reencrypts_on_restore_and_excludes_whatsapp(tm
     assert not (restored_dir / "whatsapp").exists()
     assert result["providers_restored"] == ["gemini"]
     assert result["whatsapp_repair_required"] is True
+    assert result["google_drive_reconnect_required"] is True
+    assert not (restored_dir / "google_drive.vault").exists()
 
 
 def test_portable_backup_aborts_if_provider_config_cannot_be_decrypted(tmp_path):
