@@ -55,9 +55,9 @@ Initial implementation on `main`:
 - The member archive excludes the raw `providers.vault`; portable configs are included as a dedicated JSON member inside the outer AES-GCM encrypted archive, with a 64 KiB size limit.
 - A separate `provider-config-only` scope is available for the reserved central provider identity. It contains no account files and is exposed only through admin-checked routes: `POST /v1/admin/backup/central-provider` and `POST /v1/admin/backup/central-provider/restore`.
 - Restore re-encrypts provider configs before publishing the staged account directory. Central provider settings remain excluded.
-- Live WhatsApp directories are excluded; restore reports that WhatsApp re-pairing is required. Inventory reports provider names and re-pair status while counting only portable files/bytes.
+- Live WhatsApp directories and the per-account `google_drive.vault` refresh-token vault are excluded; restore reports that WhatsApp re-pairing and Google Drive reconnection are required when applicable. Inventory reports provider names and repair/reconnect status while counting only portable files/bytes.
 - Legacy archives containing raw machine-bound provider vaults or WhatsApp session state are rejected rather than restored incorrectly.
-- Authenticated API tests cover provider backup download and restore with distinct source/destination keyrings.
+- Authenticated API tests cover provider backup download and restore with distinct source/destination keyrings. Portable archive tests verify Google Drive OAuth refresh-token vault bytes never leave the source machine.
 
 Remaining: full failure-injection/rollback coverage for admin scope, stronger atomic directory publication review, and real second-machine acceptance.
 
