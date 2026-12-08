@@ -54,6 +54,9 @@ jobs:
             else
               code=$?
               echo "FAIL (exit ${code}): ${test_file}"
+              echo "----- Failure details: ${test_file} -----"
+              tail -n 120 pytest-full.log
+              echo "----- End failure details -----"
               failed=$((failed + 1))
             fi
             echo "::endgroup::"
