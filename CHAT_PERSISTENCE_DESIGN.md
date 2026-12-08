@@ -69,7 +69,7 @@ A missing or foreign conversation must return the same 404 response. All success
 2. Resolve the conversation using `WHERE id = ? AND owner_id = ?`; create one if the request omitted an ID.
 3. Load only the most recent bounded messages for that conversation and owner.
 4. Save the new user message before calling the provider, so a process crash does not erase the user's submitted turn.
-5. Pass the bounded prior history to `ElaraCore.process(..., conversation_history=...)`. Confirm the exact history format against the Core implementation before coding.
+5. Pass the bounded prior history to `ElaraCore.process(..., conversation_history=...)`. The Core signature accepts `list[tuple[str, str]]`; the implementation should pass ordered `(role, content)` pairs and verify the context builder's role mapping in tests.
 6. Save the assistant response after successful generation, then update `updated_at`.
 7. On provider failure, return an explicit non-success HTTP status. Do not return an ordinary 200 response containing an error string. Preserve the saved user message and make the failed turn visible/retryable without duplicating it.
 8. Use a request/turn idempotency key before adding automatic retries. Do not claim exactly-once delivery without implementing and testing it.
