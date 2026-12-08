@@ -571,6 +571,8 @@ def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
         conversation_id = conversation_store.create(authenticated_user_id)["id"]
 
     message = request.message.strip()
+    if not message:
+        raise HTTPException(status_code=422, detail="Message must not be empty")
     prior_messages = conversation_store.list_messages(
         authenticated_user_id, conversation_id
     ) or []
