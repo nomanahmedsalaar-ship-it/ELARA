@@ -439,6 +439,18 @@ def register_google_auth_routes(app: FastAPI) -> None:
 
     @app.post("/v1/auth/google/verify-otp")
     def verify_google_otp(request: Request, response: Response, body: VerifyOTPRequest):
+        # When this verification also links an existing guest session, require
+        # a same-origin browser request before accepting the account binding.
+        if request.cookies.get("elara_access_token"):
+            origin = request.headers.get("origin", "")
+            from urllib.parse import urlparse
+            parsed_origin = urlparse(origin)
+            if (
+                not origin
+                or parsed_origin.scheme != request.url.scheme
+                or parsed_origin.netloc.lower() != request.headers.get("host", "").lower()
+            ):
+                raise HTTPException(status_code=403, detail="Same-origin Origin header required for guest account linking")
         challenge_hash = hashlib.sha256(body.challenge_id.encode()).hexdigest()
         connection = _db()
         try:
