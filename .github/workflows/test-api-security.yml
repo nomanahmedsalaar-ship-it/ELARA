@@ -187,6 +187,7 @@ jobs:
           tests/api/test_cell_user_isolation.py
           tests/api/test_agent_user_isolation.py
           tests/test_central_provider_routes.py
+          tests/test_account_provider_config.py
           tests/api/test_auth_routes.py
           tests/api/test_guest_identity.py
           tests/api/test_browser_cookie_auth.py
