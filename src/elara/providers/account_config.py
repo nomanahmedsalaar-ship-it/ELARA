@@ -9,6 +9,8 @@ import hashlib
 from dataclasses import replace
 import json
 import os
+import shutil
+import tempfile
 import threading
 from pathlib import Path
 from typing import Any
@@ -113,6 +115,69 @@ class AccountProviderConfigStore:
         if name not in SUPPORTED_PROVIDERS:
             raise ValueError("Unsupported AI provider")
         return self._vault_for(owner_id).delete_credential(_VAULT_SITE, name)
+
+    def export_backup_config(self, owner_id: str) -> dict[str, dict[str, Any]]:
+        """Decrypt and validate every provider config for this owner for an encrypted backup.
+
+        Callers must place the returned plaintext only inside a passphrase-
+        encrypted archive. No master key or raw vault ciphertext is exported.
+        """
+        exported: dict[str, dict[str, Any]] = {}
+        for provider in self.list_providers(owner_id):
+            config = self.get_provider(owner_id, provider)
+            if config is None:
+                raise ValueError(
+                    f"Provider backup aborted: configured {provider} credentials are unreadable"
+                )
+            exported[provider] = self._validate(provider, config)
+        return exported
+
+    def import_backup_config(
+        self, owner_id: str, configs: dict[str, dict[str, Any]]
+    ) -> list[str]:
+        """Atomically import validated provider configs into a fresh local vault.
+
+        Existing provider vaults are never overwritten. The temporary vault is
+        encrypted with this installation's keyring before no-overwrite publish.
+        """
+        account_key = self._account_key(owner_id)
+        if not isinstance(configs, dict) or len(configs) > len(SUPPORTED_PROVIDERS):
+            raise ValueError("Provider backup configuration is invalid")
+        validated: dict[str, dict[str, Any]] = {}
+        for provider, config in configs.items():
+            name = str(provider or "").strip().lower()
+            if name in validated:
+                raise ValueError("Duplicate provider in backup configuration")
+            validated[name] = self._validate(name, config)
+
+        account_dir = self._root / account_key
+        account_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        try:
+            account_dir.chmod(0o700)
+        except OSError:
+            pass
+        destination = account_dir / "providers.vault"
+        if destination.exists() or destination.is_symlink():
+            raise ValueError("Provider vault already exists; import will not overwrite it")
+
+        stage = Path(tempfile.mkdtemp(prefix=".elara-provider-import-", dir=account_dir))
+        try:
+            staged_vault_path = stage / "providers.vault"
+            staged_vault = self._vault_factory(staged_vault_path)
+            for provider, config in validated.items():
+                staged_vault.store_credential(
+                    site=_VAULT_SITE,
+                    username=provider,
+                    password=json.dumps(config, separators=(",", ":"), sort_keys=True),
+                    metadata={"provider": provider},
+                )
+            # Hard-link publication is atomic and fails if a destination
+            # appeared concurrently; it never replaces another vault.
+            os.link(staged_vault_path, destination)
+            self._vaults[account_key] = self._vault_factory(destination)
+            return sorted(validated)
+        finally:
+            shutil.rmtree(stage, ignore_errors=True)
 
     def build_account_settings(
         self,
