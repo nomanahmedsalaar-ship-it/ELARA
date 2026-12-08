@@ -9,13 +9,14 @@ from pathlib import Path
 from typing import Any
 
 from elara.tasks.models import Task, TaskStatus, is_valid_transition
+from elara.paths import get_data_dir
 
 
 class TaskStore:
     """SQLite-backed task repository with atomic status transitions."""
 
-    def __init__(self, db_path: str | Path = "data/tasks.db") -> None:
-        self.db_path = Path(db_path)
+    def __init__(self, db_path: str | Path | None = None) -> None:
+        self.db_path = Path(db_path) if db_path is not None else get_data_dir() / "tasks.db"
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_schema()
 
