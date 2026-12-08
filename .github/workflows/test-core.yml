@@ -22,7 +22,7 @@ on:
       - "tests/test_whatsapp_account_runtime.py"
       - "tests/test_whatsapp_recovery.py"
       - "tests/test_whatsapp_live_readiness.py"
-      - "tests/test_whatsapp_voice_worker.py"
+      - "tests/test_whatsapp_voice_worker.py tests/test_cli_lifecycle.py"
       - "tests/test_account_provider_config.py"
       - "src/elara/sessions/**"
       - "tests/test_memory.py"
@@ -31,6 +31,8 @@ on:
       - "tests/test_sessions.py"
       - "install.sh"
       - "pyproject.toml"
+      - "src/elara/cli/lifecycle.py"
+      - "tests/test_cli_lifecycle.py"
       - ".github/workflows/test-core.yml"
       - ".github/workflows/test-installer.yml"
   pull_request:
@@ -54,6 +56,8 @@ on:
       - "tests/test_sessions.py"
       - "install.sh"
       - "pyproject.toml"
+      - "src/elara/cli/lifecycle.py"
+      - "tests/test_cli_lifecycle.py"
       - ".github/workflows/test-core.yml"
       - ".github/workflows/test-installer.yml"
   workflow_dispatch:
