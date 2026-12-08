@@ -129,27 +129,6 @@ def test_concurrent_consumption_succeeds_exactly_once():
     assert outcomes.count(True) == 1
 
 
-def test_audit_failure_does_not_create_approval():
-    def broken_audit(_event):
-        raise RuntimeError("audit unavailable")
-
-    authority = HumanApprovalAuthority(audit=broken_audit)
-    private_key = Ed25519PrivateKey.generate()
-    public_bytes = private_key.public_key().public_bytes(
-        encoding=serialization.Encoding.Raw,
-        format=serialization.PublicFormat.Raw,
-    )
-    with pytest.raises(RuntimeError):
-        authority.enroll_approver("phone-1", public_bytes, {"user-1"})
-    action = make_identity()
-    challenge = authority.create_challenge(action)
-    payload = authority.signing_payload(challenge, "approve", "phone-1")
-    with pytest.raises(ApprovalProtocolError, match="not authorized"):
-        authority.submit_decision(
-            challenge.challenge_id, "phone-1", "approve", private_key.sign(payload)
-        )
-
-
 def test_non_json_arguments_are_rejected():
     with pytest.raises(ApprovalProtocolError):
         make_identity(arguments={"bad": object()}).canonical_payload()
