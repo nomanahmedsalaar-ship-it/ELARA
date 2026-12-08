@@ -297,6 +297,10 @@ class AccountBackupManager:
                 for item in entries:
                     if item.filename in ("manifest.json", "provider-config.json"):
                         continue
+                    if _expected_scope == "provider-config-only":
+                        raise AccountBackupError(
+                            "Central provider backup must not contain account data files"
+                        )
                     # Reject Windows separators and drive syntax as well as
                     # POSIX traversal so archives remain safe cross-platform.
                     if "\\" in item.filename or "\x00" in item.filename or ":" in item.filename:
