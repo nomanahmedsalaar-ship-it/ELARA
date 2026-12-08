@@ -441,7 +441,7 @@ def _get_jwt_secret() -> str:
     secret = secrets.token_urlsafe(48)
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-            stream.write(secret + "\\n")
+            stream.write(secret + "\n")
             stream.flush()
             os.fsync(stream.fileno())
     except OSError as exc:
