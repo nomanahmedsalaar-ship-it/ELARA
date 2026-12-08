@@ -227,3 +227,11 @@ A passing workflow is evidence only for the jobs and tests it actually ran. A fe
 - Added whitespace-only message rejection with HTTP 422 before creating/appending a conversation (commit `bad920b5fd04918a7dca04ea2f7889b410e16397`), plus regression test (commit `9d0be3ce26e14123cd8475f68716f93210f57d5b`). These new changes are awaiting CI; do not count them as verified yet.
 
 - The whitespace regression initially referenced pytest without importing it; corrected with commit `56715b81ecb68e60b4ebd8160baad4c45157b897`. CI run #437 was queued after that correction. Runs #433–#435 were superseded/cancelled during rapid pushes; run #436 was still running at last check. The earlier run #432 remains the last confirmed green run.
+
+
+### Legacy authentication database migration (2026-12-08)
+- Added `src/elara/data_migration.py` with a fail-safe SQLite migration helper. It uses SQLite's backup API (so committed WAL data is included), writes a temporary database beside the destination, and publishes with an atomic no-overwrite hard link. The source database is never deleted or modified.
+- Auth initialization now checks the legacy `data/auth_users.db` in the process working directory and beside the installed source tree before creating the canonical `get_data_dir()/auth_users.db`.
+- If the canonical database already exists, migration is skipped; it is never merged or overwritten automatically. Corrupt legacy data or a platform/filesystem that cannot safely publish the copy causes a clear startup failure while preserving the original.
+- Added tests for successful copy, source preservation, existing-destination protection, missing-source no-op, corrupt-source fail-safe, and auth path integration. CI workflow path filters and test command include the new module and tests.
+- Scope remains limited: this first migration handles the legacy auth database only. Legacy task/session stores, old provider vault layouts, and other files still require separate inventory and migration work before release.
