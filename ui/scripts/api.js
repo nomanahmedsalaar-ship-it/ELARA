@@ -191,6 +191,15 @@
     setPassword(password) { return this.post("/v1/auth/change-password", { body: { password } }); }
     verifyPassword(password) { return this.get("/v1/auth/me"); }
 
+    // ── Per-account Google Drive backup connection ──────────────────
+    googleDriveBackupStatus() { return this.get("/v1/account/backup/google/status"); }
+    startGoogleDriveBackupConnection() {
+      window.location.assign("/v1/account/backup/google/start");
+    }
+    disconnectGoogleDriveBackup() {
+      return this.post("/v1/account/backup/google/disconnect");
+    }
+
     // ── Per-account WhatsApp ─────────────────────────────────────────
     whatsappAccountStart() { return this.post("/v1/whatsapp/account/start"); }
     whatsappAccountStatus() { return this.get("/v1/whatsapp/account/status"); }
