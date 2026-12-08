@@ -301,118 +301,140 @@
 
   // ── Panel: Chat ──────────────────────────────────────────────────────────
   const PanelChat = {
-    sessionId: "default",
+    conversationId: null,
+    conversations: [],
     messages: [],
+    loading: false,
     async load() {
-      this.renderSessions();
-      this.renderMessages();
       this.bindChatInput();
+      await this.refreshConversations(true);
+    },
+    async refreshConversations(selectLatest = false) {
+      const result = await ELARA.listConversations();
+      this.conversations = result.conversations || [];
+      if (selectLatest && !this.conversationId && this.conversations.length) {
+        await this.openConversation(this.conversations[0].id);
+      } else {
+        this.renderSessions();
+        if (!this.messages.length) this.renderMessages();
+      }
     },
     renderSessions() {
-      // Build session list from messages if none exist
       const container = $("#chatSessions");
       if (!container) return;
-      // Show only if there are multiple sessions
+      container.innerHTML = "";
+      this.conversations.forEach((conversation) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "chat-session" + (conversation.id === this.conversationId ? " active" : "");
+        button.textContent = conversation.title || "Conversation";
+        button.setAttribute("role", "listitem");
+        button.addEventListener("click", () => this.openConversation(conversation.id));
+        container.appendChild(button);
+      });
+    },
+    async openConversation(id) {
+      const result = await ELARA.getConversationMessages(id);
+      this.conversationId = id;
+      this.messages = (result.messages || []).map((message) => ({
+        id: String(message.id),
+        role: message.role,
+        text: message.content,
+        timestamp: message.created_at,
+      }));
+      this.renderSessions();
+      this.renderMessages();
+    },
+    async newConversation() {
+      const result = await ELARA.createConversation();
+      const conversation = result.conversation;
+      this.conversations.unshift(conversation);
+      this.conversationId = conversation.id;
+      this.messages = [];
+      this.renderSessions();
+      this.renderMessages();
     },
     renderMessages() {
       const container = $("#chatMessages");
       if (!container) return;
-
-      // Remove empty state
-      const empty = $("#emptyChatState");
-      if (empty) empty.remove();
-
+      container.innerHTML = "";
       if (!this.messages.length) {
         container.innerHTML = `
-          <div class="empty-state">
+          <div class="empty-state" id="emptyChatState">
             <div style="font-size:32px;opacity:0.4">◈</div>
             <div>ELARA Chat</div>
             <div class="muted">Start a conversation with your agent.</div>
-          </div>
-        `;
+          </div>`;
         return;
       }
-
-      // Append new messages
-      const newMessages = this.messages.slice();
-      (container.children || []).forEach(child => {
-        if (child.id === "emptyChatState") {
-          child.remove();
-        }
-      });
-      newMessages.forEach(msg => {
-        if (!container.querySelector(`[data-msg-id="${msg.id}"]`)) {
-          this._appendMessage(container, msg);
-        }
-      });
+      this.messages.forEach((message) => this._appendMessage(container, message));
       container.scrollTop = container.scrollHeight;
     },
     _appendMessage(container, msg) {
       const div = document.createElement("div");
       div.className = `chat-msg ${msg.role === "user" ? "user" : "assistant"}`;
       div.dataset.msgId = msg.id;
-      div.style.animation = "chat-in 0.2s ease";
-
       div.innerHTML = `
         <div class="chat-msg-avatar">${msg.role === "user" ? "U" : "E"}</div>
         <div class="chat-msg-body">
           <div class="chat-msg-role">${msg.role === "user" ? "You" : "ELARA"}</div>
           <div class="chat-msg-content">${this._escapeHtml(msg.text)}</div>
-        </div>
-      `;
+        </div>`;
       container.appendChild(div);
     },
-    _escapeHtml(str) {
-      const d = document.createElement("div");
-      d.textContent = str;
-      return d.innerHTML;
+    _escapeHtml(value) {
+      const element = document.createElement("div");
+      element.textContent = value;
+      return element.innerHTML;
     },
     bindChatInput() {
       const form = $("#chatInputForm");
-      if (!form) return;
+      if (!form || form.dataset.bound === "true") return;
+      form.dataset.bound = "true";
       const input = $("#chatInput");
-      form.addEventListener("submit", async (e) => {
-        e.preventDefault();
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
         const text = input.value.trim();
-        if (!text) return;
+        if (!text || this.loading) return;
         input.value = "";
-
-        // Add user message
-        const msgId = "user-" + Date.now();
-        this.messages.push({ id: msgId, role: "user", text, timestamp: Date.now() });
-        this.renderMessages();
-
-        // Show typing indicator
+        this.loading = true;
+        const container = $("#chatMessages");
         const typing = document.createElement("div");
         typing.className = "chat-msg assistant typing";
-        typing.innerHTML = `
-          <div class="chat-msg-avatar">E</div>
-          <div class="chat-msg-body">
-            <div class="chat-msg-role">ELARA</div>
-            <div class="chat-msg-content">Thinking…</div>
-          </div>
-        `;
+        typing.textContent = "ELARA is thinking…";
         container.appendChild(typing);
-
         try {
-          const res = await ELARA.chat({ message: text, context: this.sessionId });
+          const result = await ELARA.chat({
+            message: text,
+            conversation_id: this.conversationId,
+          });
+          this.conversationId = result.conversation_id || this.conversationId;
+          await this.refreshConversations(false);
+          if (this.conversationId) await this.openConversation(this.conversationId);
+        } catch (error) {
+          Toast.show("Chat error: " + error.message, "error");
+        } finally {
           typing.remove();
-          const reply = res?.content || res?.reply || res?.response || "";
-          this.messages.push({ id: "ai-" + Date.now(), role: "assistant", text: reply, timestamp: Date.now() });
+          this.loading = false;
+        }
+      });
+      $("#btnNewChat")?.addEventListener("click", () => {
+        this.newConversation().catch((error) => Toast.show("New chat error: " + error.message, "error"));
+      });
+      $("#btnClearChats")?.addEventListener("click", async () => {
+        if (!this.conversations.length) return;
+        if (!global.confirm("Delete all your conversations? This cannot be undone.")) return;
+        try {
+          for (const conversation of [...this.conversations]) {
+            await ELARA.deleteConversation(conversation.id);
+          }
+          this.conversationId = null;
+          this.messages = [];
+          await this.refreshConversations(false);
           this.renderMessages();
-        } catch (err) {
-          typing.remove();
-          Toast.show("Chat error: " + err.message, "error");
-          const failMsg = document.createElement("div");
-          failMsg.className = "chat-msg assistant";
-          failMsg.innerHTML = `
-            <div class="chat-msg-avatar">E</div>
-            <div class="chat-msg-body">
-              <div class="chat-msg-role">ELARA</div>
-              <div class="chat-msg-content">⚠ ${this._escapeHtml(err.message)}</div>
-            </div>
-          `;
-          container.appendChild(failMsg);
+        } catch (error) {
+          Toast.show("Could not delete conversations: " + error.message, "error");
+          await this.refreshConversations(false);
         }
       });
     },
