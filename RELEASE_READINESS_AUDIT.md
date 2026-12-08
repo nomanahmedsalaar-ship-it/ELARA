@@ -377,3 +377,10 @@ A passing workflow is evidence only for the jobs and tests it actually ran. A fe
 - Review found the new per-account `google_drive.vault` would otherwise be included by the generic account-file backup traversal. Fixed `AccountBackupManager` to exclude that machine-bound refresh-token vault from member archives and inventory file totals, reject legacy archives that contain it, and report `google_drive_reconnect_required` when restoring a backup from an account that had Drive connected.
 - Added regression coverage that seeds a fake Google Drive token-vault file and proves it is absent from the encrypted archive and restored account directory. This is an important privacy boundary: OAuth refresh tokens must never travel with member portable backups.
 - Latest CI is pending/in progress after OAuth and backup isolation changes; no pass claim until the final workflow run succeeds.
+
+
+### Google Drive OAuth API CI result (2026-12-08)
+
+- API Security run #493 passed: **435 tests passed**, including Google Drive OAuth ownership/credential isolation, callback account-binding checks, backup-vault exclusion, and dashboard JavaScript syntax: https://github.com/nomanahmedsalaar-ship-it/ELARA/actions/runs/48109311454.
+- Guardian Security run #176 passed after the account backup changes: https://github.com/nomanahmedsalaar-ship-it/ELARA/actions/runs/48109284578.
+- Core run #281 is still in progress: Ubuntu and Windows tests are running; macOS is queued. Do not claim the new portable archive changes passed the full OS matrix until this run completes: https://github.com/nomanahmedsalaar-ship-it/ELARA/actions/runs/48109311203.
