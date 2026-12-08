@@ -316,3 +316,12 @@ A passing workflow is evidence only for the jobs and tests it actually ran. A fe
 - First integration CI run #463 exposed a manifest-version check that still accepted only format 1; three restore tests failed (the new format-2 archive and an API restore case were rejected). This was a real implementation bug, not an infrastructure failure.
 - Fixed the check to accept supported formats 1 and 2 in commit `02954a150deeac81a33c0c84b78b68d6efbf3618`. The new portable-provider regression test exercises format 2. Follow-up API Security run #464 is in progress at last check: https://github.com/nomanahmedsalaar-ship-it/ELARA/actions/runs/48009383548.
 - Do not mark portable backup integration verified until #464 and the cross-platform Core matrix complete successfully.
+
+
+### Portable backup follow-up verification and inventory (2026-12-08)
+
+- API Security run #464 passed after the manifest-v2 acceptance fix: 424 tests passed, including the portable provider backup/restore round-trip and prior account restore regressions: https://github.com/nomanahmedsalaar-ship-it/ELARA/actions/runs/48009383548.
+- Core run #275 passed on Ubuntu, Windows and macOS, including provider-store tests and the macOS installer smoke test: https://github.com/nomanahmedsalaar-ship-it/ELARA/actions/runs/48009226157.
+- Added an authenticated API-level test for downloading/restoring provider credentials with distinct source/destination keyrings. Added 64 KiB provider-config archive limit and corrected archive entry count for manifest + provider member. Backup inventory now reports provider names and WhatsApp re-pair requirement, while file/byte totals exclude machine-bound vault and WhatsApp directories.
+- Latest CI for these final follow-up changes is run #468 and remains in progress: https://github.com/nomanahmedsalaar-ship-it/ELARA/actions/runs/48009697314.
+- Portable backup integration is still not release-accepted until #468 passes, failure-injection/rollback tests are added, atomic directory publication is reviewed, and a real second-machine restore is performed.
