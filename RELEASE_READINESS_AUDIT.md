@@ -309,3 +309,10 @@ A passing workflow is evidence only for the jobs and tests it actually ran. A fe
 - New tests cover different source/destination master keys, credential recovery, exclusion of raw vault ciphertext and WhatsApp session bytes, and aborting backup when provider decryption fails.
 - Relevant commits: `477ba0c`, `c14338c`, `99c46d2`, `fe7dc2c`, `bd58284`, documentation `8f207fb`.
 - Latest integration commits have not yet been verified by CI. This is initial implementation, not release acceptance. Still required: full failure injection/rollback tests, archive manifest compatibility review, atomic directory publication review, API-level portable restore test, Windows/macOS CI, and real second-machine acceptance.
+
+
+### Portable archive v2 CI correction (2026-12-08)
+
+- First integration CI run #463 exposed a manifest-version check that still accepted only format 1; three restore tests failed (the new format-2 archive and an API restore case were rejected). This was a real implementation bug, not an infrastructure failure.
+- Fixed the check to accept supported formats 1 and 2 in commit `02954a150deeac81a33c0c84b78b68d6efbf3618`. The new portable-provider regression test exercises format 2. Follow-up API Security run #464 is in progress at last check: https://github.com/nomanahmedsalaar-ship-it/ELARA/actions/runs/48009383548.
+- Do not mark portable backup integration verified until #464 and the cross-platform Core matrix complete successfully.
