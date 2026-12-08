@@ -235,3 +235,12 @@ A passing workflow is evidence only for the jobs and tests it actually ran. A fe
 - If the canonical database already exists, migration is skipped; it is never merged or overwritten automatically. Corrupt legacy data or a platform/filesystem that cannot safely publish the copy causes a clear startup failure while preserving the original.
 - Added tests for successful copy, source preservation, existing-destination protection, missing-source no-op, corrupt-source fail-safe, and auth path integration. CI workflow path filters and test command include the new module and tests.
 - Scope remains limited: this first migration handles the legacy auth database only. Legacy task/session stores, old provider vault layouts, and other files still require separate inventory and migration work before release.
+
+
+### Task/session database migration coverage (2026-12-08)
+- Confirmed API/security workflow run #441 passed after the first auth-database migration implementation.
+- Extended the safe SQLite migration helper with ordered legacy-path discovery.
+- Default `TaskStore` and `SessionStore` initialization now look for legacy `data/tasks.db` and `data/sessions.db` in the working directory and installation source tree before creating canonical databases. Explicit custom database paths are not migrated or altered.
+- Added integration tests for both stores and included the source files and migration tests in the API/security workflow.
+- These task/session migrations copy the old database byte-consistently through SQLite backup and preserve the original. They do not rewrite legacy task ownership: ownerless historical tasks remain ownerless and must not be exposed to family accounts.
+- Remaining legacy-data work: inventory and migration of old provider-vault/config files and per-user memory workspaces; validate encrypted-vault key continuity before any vault migration. Browser conversation persistence is already on its own canonical store. WhatsApp session/media migration needs separate account-bound handling and must not merge users' sessions.
