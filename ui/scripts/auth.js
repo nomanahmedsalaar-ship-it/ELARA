@@ -16,7 +16,8 @@
       '<p id="elara-auth-description" style="color:#a8b5c5;line-height:1.5">Sign in securely with your Google account.</p>' +
       '<div style="display:grid;gap:10px;margin-top:20px">' +
       '<button id="elara-google-signup" style="width:100%;padding:13px;border:0;border-radius:9px;background:#68d3c5;color:#071512;font-weight:700;cursor:pointer">Sign up with Google</button>' +
-      '<button id="elara-google-signin" style="width:100%;padding:13px;border:1px solid #526276;border-radius:9px;background:#e9f0f7;color:#111923;font-weight:700;cursor:pointer">Continue with Google</button></div>' +
+      '<button id="elara-google-signin" style="width:100%;padding:13px;border:1px solid #526276;border-radius:9px;background:#e9f0f7;color:#111923;font-weight:700;cursor:pointer">Continue with Google</button>' +
+      '<button id="elara-guest-start" style="width:100%;padding:13px;border:1px solid #526276;border-radius:9px;background:transparent;color:#e8edf5;font-weight:700;cursor:pointer">Continue without Google</button></div>' +
       '<p style="font-size:12px;color:#8292a5;line-height:1.5;margin:12px 0 0">New here? Sign up. Already have an ELARA account? Continue with Google. ELARA securely checks your Google account and creates or opens the matching account.</p>' +
       '<form id="elara-otp-form" hidden style="margin-top:18px">' +
       '<label for="elara-otp-code" style="display:block;margin-bottom:8px">6-digit email verification code</label>' +
@@ -27,6 +28,21 @@
     const startGoogle = () => window.location.assign("/v1/auth/google/start");
     gate.querySelector("#elara-google-signup").addEventListener("click", startGoogle);
     gate.querySelector("#elara-google-signin").addEventListener("click", startGoogle);
+    gate.querySelector("#elara-guest-start").addEventListener("click", async () => {
+      const guestButton = gate.querySelector("#elara-guest-start");
+      guestButton.disabled = true;
+      error.textContent = "";
+      try {
+        await api.createGuestIdentity();
+        gate.remove();
+        const app = document.querySelector(".app");
+        if (app) app.hidden = false;
+        resolveReady(true);
+      } catch (err) {
+        error.textContent = err.message || "Could not start a local guest session.";
+        guestButton.disabled = false;
+      }
+    });
     return gate;
   }
 
