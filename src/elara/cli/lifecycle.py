@@ -117,7 +117,13 @@ def is_server_running(pid: int) -> bool:
     if not cmdline:
         return False
     first = cmdline[0].decode(errors="replace")
-    return first.endswith("python") or first.endswith("python3") or first.endswith("python.exe")
+    executable_name = Path(first).name.lower()
+    if executable_name == "python":
+        return True
+    if executable_name.startswith("python"):
+        version_suffix = executable_name[len("python") :].replace(".", "")
+        return bool(version_suffix) and version_suffix.isdigit()
+    return False
 
 
 def get_pid_file(pid_file: Optional[Path] = None) -> Path:
