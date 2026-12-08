@@ -339,3 +339,12 @@ A passing workflow is evidence only for the jobs and tests it actually ran. A fe
 - Added `GOOGLE_DRIVE_BACKUP_DESIGN.md` (commit `4a1768a`). This documents the requested per-member backup to each member's own Google Drive and a separate admin-only archive for central provider configuration. It favors incremental `drive.file` consent, server-side owner-scoped refresh credentials, and uploads of already passphrase-encrypted archives only.
 - No Google Drive API integration exists yet. The current feature is encrypted archive download/restore through ELARA; do not claim automatic Gmail/Drive backup, scheduled backup, or full server disaster recovery.
 - Unattended backup remains blocked until a safe recovery-key design exists; ELARA must not store a plaintext backup passphrase.
+
+
+### Admin-only central provider archive (2026-12-08)
+
+- Added separate provider-only archive scope to `AccountBackupManager`; this archive includes only central provider configs, never member files. Restore rejects account-scoped archives, and account restore rejects provider-only scope.
+- Added admin-protected endpoints: `POST /v1/admin/backup/central-provider` and `/v1/admin/backup/central-provider/restore`. Restore invokes an app callback to invalidate cached user Cores so restored provider settings take effect.
+- Added tests for non-admin rejection, central-only content, restore into a distinct local keyring, archive scope isolation, and cache invalidation. Relevant commits: `818ae1d`, `80bb627`, `e5687a1`, `85139ee`, `7e8e170`, `2411815`, `3325071`, `71c61db`.
+- Latest API CI after these admin route changes is pending/in progress; latest cross-platform account-backup Core run #278 is also pending/in progress with macOS queued: https://github.com/nomanahmedsalaar-ship-it/ELARA/actions/runs/48010625792.
+- Admin archive is limited to central provider configuration, not a full server backup. Google Drive upload is still unimplemented.
