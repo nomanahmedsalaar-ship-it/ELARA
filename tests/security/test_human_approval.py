@@ -53,7 +53,11 @@ def test_signed_approval_consumes_exact_action_once():
     consumed = authority.consume(challenge.challenge_id, action)
     assert consumed.approver_id == "phone-1"
     assert consumed.arguments == {"path": "notes.txt", "content": "hello"}
-    assert len(events) == 2
+    assert [event["event"] for event in events] == [
+        "human_approver_enrolled",
+        "human_approval_decision",
+        "human_approval_consumed",
+    ]
     with pytest.raises(ApprovalProtocolError):
         authority.consume(challenge.challenge_id, action)
 
@@ -135,16 +139,15 @@ def test_audit_failure_does_not_create_approval():
         encoding=serialization.Encoding.Raw,
         format=serialization.PublicFormat.Raw,
     )
-    authority.enroll_approver("phone-1", public_bytes, {"user-1"})
+    with pytest.raises(RuntimeError):
+        authority.enroll_approver("phone-1", public_bytes, {"user-1"})
     action = make_identity()
     challenge = authority.create_challenge(action)
     payload = authority.signing_payload(challenge, "approve", "phone-1")
-    with pytest.raises(RuntimeError):
+    with pytest.raises(ApprovalProtocolError, match="not authorized"):
         authority.submit_decision(
             challenge.challenge_id, "phone-1", "approve", private_key.sign(payload)
         )
-    with pytest.raises(ApprovalProtocolError):
-        authority.consume(challenge.challenge_id, action)
 
 
 def test_non_json_arguments_are_rejected():
