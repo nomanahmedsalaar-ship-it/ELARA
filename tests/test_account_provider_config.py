@@ -220,3 +220,67 @@ def test_corrupt_provider_vault_fails_closed_without_overwriting_original(tmp_pa
         store.get_provider(owner, "gemini")
 
     assert vault_path.read_bytes() == original
+
+
+
+def test_portable_provider_export_import_reencrypts_for_destination_key(tmp_path):
+    def make_store(root: Path, keyring_dir: Path) -> AccountProviderConfigStore:
+        def factory(path: Path) -> CredentialVault:
+            return CredentialVault(
+                vault_path=path,
+                keyring_manager=KeyringManager(
+                    config_dir=keyring_dir,
+                    prefer_fallback=True,
+                ),
+            )
+        return AccountProviderConfigStore(root, vault_factory=factory)
+
+    source = make_store(tmp_path / "source", tmp_path / "source-keyring")
+    target = make_store(tmp_path / "target", tmp_path / "target-keyring")
+    owner = "alice@example.com"
+    config = {
+        "api_key": "portable-secret",
+        "model": "gemini-2.5-flash",
+    }
+    source.set_provider(owner, "gemini", config)
+    source_key = source._vault_for(owner).keyring_manager.ensure_master_key()
+    portable = source.export_backup_config(owner)
+
+    assert portable == {"gemini": config}
+    assert "portable-secret" not in str(source._vault_for(owner).vault_path.read_bytes())
+
+    imported = target.import_backup_config(owner, portable)
+    target_key = target._vault_for(owner).keyring_manager.ensure_master_key()
+
+    assert imported == ["gemini"]
+    assert source_key != target_key
+    assert target.get_provider(owner, "gemini") == config
+    assert "portable-secret" not in str(target._vault_for(owner).vault_path.read_bytes())
+
+
+def test_portable_provider_import_never_overwrites_existing_vault(tmp_path):
+    store = _store(tmp_path)
+    owner = "alice@example.com"
+    store.set_provider(owner, "gemini", {"api_key": "existing-secret"})
+    original = (store._root / store._account_key(owner) / "providers.vault").read_bytes()
+
+    with pytest.raises(ValueError, match="will not overwrite"):
+        store.import_backup_config(owner, {
+            "gemini": {"api_key": "backup-secret"},
+        })
+
+    assert store.get_provider(owner, "gemini")["api_key"] == "existing-secret"
+    assert (store._root / store._account_key(owner) / "providers.vault").read_bytes() == original
+
+
+def test_portable_provider_export_aborts_when_any_config_is_unreadable(tmp_path, monkeypatch):
+    store = _store(tmp_path)
+    owner = "alice@example.com"
+    store.set_provider(owner, "gemini", {"api_key": "secret"})
+    monkeypatch.setattr(
+        store, "get_provider",
+        lambda owner_id, provider: (_ for _ in ()).throw(ValueError("decrypt failed")),
+    )
+
+    with pytest.raises(ValueError, match="decrypt failed"):
+        store.export_backup_config(owner)
