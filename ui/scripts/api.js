@@ -147,6 +147,8 @@
     // ── Auth / user ────────────────────────────────────────────────────
     authCheck() { return this.get("/v1/auth/me"); }
     createGuestIdentity() { return this.post("/v1/auth/guest"); }
+    createGuestRecoveryCode() { return this.post("/v1/auth/guest/recovery-code"); }
+    recoverGuest(recovery_code) { return this.post("/v1/auth/guest/recover", { body: { recovery_code } }); }
     listPendingUsers() { return this.get("/v1/admin/users/pending"); }
     listAdminUsers() { return this.get("/v1/admin/users"); }
     approveUser(email) { return this.post("/v1/admin/users/approve", { body: { email } }); }
