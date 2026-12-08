@@ -60,6 +60,7 @@
     if (challenge) {
       button.hidden = true;
       signupButton.hidden = true;
+      gate.querySelector("#elara-guest-start").hidden = true;
       form.hidden = false;
       description.textContent = "Enter the verification code sent to " + (email || "your verified email") + ". The code expires in 10 minutes.";
       form.addEventListener("submit", async event => {
