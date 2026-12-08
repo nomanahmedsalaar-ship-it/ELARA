@@ -159,3 +159,9 @@ def test_task_approval_accepts_browser_cookie_session(api_clients):
         },
     )
     assert response.status_code == 200
+
+
+def test_task_store_defaults_to_platform_data_directory(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path / "elara-data"))
+    init_task_store()
+    assert get_task_store().db_path == tmp_path / "elara-data" / "tasks.db"
