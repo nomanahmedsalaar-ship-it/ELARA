@@ -124,7 +124,7 @@ def is_server_running(pid: int) -> bool:
 
     # Linux exposes argv via procfs; macOS does not, so use ps as a fallback.
     try:
-        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\\0")
+        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
         if not cmdline or not cmdline[0]:
             return False
         executable = cmdline[0].decode(errors="replace")
