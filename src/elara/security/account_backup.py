@@ -204,7 +204,7 @@ class AccountBackupManager:
                 manifest = json.loads(archive.read(manifest_info))
                 if (
                     not isinstance(manifest, dict)
-                    or manifest.get("format") != 1
+                    or manifest.get("format") not in (1, 2)
                     or manifest.get("hash") != "sha256"
                     or not isinstance(manifest.get("created_at"), str)
                     or not hmac.compare_digest(str(manifest.get("account_key", "")), account_key)
