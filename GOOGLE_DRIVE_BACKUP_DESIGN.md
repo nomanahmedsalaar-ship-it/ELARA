@@ -1,7 +1,7 @@
 # Google Drive Backup Design
 
 **Date:** 2026-12-08  
-**Status:** Design only; no Drive upload integration is implemented.
+**Status:** Drive upload integration remains design-only; encrypted member and admin central-provider archive APIs now exist locally.
 
 ## User requirement
 
@@ -22,6 +22,12 @@ Use the existing authenticated member archive:
 Keep two separate archives:
 1. The administrator's normal member backup, created through the member backup endpoint.
 2. A separate administrator-only central configuration archive, initially containing only centrally managed provider settings.
+
+The central provider-only archive and admin-only API endpoints are now implemented on `main`:
+- `POST /v1/admin/backup/central-provider`
+- `POST /v1/admin/backup/central-provider/restore`
+
+These use a distinct `provider-config-only` archive scope. They reject member-data archives and never include files from the central account directory. The restore route supports a cache-invalidation callback so running user Cores reload the restored provider settings. CI and acceptance remain pending.
 
 Do not silently add central provider credentials to ordinary member archives. Do not describe the central configuration archive as a full server backup. User database, JWT signing secret, machine keyring, active WhatsApp sessions, logs, and runtime queues are not part of this first admin archive.
 
