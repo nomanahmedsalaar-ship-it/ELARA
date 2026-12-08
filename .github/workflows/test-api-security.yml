@@ -56,6 +56,8 @@ on:
       - "tests/test_central_provider_routes.py"
       - "src/elara/api/auth_routes.py"
       - "src/elara/data_migration.py"
+      - "src/elara/tasks/repository.py"
+      - "src/elara/sessions/store.py"
       - "tests/security/test_data_migration.py"
       - "tests/api/test_guest_identity.py"
       - "src/elara/paths.py"
