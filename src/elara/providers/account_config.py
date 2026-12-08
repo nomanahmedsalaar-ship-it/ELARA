@@ -78,10 +78,15 @@ class AccountProviderConfigStore:
 
     def _vault_for(self, owner_id: str) -> CredentialVault:
         account_key = self._account_key(owner_id)
+        if self._root.is_symlink():
+            raise ValueError("Provider data root cannot be a symlink")
+        account_dir = self._root / account_key
+        if account_dir.is_symlink():
+            raise ValueError("Provider account directory cannot be a symlink")
         with self._lock:
             vault = self._vaults.get(account_key)
             if vault is None:
-                path = self._root / account_key / "providers.vault"
+                path = account_dir / "providers.vault"
                 vault = self._vault_factory(path)
                 self._vaults[account_key] = vault
             return vault
@@ -152,6 +157,8 @@ class AccountProviderConfigStore:
 
         if self._root.is_symlink():
             raise ValueError("Provider data root cannot be a symlink")
+        if not validated:
+            return []
         account_dir = self._root / account_key
         if account_dir.is_symlink():
             raise ValueError("Provider account directory cannot be a symlink")
@@ -175,10 +182,13 @@ class AccountProviderConfigStore:
                     password=json.dumps(config, separators=(",", ":"), sort_keys=True),
                     metadata={"provider": provider},
                 )
+            # Construct the replacement handle before publication so a
+            # factory failure cannot leave a published but untracked vault.
+            published_vault = self._vault_factory(destination)
             # Hard-link publication is atomic and fails if a destination
             # appeared concurrently; it never replaces another vault.
             os.link(staged_vault_path, destination)
-            self._vaults[account_key] = self._vault_factory(destination)
+            self._vaults[account_key] = published_vault
             return sorted(validated)
         finally:
             shutil.rmtree(stage, ignore_errors=True)
