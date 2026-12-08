@@ -203,4 +203,5 @@ jobs:
           tests/test_tool_executor.py
           tests/test_safety_policy.py
           tests/security/test_account_backup.py
+          tests/security/test_data_migration.py
           tests/api/test_account_backup_routes.py
