@@ -66,7 +66,13 @@ The following routes are implemented:
 
 The OAuth flow requests only `drive.file` in addition to OpenID/email, asks for offline access, binds a one-time state to the initiating ELARA owner and browser cookie, verifies the returned Google identity matches that ELARA account, and stores only the refresh token in an account-scoped encrypted vault. Refresh tokens are never returned to the browser. Guest accounts without a linked, approved Google identity are rejected. The callback requires a new Google Console redirect URI configured as `ELARA_GOOGLE_DRIVE_REDIRECT_URI`.
 
-The browser API client exposes status, connect, and disconnect methods. No Drive file upload or listing is implemented yet.
+The browser API client exposes status, connect, and disconnect methods. The OAuth callback rechecks account approval and the persisted Google identity binding before storing the token. No Drive file upload, listing, download, or restore is implemented yet.
+
+Configuration required in Google Cloud Console:
+- Add the exact `ELARA_GOOGLE_DRIVE_REDIRECT_URI` value as an authorized redirect URI for the existing OAuth client.
+- Configure `ELARA_GOOGLE_CLIENT_ID` and `ELARA_GOOGLE_CLIENT_SECRET` as already required by Google sign-in.
+- Set `ELARA_GOOGLE_DRIVE_REDIRECT_URI` to the public ELARA callback URL ending in `/v1/account/backup/google/callback`.
+- Consent-screen verification and production publishing requirements for the Drive scope must be completed by the operator.
 
 ## API and UI sequence
 
