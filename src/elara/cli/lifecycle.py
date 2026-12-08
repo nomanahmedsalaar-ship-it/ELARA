@@ -2,9 +2,9 @@
 
 Provides a small, self-contained server daemon:
 
-* a PID file under ``$XDG_DATA_HOME``/``~/.elara`` (``server.pid``)
-* background processes (``start_new_session=True``, output redirected to
-  ``$XDG_DATA_HOME``/``~/.elara/logs``)
+* a PID file under ``$XDG_DATA_HOME``/``~/.elara`` ( ``server.pid`` )
+* background processes ( ``start_new_session=True``, output redirected to
+  ``$XDG_DATA_HOME``/``~/.elara/logs`` )
 * SIGTERM/SIGKILL cleanup on ``stop``
 * double-start and stop-not-running guards
 
@@ -25,7 +25,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import IO, Mapping, Optional, Sequence, TextIO
+from typing import IO, Mapping, Optional, Sequence
 
 DEFAULT_PID_DIR = Path.home() / ".elara"
 PID_FILE = DEFAULT_PID_DIR / "server.pid"
@@ -71,8 +71,21 @@ class ServerNotStopped(ServerError):
     """The server ignored SIGTERM and did not die after SIGKILL."""
 
 
+def _is_python_executable(executable: str) -> bool:
+    """Recognize Python executable names across supported platforms."""
+    name = Path(executable).name.lower()
+    if name.endswith(".exe"):
+        name = name[:-4]
+    if name == "python":
+        return True
+    if name.startswith("python"):
+        suffix = name[len("python"):].replace(".", "")
+        return bool(suffix) and suffix.isdigit()
+    return False
+
+
 def is_server_running(pid: int) -> bool:
-    """Return True when *pid* appears alive and is an ELARA server process."""
+    """Return True when *pid* appears alive and is a Python server process."""
     if pid <= 0:
         return False
 
@@ -97,7 +110,7 @@ def is_server_running(pid: int) -> bool:
             image_path = ctypes.create_unicode_buffer(size.value)
             if not kernel32.QueryFullProcessImageNameW(handle, 0, image_path, ctypes.byref(size)):
                 return False
-            return Path(image_path.value).name.lower() in {"python.exe", "pythonw.exe"}
+            return _is_python_executable(image_path.value)
         finally:
             kernel32.CloseHandle(handle)
 
@@ -109,21 +122,28 @@ def is_server_running(pid: int) -> bool:
         # We may not signal it, but it is still alive.
         return True
 
-    # On POSIX, verify the Python launcher through procfs.
+    # Linux exposes argv via procfs; macOS does not, so use ps as a fallback.
     try:
-        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\\0")
+        if not cmdline or not cmdline[0]:
+            return False
+        executable = cmdline[0].decode(errors="replace")
     except (OSError, ValueError):
-        return False
-    if not cmdline:
-        return False
-    first = cmdline[0].decode(errors="replace")
-    executable_name = Path(first).name.lower()
-    if executable_name == "python":
-        return True
-    if executable_name.startswith("python"):
-        version_suffix = executable_name[len("python") :].replace(".", "")
-        return bool(version_suffix) and version_suffix.isdigit()
-    return False
+        try:
+            result = subprocess.run(
+                ["ps", "-p", str(pid), "-o", "command="],
+                capture_output=True, text=True, check=False, timeout=2,
+            )
+            if result.returncode != 0 or not result.stdout.strip():
+                return False
+            argv = shlex.split(result.stdout.strip())
+            if not argv:
+                return False
+            executable = argv[0]
+        except (OSError, subprocess.SubprocessError, ValueError):
+            return False
+
+    return _is_python_executable(executable)
 
 
 def get_pid_file(pid_file: Optional[Path] = None) -> Path:
@@ -145,7 +165,7 @@ def write_pid_file(pid: int, pid_file: Optional[Path] = None) -> Path:
     path = get_pid_file(pid_file)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = path.with_name(path.name + ".tmp")
-    tmp_path.write_text(f"{pid}\n", encoding="ascii")
+    tmp_path.write_text(f"{pid}\\n", encoding="ascii")
     os.replace(tmp_path, path)
     return path
 
@@ -193,8 +213,6 @@ class Server:
         self._stderr: Optional[IO[bytes]] = None
         self.start_timeout = start_timeout
         self.alive_timeout = alive_timeout
-
-    # -- internals ---------------------------------------------------------
 
     @property
     def pid(self) -> Optional[int]:
@@ -275,24 +293,14 @@ class Server:
         except PermissionError as exc:
             raise ServerError(f"Cannot stop server PID {pid}: permission denied") from exc
 
-    # -- lifecycle -------------------------------------------------------
-
     def start(self) -> "Server":
-        """Start the server and wait until it is alive.
-
-        Returns ``self``.  Raises :class:`ServerAlreadyRunning` when a live
-        server is already recorded in the PID file.
-        """
-        # Double-checked guard so a stale record in the PID file can never
-        # stall a fresh start.  Concurrent callers should be rare; minimize
-        # syscalls before handing out the child.
+        """Start the server and wait until it is alive."""
         existing = self._existing_pid()
         if existing is not None and is_server_running(existing):
             raise ServerAlreadyRunning(existing)
 
         self._remove_stale_pid_file()
 
-        # Environment defaults for the uvicorn entrypoint.
         full_env = os.environ.copy()
         if self.env:
             full_env.update(self.env)
@@ -326,16 +334,11 @@ class Server:
         return self
 
     def stop(self, *, timeout: float = DEFAULT_STOP_TIMEOUT) -> int:
-        """Stop the server with SIGTERM, then SIGKILL, and return its exit
-        code.
-
-        Raises :class:`ServerNotRunning` when nothing is running.
-        """
+        """Stop the server and return its exit code."""
         if self._proc is None:
             existing = self._existing_pid()
             if existing is None or not is_server_running(existing):
                 raise ServerNotRunning("server is not running")
-            # Found a server started by another CLI process.
             if os.name == "nt":
                 result = subprocess.run(
                     ["taskkill", "/PID", str(existing), "/T", "/F"],
@@ -353,14 +356,12 @@ class Server:
                 except PermissionError as exc:
                     raise ServerError(f"Cannot stop server PID {existing}: permission denied") from exc
 
-            # Wait for it to terminate
             start = time.monotonic()
             while time.monotonic() - start < timeout:
                 if not is_server_running(existing):
                     break
                 time.sleep(0.2)
             else:
-                # Force kill if still alive
                 if os.name != "nt":
                     try:
                         os.killpg(os.getpgid(existing), signal.SIGKILL)
@@ -392,7 +393,6 @@ class Server:
                 return return_code or 0
             time.sleep(0.1)
 
-        # The server did not exit on SIGTERM; escalate to SIGKILL.
         self._force_kill()
 
         kill_deadline = time.monotonic() + DEFAULT_KILL_GRACE
@@ -409,17 +409,11 @@ class Server:
         raise ServerNotStopped("server ignored SIGTERM and SIGKILL")
 
     def restart(self, *, timeout: float = DEFAULT_STOP_TIMEOUT) -> "Server":
-        """Stop the current server and start a replacement.
-
-        The PID file is updated atomically as part of ``start``.
-        """
-        # Stop is allowed to fail only when there is genuinely no running
-        # server; a stale PID file is handled by start().
+        """Stop the current server and start a replacement."""
         try:
             self.stop(timeout=timeout)
         except ServerNotRunning:
             pass
-
         return self.start()
 
     def __enter__(self) -> "Server":
@@ -429,8 +423,6 @@ class Server:
         try:
             self.stop()
         except ServerError:
-            # Best-effort cleanup; a lingering server is worse, but tests
-            # should not fail because of __exit__ timing.
             pass
 
 
