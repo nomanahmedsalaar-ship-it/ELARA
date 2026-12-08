@@ -20,6 +20,10 @@ on:
       - "ui/scripts/auth.js"
       - "ui/scripts/main.js"
       - "src/elara/api/server.py"
+      - "src/elara/api/chat_routes.py"
+      - "src/elara/chat/**"
+      - "tests/api/test_chat_conversation_routes.py"
+      - "tests/chat/**"
       - "src/elara/api/account_backup_routes.py"
       - "tests/api/test_account_backup_routes.py"
       - "src/elara/security/account_backup.py"
@@ -162,6 +166,8 @@ jobs:
         run: >-
           python -m pytest -q
           tests/api/test_server_auth_middleware.py
+          tests/api/test_chat_conversation_routes.py
+          tests/chat/test_repository.py
           tests/test_api_server.py
           tests/test_network_discovery.py
           tests/api/test_visual_voice_isolation.py
