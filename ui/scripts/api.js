@@ -146,6 +146,7 @@
 
     // ── Auth / user ────────────────────────────────────────────────────
     authCheck() { return this.get("/v1/auth/me"); }
+    createGuestIdentity() { return this.post("/v1/auth/guest"); }
     listPendingUsers() { return this.get("/v1/admin/users/pending"); }
     listAdminUsers() { return this.get("/v1/admin/users"); }
     approveUser(email) { return this.post("/v1/admin/users/approve", { body: { email } }); }
