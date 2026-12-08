@@ -111,7 +111,7 @@ def is_server_running(pid: int) -> bool:
 
     # On POSIX, verify the Python launcher through procfs.
     try:
-        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\\0")
+        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
     except (OSError, ValueError):
         return False
     if not cmdline:
