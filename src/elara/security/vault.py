@@ -425,7 +425,6 @@ class CredentialVault:
             # Update master key in keyring only after all entries were re-encrypted.
             previous_master_key = self._master_key or self.keyring_manager.ensure_master_key()
             self.keyring_manager.set_master_key(new_master_key)
-            self._master_key_before_rotation = previous_master_key
             self._master_key = new_master_key
             self._crypto_engine = new_engine
             
@@ -436,9 +435,13 @@ class CredentialVault:
                 self._save_vault()
             except Exception:
                 self._entries = previous_entries
-                # Restore the prior key when persistence of the rotated vault
-                # fails, so the on-disk vault remains readable.
-                self.keyring_manager.set_master_key(self._master_key_before_rotation)
+                # Restore both the keyring and in-memory crypto state so the
+                # unchanged on-disk vault remains readable.
+                try:
+                    self.keyring_manager.set_master_key(previous_master_key)
+                finally:
+                    self._master_key = previous_master_key
+                    self._crypto_engine = old_engine
                 raise
             
             self._audit("master_key_rotate", {
