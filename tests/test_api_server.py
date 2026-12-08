@@ -115,7 +115,7 @@ def test_chat_returns_response(monkeypatch) -> None:
         def process(self, message: str, task_type: str, **kwargs):
             assert message == "Hello ELARA"
             assert task_type == "voice_chat"
-            assert kwargs == {"authenticated_user_id": "member@example.com"}
+            assert kwargs == {"authenticated_user_id": "member@example.com", "conversation_history": []}
             return FakeResponse()
 
     monkeypatch.setattr(
