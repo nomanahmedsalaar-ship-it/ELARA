@@ -124,6 +124,7 @@ def test_google_otp_links_guest_without_changing_data_owner_id(tmp_path, monkeyp
     linked = client.post(
         "/v1/auth/google/verify-otp",
         json={"challenge_id": challenge, "code": "123456"},
+        headers={"Origin": "http://testserver"},
     )
     assert linked.status_code == 200
     assert linked.json()["email"] == "owner@example.com"
@@ -164,11 +165,13 @@ def test_one_google_account_cannot_be_linked_to_two_guest_identities(tmp_path, m
     assert first.post(
         "/v1/auth/google/verify-otp",
         json={"challenge_id": first_challenge, "code": "123456"},
+        headers={"Origin": "http://testserver"},
     ).status_code == 200
 
     second_challenge = _issue_google_otp("owner@example.com")
     conflict = second.post(
         "/v1/auth/google/verify-otp",
         json={"challenge_id": second_challenge, "code": "123456"},
+        headers={"Origin": "http://testserver"},
     )
     assert conflict.status_code == 409
