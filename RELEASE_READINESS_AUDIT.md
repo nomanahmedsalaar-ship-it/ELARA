@@ -384,3 +384,9 @@ A passing workflow is evidence only for the jobs and tests it actually ran. A fe
 - API Security run #493 passed: **435 tests passed**, including Google Drive OAuth ownership/credential isolation, callback account-binding checks, backup-vault exclusion, and dashboard JavaScript syntax: https://github.com/nomanahmedsalaar-ship-it/ELARA/actions/runs/48109311454.
 - Guardian Security run #176 passed after the account backup changes: https://github.com/nomanahmedsalaar-ship-it/ELARA/actions/runs/48109284578.
 - Core run #281 is still in progress: Ubuntu and Windows tests are running; macOS is queued. Do not claim the new portable archive changes passed the full OS matrix until this run completes: https://github.com/nomanahmedsalaar-ship-it/ELARA/actions/runs/48109311203.
+
+
+### Core portable-backup matrix progress (2026-12-08)
+
+- Core run #281: Ubuntu passed **202 tests**; Windows passed **201 tests with 1 skipped**. macOS remains queued, so the matrix is not fully complete yet: https://github.com/nomanahmedsalaar-ship-it/ELARA/actions/runs/48109311203.
+- Added Settings → Backups UI controls for Google Drive connect/status/disconnect and documented the new `ELARA_GOOGLE_DRIVE_REDIRECT_URI` environment variable in `.env.example`. These controls only connect/disconnect the account; they do not yet upload or restore files.
