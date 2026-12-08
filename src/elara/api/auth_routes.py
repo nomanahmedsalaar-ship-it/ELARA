@@ -11,6 +11,7 @@ import os
 import secrets
 import sqlite3
 import threading
+import uuid
 from pathlib import Path
 import time
 from datetime import datetime, timezone
@@ -86,6 +87,14 @@ def _connect_users_db() -> sqlite3.Connection:
         pass
     connection = sqlite3.connect(path, timeout=10)
     connection.row_factory = sqlite3.Row
+    connection.execute(
+        """CREATE TABLE IF NOT EXISTS guest_identities (
+            guest_id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            token_version INTEGER NOT NULL DEFAULT 0
+        )"""
+    )
     connection.execute(
         """CREATE TABLE IF NOT EXISTS users (
             email TEXT PRIMARY KEY COLLATE NOCASE,
@@ -486,6 +495,34 @@ def _get_jwt_secret() -> str:
     return secret
 
 
+def _create_guest_access_token(guest_id: str) -> str:
+    """Create a revocable session token for a server-persisted local guest."""
+    from jose import jwt
+    connection = _connect_users_db()
+    try:
+        row = connection.execute(
+            "SELECT token_version FROM guest_identities WHERE guest_id=?",
+            (guest_id,),
+        ).fetchone()
+    finally:
+        connection.close()
+    if row is None:
+        raise HTTPException(status_code=401, detail="Guest identity no longer exists")
+    now = int(time.time())
+    return jwt.encode(
+        {
+            "sub": guest_id,
+            "role": "reader",
+            "identity_type": "guest",
+            "ver": int(row["token_version"]),
+            "iat": now,
+            "exp": now + (30 * 24 * 60 * 60),
+        },
+        _get_jwt_secret(),
+        algorithm="HS256",
+    )
+
+
 def _create_access_token(email: str, role: str) -> str:
     from jose import jwt
     token_version = 0
@@ -578,9 +615,25 @@ def has_permission(role: str | None, required: str) -> bool:
 
 def validate_active_user_claims(claims: dict[str, Any]) -> dict[str, Any]:
     """Resolve current persisted account status/role for HTTP and WebSocket sessions."""
-    email = str(claims.get("sub", "")).strip().lower()
-    if not email:
+    identity_type = str(claims.get("identity_type", "google"))
+    subject = str(claims.get("sub", "")).strip()
+    if not subject:
         raise HTTPException(status_code=401, detail="Invalid token: missing subject")
+    if identity_type == "guest":
+        connection = _connect_users_db()
+        try:
+            guest = connection.execute(
+                "SELECT token_version FROM guest_identities WHERE guest_id=?",
+                (subject,),
+            ).fetchone()
+        finally:
+            connection.close()
+        if guest is None:
+            raise HTTPException(status_code=401, detail="Guest identity no longer exists")
+        if int(claims.get("ver", 0)) != int(guest["token_version"]):
+            raise HTTPException(status_code=401, detail="This ELARA guest session has been revoked")
+        return {**claims, "sub": subject, "role": "reader", "identity_type": "guest"}
+    email = subject.lower()
     connection = _connect_users_db()
     try:
         row = connection.execute(
@@ -706,7 +759,7 @@ def get_current_identity(request: Request) -> dict | None:
     try:
         claims = _decode_access_token(token)
         return {
-            "type": "user",
+            "type": claims.get("identity_type", "google"),
             "id": claims.get("sub", ""),
             "session": claims.get("sid", ""),
             "role": claims.get("role", ""),
@@ -736,6 +789,30 @@ def require_voice_role(request: Request) -> None:
 # ---------------------------------------------------------------------------
 
 def register_routes(app: FastAPI) -> None:
+    @app.post("/v1/auth/guest", status_code=status.HTTP_201_CREATED)
+    def create_guest(request: Request, response: Response) -> dict[str, Any]:
+        """Create a durable, isolated local identity without requiring Google."""
+        guest_id = uuid.uuid4().hex
+        created_at = datetime.now(timezone.utc).isoformat()
+        connection = _connect_users_db()
+        try:
+            connection.execute(
+                "INSERT INTO guest_identities(guest_id, name, created_at) VALUES (?, ?, ?)",
+                (guest_id, "Guest", created_at),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+        token = _create_guest_access_token(guest_id)
+        set_browser_session_cookie(response, request, token)
+        return {
+            "identity_type": "guest",
+            "user_id": guest_id,
+            "name": "Guest",
+            "role": "reader",
+            "created_at": created_at,
+        }
+
     @app.post("/v1/auth/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
     def register(request: Request, response: Response, body: RegisterRequest) -> TokenResponse:
         email = body.email.strip().lower()
@@ -881,6 +958,23 @@ def register_routes(app: FastAPI) -> None:
                 detail="Missing authorization token",
             )
         claims = validate_active_user_claims(_decode_access_token(token))
+        if claims.get("identity_type") == "guest":
+            connection = _connect_users_db()
+            try:
+                guest = connection.execute(
+                    "SELECT guest_id, name, created_at FROM guest_identities WHERE guest_id=?",
+                    (claims["sub"],),
+                ).fetchone()
+            finally:
+                connection.close()
+            if guest is None:
+                raise HTTPException(status_code=404, detail="Guest identity not found")
+            return UserResponse(
+                email=f"guest-{guest['guest_id']}@local.elara",
+                name=guest["name"],
+                role="reader",
+                created_at=guest["created_at"],
+            )
         email = claims.get("sub", "")
         _ensure_users_loaded()
         with _users_lock:
