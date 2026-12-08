@@ -48,10 +48,14 @@ class AccountBackupError(ValueError):
 class AccountBackupManager:
     """Create and restore encrypted per-account backups without cross-user writes."""
 
-    def __init__(self, data_dir: str | Path | None = None) -> None:
+    def __init__(self, data_dir: str | Path | None = None, *, provider_store=None) -> None:
         root = data_dir if data_dir is not None else get_data_dir()
         self.root = Path(root).expanduser().resolve()
         self.users_root = self.root / "users"
+        if provider_store is None:
+            from elara.providers.account_config import AccountProviderConfigStore
+            provider_store = AccountProviderConfigStore(self.root)
+        self.provider_store = provider_store
 
     def account_path(self, account_id: str) -> Path:
         return self.users_root / account_directory_key(account_id)
@@ -99,17 +103,37 @@ class AccountBackupManager:
             raise AccountBackupError("Account data directory cannot be a symlink")
         salt = os.urandom(_SALT_BYTES)
         nonce = os.urandom(_NONCE_BYTES)
+        provider_vault = source / "providers.vault"
+        if provider_vault.is_symlink():
+            raise AccountBackupError("Provider vault cannot be a symlink")
+        provider_configs: dict = {}
+        if provider_vault.is_file():
+            try:
+                provider_configs = self.provider_store.export_backup_config(account_id)
+            except Exception as exc:
+                raise AccountBackupError(
+                    "Provider credential export failed; no partial backup was created"
+                ) from exc
+        whatsapp_dir = source / "whatsapp"
+        whatsapp_repair_required = whatsapp_dir.exists()
         manifest = {
-            "format": 1,
+            "format": 2,
             "account_key": account_key,
             "created_at": datetime.now(timezone.utc).isoformat(),
             "hash": "sha256",
+            "provider_config": bool(provider_configs),
+            "whatsapp_repair_required": whatsapp_repair_required,
         }
         buffer = io.BytesIO()
         count = 0
         total_source_bytes = 0
         with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             archive.writestr("manifest.json", json.dumps(manifest, sort_keys=True))
+            if provider_configs:
+                archive.writestr(
+                    "provider-config.json",
+                    json.dumps(provider_configs, sort_keys=True, separators=(",", ":")),
+                )
             if source.exists():
                 for path in sorted(source.rglob("*")):
                     if path.is_symlink():
@@ -117,6 +141,8 @@ class AccountBackupManager:
                     if not path.is_file():
                         continue
                     relative = path.relative_to(source).as_posix()
+                    if relative == "providers.vault" or relative.startswith("whatsapp/"):
+                        continue
                     safe = PurePosixPath(relative)
                     if safe.is_absolute() or ".." in safe.parts:
                         raise AccountBackupError("Unsafe account data path")
@@ -184,10 +210,27 @@ class AccountBackupManager:
                     or not hmac.compare_digest(str(manifest.get("account_key", "")), account_key)
                 ):
                     raise AccountBackupError("Backup belongs to a different account")
+                provider_member = next(
+                    (item for item in entries if item.filename == "provider-config.json"),
+                    None,
+                )
+                has_provider_config = bool(manifest.get("provider_config", False))
+                if has_provider_config != (provider_member is not None):
+                    raise AccountBackupError("Provider backup manifest is inconsistent")
+                provider_configs: dict = {}
+                if provider_member is not None:
+                    if provider_member.file_size > 65_536:
+                        raise AccountBackupError("Provider backup configuration is too large")
+                    try:
+                        provider_configs = json.loads(archive.read(provider_member))
+                    except Exception as exc:
+                        raise AccountBackupError("Provider backup configuration is invalid") from exc
+                    if not isinstance(provider_configs, dict):
+                        raise AccountBackupError("Provider backup configuration is invalid")
                 extracted = 0
                 total = 0
                 for item in entries:
-                    if item.filename == "manifest.json":
+                    if item.filename in ("manifest.json", "provider-config.json"):
                         continue
                     # Reject Windows separators and drive syntax as well as
                     # POSIX traversal so archives remain safe cross-platform.
@@ -219,12 +262,29 @@ class AccountBackupManager:
                     except OSError:
                         pass
                     extracted += 1
+            if provider_configs:
+                try:
+                    self.provider_store.import_backup_config(
+                        account_id, provider_configs, _target_dir=stage
+                    )
+                except Exception as exc:
+                    raise AccountBackupError(
+                        "Provider credentials could not be safely restored"
+                    ) from exc
             try:
                 stage.chmod(0o700)
             except OSError:
                 pass
+            if destination.exists() or destination.is_symlink():
+                raise AccountBackupError("Account data already exists; restore will not overwrite it")
             stage.rename(destination)
-            return {"restored": True, "files": extracted, "account_key": account_key}
+            return {
+                "restored": True,
+                "files": extracted,
+                "account_key": account_key,
+                "providers_restored": sorted(provider_configs),
+                "whatsapp_repair_required": bool(manifest.get("whatsapp_repair_required", False)),
+            }
         except AccountBackupError:
             raise
         except Exception as exc:
