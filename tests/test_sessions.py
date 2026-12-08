@@ -396,3 +396,8 @@ class TestSessionIntegration:
         assert current is not None
         assert current.id == session.id
         assert current.message_count == 2
+
+def test_session_store_defaults_to_platform_data_directory(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path / "elara-data"))
+    store = SessionStore()
+    assert store.db_path == tmp_path / "elara-data" / "sessions.db"
