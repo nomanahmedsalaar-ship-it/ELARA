@@ -37,7 +37,7 @@ class ElaraSettings:
     freellm_api_key: str = ""
     freellm_timeout: int = 180
 
-    memory_path: str = "data/memories.json"
+    memory_path: str = field(default_factory=lambda: str(get_data_dir() / "memories.json"))
 
     # WhatsApp channel settings (optional, independent) - lazy import to avoid circular deps
     whatsapp: "WhatsAppSettings" = field(default_factory=lambda: _make_whatsapp_settings())
@@ -94,7 +94,7 @@ class ElaraSettings:
             freellm_timeout=int(os.getenv("ELARA_FREE_LLM_TIMEOUT", "180")),
             memory_path=os.getenv(
                 "ELARA_MEMORY_PATH",
-                "data/memories.json",
+                str(get_data_dir() / "memories.json"),
             ),
             whatsapp=_WS.from_environment(),
         )
