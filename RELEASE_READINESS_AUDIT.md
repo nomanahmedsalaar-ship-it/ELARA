@@ -16,7 +16,7 @@ The following blockers should be resolved before a public stable release.
 
 Implementation on `main` now includes:
 - A server-persisted opaque guest identity in the authentication database.
-- A 30-day HttpOnly browser session cookie validated against persisted guest state and revocable on logout.
+- A 7-day HttpOnly browser session cookie validated against persisted guest state and revocable on logout; the signed guest token has a 30-day expiry.
 - A dashboard entry point labelled "Continue without Google".
 - Guest sessions receive the reader role; Google sign-in is not required for ordinary local ELARA access.
 - Guest identities are separate from Google accounts and from one another.
