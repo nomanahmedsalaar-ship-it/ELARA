@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from starlette.responses import JSONResponse
 
 from elara.config import ElaraSettings
+from elara.paths import get_data_dir
 from elara.core import ElaraCore
 from elara.events import EventBusRegistry
 from elara.providers import create_provider_router
@@ -31,11 +32,12 @@ task_store = None
 task_worker = None
 
 
-def init_task_store(db_path: str = "data/tasks.db") -> None:
-    """Initialize the task store. Call once at startup."""
+def init_task_store(db_path: str | None = None) -> None:
+    """Initialize the task store in ELARA's persistent data directory by default."""
     global task_store
     from elara.tasks.repository import TaskStore
-    task_store = TaskStore(db_path=db_path)
+    resolved_path = db_path if db_path is not None else str(get_data_dir() / "tasks.db")
+    task_store = TaskStore(db_path=resolved_path)
 
 
 def get_task_worker():
