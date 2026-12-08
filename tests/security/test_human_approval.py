@@ -150,3 +150,18 @@ def test_audit_failure_does_not_create_approval():
 def test_non_json_arguments_are_rejected():
     with pytest.raises(ApprovalProtocolError):
         make_identity(arguments={"bad": object()}).canonical_payload()
+
+
+def test_revoked_approver_cannot_consume_existing_grant():
+    authority, private_key, _ = setup_authority()
+    action = make_identity()
+    challenge = authority.create_challenge(action)
+    approve(authority, private_key, challenge)
+    authority.revoke_approver("phone-1")
+    with pytest.raises(ApprovalProtocolError):
+        authority.consume(challenge.challenge_id, action)
+
+
+def test_non_string_argument_keys_are_rejected():
+    with pytest.raises(ApprovalProtocolError):
+        make_identity(arguments={1: "not a valid JSON object key"}).canonical_payload()
