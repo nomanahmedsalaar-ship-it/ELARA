@@ -18,6 +18,7 @@ on:
     paths:
       - "src/elara/security/**"
       - "tests/test_guardian_ipc.py"
+      - "tests/security/test_human_approval.py"
       - ".github/workflows/test-guardian.yml"
       - "pyproject.toml"
   workflow_dispatch:
