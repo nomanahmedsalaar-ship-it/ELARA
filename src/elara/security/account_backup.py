@@ -84,16 +84,40 @@ class AccountBackupManager:
         if directory.is_symlink():
             raise AccountBackupError("Account data directory cannot be a symlink")
         if not directory.exists():
-            return {"account_key": account_directory_key(account_id), "files": 0, "bytes": 0}
+            return {
+                "account_key": account_directory_key(account_id),
+                "files": 0,
+                "bytes": 0,
+                "providers": [],
+                "whatsapp_repair_required": False,
+            }
+        provider_vault = directory / "providers.vault"
+        if provider_vault.is_symlink():
+            raise AccountBackupError("Provider vault cannot be a symlink")
+        providers = (
+            self.provider_store.list_providers(account_id)
+            if provider_vault.is_file() else []
+        )
+        whatsapp_repair_required = (directory / "whatsapp").exists()
         files = 0
         total = 0
         for path in directory.rglob("*"):
             if path.is_symlink():
                 raise AccountBackupError("Symlinks are not allowed in account data")
-            if path.is_file():
-                files += 1
-                total += path.stat().st_size
-        return {"account_key": account_directory_key(account_id), "files": files, "bytes": total}
+            if not path.is_file():
+                continue
+            relative = path.relative_to(directory).as_posix()
+            if relative == "providers.vault" or relative.startswith("whatsapp/"):
+                continue
+            files += 1
+            total += path.stat().st_size
+        return {
+            "account_key": account_directory_key(account_id),
+            "files": files,
+            "bytes": total,
+            "providers": providers,
+            "whatsapp_repair_required": whatsapp_repair_required,
+        }
 
     def create_backup(self, account_id: str, passphrase: str) -> bytes:
         """Return an authenticated AES-GCM encrypted ZIP backup for one account."""
