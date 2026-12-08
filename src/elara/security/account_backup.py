@@ -19,6 +19,8 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
+from elara.paths import get_data_dir
+
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 _MAGIC = b"ELARABK1"
@@ -47,7 +49,7 @@ class AccountBackupManager:
     """Create and restore encrypted per-account backups without cross-user writes."""
 
     def __init__(self, data_dir: str | Path | None = None) -> None:
-        root = data_dir if data_dir is not None else os.environ.get("ELARA_DATA_DIR", "data")
+        root = data_dir if data_dir is not None else get_data_dir()
         self.root = Path(root).expanduser().resolve()
         self.users_root = self.root / "users"
 
