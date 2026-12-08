@@ -174,8 +174,12 @@ class CredentialVault:
         
         except Exception as e:
             self._audit("vault_load_failed", {"error": str(e)})
-            # If vault is corrupted, start fresh
-            self._entries = {}
+            # Never silently replace an unreadable vault with an empty one.
+            # Doing so makes the next write destroy the user's only encrypted
+            # copy of provider credentials. Fail closed and preserve the file.
+            raise ValueError(
+                f"Credential vault could not be loaded; original file preserved: {self.vault_path}"
+            ) from e
     
     def _save_vault(self) -> None:
         """Atomically save vault to disk."""
