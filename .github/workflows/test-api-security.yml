@@ -37,6 +37,8 @@ on:
       - "tests/test_visuals_town.py"
       - "tests/tasks/test_task_worker_runtime.py"
       - "src/elara/providers/account_config.py"
+      - "src/elara/security/vault.py"
+      - "tests/test_account_provider_config.py"
       - "src/elara/core/core.py"
       - "src/elara/events/__init__.py"
       - "tests/api/test_visual_voice_isolation.py"
