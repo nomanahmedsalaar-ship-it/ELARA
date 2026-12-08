@@ -3,6 +3,8 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from elara.paths import get_data_dir
+
 # Load environment variables from .env file (if present)
 _env_path = Path(__file__).resolve().parent.parent.parent.parent / ".env"
 if _env_path.exists():
