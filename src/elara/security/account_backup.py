@@ -90,6 +90,7 @@ class AccountBackupManager:
                 "bytes": 0,
                 "providers": [],
                 "whatsapp_repair_required": False,
+                "google_drive_reconnect_required": False,
             }
         provider_vault = directory / "providers.vault"
         if provider_vault.is_symlink():
@@ -107,7 +108,7 @@ class AccountBackupManager:
             if not path.is_file():
                 continue
             relative = path.relative_to(directory).as_posix()
-            if relative == "providers.vault" or relative.startswith("whatsapp/"):
+            if relative in {"providers.vault", "google_drive.vault"} or relative.startswith("whatsapp/"):
                 continue
             files += 1
             total += path.stat().st_size
@@ -117,6 +118,7 @@ class AccountBackupManager:
             "bytes": total,
             "providers": providers,
             "whatsapp_repair_required": whatsapp_repair_required,
+            "google_drive_reconnect_required": (directory / "google_drive.vault").exists(),
         }
 
     def create_backup(
@@ -157,6 +159,9 @@ class AccountBackupManager:
             "hash": "sha256",
             "provider_config": bool(provider_configs),
             "whatsapp_repair_required": whatsapp_repair_required,
+            "google_drive_reconnect_required": (
+                _scope == "account" and (source / "google_drive.vault").exists()
+            ),
         }
         provider_payload = json.dumps(
             provider_configs, sort_keys=True, separators=(",", ":")
@@ -177,7 +182,7 @@ class AccountBackupManager:
                     if not path.is_file():
                         continue
                     relative = path.relative_to(source).as_posix()
-                    if relative == "providers.vault" or relative.startswith("whatsapp/"):
+                    if relative in {"providers.vault", "google_drive.vault"} or relative.startswith("whatsapp/"):
                         continue
                     safe = PurePosixPath(relative)
                     if safe.is_absolute() or ".." in safe.parts:
@@ -323,9 +328,9 @@ class AccountBackupManager:
                     if not relative.parts:
                         continue
                     relative_name = relative.as_posix()
-                    if relative_name == "providers.vault" or relative_name.startswith("whatsapp/"):
+                    if relative_name in {"providers.vault", "google_drive.vault"} or relative_name.startswith("whatsapp/"):
                         raise AccountBackupError(
-                            "Legacy backup contains machine-bound provider or WhatsApp state; create a fresh portable backup"
+                            "Legacy backup contains machine-bound provider, Google Drive OAuth, or WhatsApp state; create a fresh portable backup"
                         )
                     target = stage.joinpath(*relative.parts)
                     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -362,6 +367,9 @@ class AccountBackupManager:
                 "account_key": account_key,
                 "providers_restored": sorted(provider_configs),
                 "whatsapp_repair_required": bool(manifest.get("whatsapp_repair_required", False)),
+                "google_drive_reconnect_required": bool(
+                    manifest.get("google_drive_reconnect_required", False)
+                ),
             }
         except AccountBackupError:
             raise
