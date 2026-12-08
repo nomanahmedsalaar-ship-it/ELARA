@@ -23,6 +23,7 @@ from jose import JWTError
 from pydantic import BaseModel, Field
 
 from elara.config import ElaraSettings
+from elara.paths import get_data_dir
 
 logger = logging.getLogger("elara.api.auth")
 
@@ -72,8 +73,8 @@ _users_loaded = False
 
 
 def _users_db_path() -> Path:
-    data_dir = os.environ.get("ELARA_DATA_DIR")
-    return (Path(data_dir) if data_dir else Path("data")) / "auth_users.db"
+    """Return the auth database path inside ELARA's persistent data directory."""
+    return get_data_dir() / "auth_users.db"
 
 
 def _connect_users_db() -> sqlite3.Connection:
@@ -394,20 +395,68 @@ def rate_limit(
 # ---------------------------------------------------------------------------
 
 def _get_jwt_secret() -> str:
-    """Return the JWT signing secret from environment.
+    """Return an explicit JWT secret or create a persistent first-run secret.
 
-    Enforcement: ``ELARA_JWT_SECRET`` MUST be set in all environments (dev,
-    staging, production). There is NO dev fallback secret — a missing secret
-    raises RuntimeError so that no token can be signed/verified without
-    an explicit configuration value.
+    An explicitly configured environment secret takes precedence. For normal
+    installs ELARA creates a random secret once in its private data directory
+    and reuses it across restarts. The file is created exclusively so parallel
+    first starts cannot overwrite one another.
     """
-    secret = os.environ.get("ELARA_JWT_SECRET", "")
-    if not secret:
-        raise RuntimeError(
-            "ELARA_JWT_SECRET is not set. The JWT signing secret is required "
-            "in every environment (dev, staging, production). Configure it "
-            "via the environment variable or its deployment mechanism."
+    configured = os.environ.get("ELARA_JWT_SECRET", "").strip()
+    if configured:
+        return configured
+
+    secret_path = get_data_dir() / "jwt_secret.key"
+    secret_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(secret_path.parent, 0o700)
+    except OSError:
+        pass
+
+    try:
+        descriptor = os.open(
+            secret_path,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+            0o600,
         )
+    except FileExistsError:
+        try:
+            secret = secret_path.read_text(encoding="utf-8").strip()
+        except OSError as exc:
+            raise RuntimeError(
+                f"Cannot read ELARA's persistent JWT secret at {secret_path}"
+            ) from exc
+        if not secret:
+            raise RuntimeError(
+                f"ELARA's persistent JWT secret is empty: {secret_path}. "
+                "Restore the secret from backup; do not delete it while user "
+                "sessions exist."
+            )
+        return secret
+    except OSError as exc:
+        raise RuntimeError(
+            f"Cannot create ELARA's persistent JWT secret at {secret_path}: {exc}"
+        ) from exc
+
+    secret = secrets.token_urlsafe(48)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            stream.write(secret + "\\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+    except OSError as exc:
+        try:
+            secret_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise RuntimeError(
+            f"Cannot persist ELARA's JWT secret at {secret_path}: {exc}"
+        ) from exc
+
+    try:
+        os.chmod(secret_path, 0o600)
+    except OSError:
+        pass
     return secret
 
 
