@@ -32,6 +32,7 @@ _SCRYPT_P = 1
 _MAX_FILES = 20_000
 _MAX_ARCHIVE_BYTES = 512 * 1024 * 1024
 _MAX_MEMBER_BYTES = 128 * 1024 * 1024
+_MAX_PROVIDER_CONFIG_BYTES = 65_536
 
 
 def account_directory_key(account_id: str) -> str:
@@ -124,16 +125,18 @@ class AccountBackupManager:
             "provider_config": bool(provider_configs),
             "whatsapp_repair_required": whatsapp_repair_required,
         }
+        provider_payload = json.dumps(
+            provider_configs, sort_keys=True, separators=(",", ":")
+        ).encode("utf-8") if provider_configs else b""
+        if len(provider_payload) > _MAX_PROVIDER_CONFIG_BYTES:
+            raise AccountBackupError("Provider backup configuration exceeds the size limit")
         buffer = io.BytesIO()
         count = 0
         total_source_bytes = 0
         with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             archive.writestr("manifest.json", json.dumps(manifest, sort_keys=True))
             if provider_configs:
-                archive.writestr(
-                    "provider-config.json",
-                    json.dumps(provider_configs, sort_keys=True, separators=(",", ":")),
-                )
+                archive.writestr("provider-config.json", provider_payload)
             if source.exists():
                 for path in sorted(source.rglob("*")):
                     if path.is_symlink():
@@ -193,7 +196,7 @@ class AccountBackupManager:
         try:
             with zipfile.ZipFile(io.BytesIO(plaintext), "r") as archive:
                 entries = archive.infolist()
-                if len(entries) > _MAX_FILES + 1:
+                if len(entries) > _MAX_FILES + 2:
                     raise AccountBackupError("Backup contains too many entries")
                 names = [item.filename for item in entries]
                 if len(names) != len(set(names)):
