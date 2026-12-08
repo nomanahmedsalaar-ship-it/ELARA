@@ -12,25 +12,22 @@ The following blockers should be resolved before a public stable release.
 
 ## P0 — Release blockers
 
-### 1. No persistent guest/local identity flow
+### 1. Persistent guest/local identity — foundation implemented, linking remains open
 
-Evidence:
-- `ui/scripts/auth.js` creates a blocking sign-in gate and offers only Google sign-up/sign-in plus OTP.
-- `src/elara/api/auth_routes.py` stores accounts in a SQLite table keyed by email; the reviewed routes expose email/password registration and login, but no browser guest identity bootstrap.
-- `src/elara/api/server.py` protects non-public routes with authenticated credentials.
+Implementation on `main` now includes:
+- A server-persisted opaque guest identity in the authentication database.
+- A 30-day HttpOnly browser session cookie validated against persisted guest state and revocable on logout.
+- A dashboard entry point labelled "Continue without Google".
+- Guest sessions receive the reader role; Google sign-in is not required for ordinary local ELARA access.
+- Guest identities are separate from Google accounts and from one another.
 
-Impact:
-- A family member who does not use Google cannot simply open the Android browser and start a normal session through the current dashboard.
-- There is no verified persistent anonymous/local profile flow to keep that member's chats tied to a browser identity.
+Still required before release:
+- Explicit, verified guest-to-Google account linking that preserves the guest identity and all owned data.
+- Cross-device guest recovery or a clear, safe recovery/export path. Clearing browser cookies currently loses the browser's only credential for that guest identity.
+- End-to-end tests proving chats, memories, tasks, providers and other stores remain isolated and are migrated atomically during linking.
+- Android browser real-device acceptance and documentation of guest recovery limitations.
 
-Required:
-- Add a server-issued, high-entropy local profile identity and secure HttpOnly browser cookie.
-- Persist guest profiles and conversations under a stable opaque user ID, not an IP address or a client-chosen ID.
-- Keep guest profiles isolated from one another and from registered accounts.
-- Provide an optional account-link/upgrade path (Google or another recovery method) without losing history.
-- Explain browser-data loss/recovery limits in the UI; do not silently merge identities.
-- Test two browsers, two phones, cookie rotation/revocation, restart persistence, and cross-user access denial.
-
+### 2. First-run setup
 ### 2. First-run setup is not yet hands-off
 
 Evidence:
