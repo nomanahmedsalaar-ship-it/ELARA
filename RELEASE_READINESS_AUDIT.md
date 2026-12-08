@@ -22,7 +22,8 @@ Implementation on `main` now includes:
 - Guest identities are separate from Google accounts and from one another.
 
 Still required before release:
-- Explicit, verified guest-to-Google account linking that preserves the guest identity and all owned data.
+- Verified guest-to-Google linking is now implemented: OAuth + email OTP binds one approved Google account to the existing guest ID, and Google sessions continue using that unchanged ID as the data owner for memories, tasks and account backups.
+- Remaining: end-to-end verification of every chat/session/provider store, link recovery UX, unlink/relink policy and full Android browser acceptance.
 - Cross-device guest recovery or a clear, safe recovery/export path. Clearing browser cookies currently loses the browser's only credential for that guest identity.
 - End-to-end tests proving chats, memories, tasks, providers and other stores remain isolated and are migrated atomically during linking.
 - Android browser real-device acceptance and documentation of guest recovery limitations.
