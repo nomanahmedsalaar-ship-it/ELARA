@@ -290,3 +290,11 @@ A passing workflow is evidence only for the jobs and tests it actually ran. A fe
 - Commits: `a216f687beeaffa02b40583f93340f8f7c370b51`, `ec09c4f2c46cf789bb5dd78ccfc59dcce06265e6`, `74b0ff07f52a1d81757bfeeb7db7b1b656059180`.
 - CI lookup for the latest test commit has not returned a run yet; these tests remain pending CI verification.
 - Portable backup is still incomplete: the account archive copies encrypted per-user `providers.vault`, but does not include a safe portable key-recovery mechanism. On a different machine, the destination keyring may hold a different master key, so copied provider credentials may be undecryptable. The central provider vault is also outside the per-user account archive. Do not advertise the current account archive as a complete provider-credential backup or cross-machine restore solution.
+
+
+### Portable backup design decision (2026-12-08)
+
+- Security CI run #454 passed after the credential retrieval/export/key-rotation fail-closed changes: https://github.com/nomanahmedsalaar-ship-it/ELARA/actions/runs/48008097525.
+- Added `PORTABLE_BACKUP_DESIGN.md` (commit `1abfb1592a9747c0d9a0613b17786a97f68fd355`). Decision: never export or copy the source machine's master key, OS keyring entry, fallback salt, or machine-bound key material. Portable provider backup must decrypt only the authenticated member's provider configs into the passphrase-encrypted archive, then re-encrypt them using the destination installation's local key on restore.
+- The design excludes central provider config from member backups; it also requires live WhatsApp session secrets to be excluded until a separate tested re-pair/restore flow exists. It specifies all-or-nothing validation/restore and cross-platform plus real second-machine tests.
+- This is a design document only. The current archive still copies raw per-user `providers.vault` ciphertext and is not a complete cross-machine provider restore. Do not mark portable provider backup complete or release-ready.
