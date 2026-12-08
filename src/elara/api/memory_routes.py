@@ -13,6 +13,7 @@ from fastapi import FastAPI, Query, Request
 from pydantic import BaseModel
 
 from elara.api.auth_routes import get_current_user
+from elara.paths import get_data_dir
 from elara.memory import LayeredMemory, MemoryLayer
 
 logger = logging.getLogger("elara.api.memory")
@@ -35,7 +36,7 @@ def get_memory(user_id: str) -> LayeredMemory:
             account_key = hashlib.sha256(
                 normalized_user_id.encode("utf-8")
             ).hexdigest()
-            data_root = Path(os.environ.get("ELARA_DATA_DIR", "data"))
+            data_root = get_data_dir()
             workspace = data_root / "users" / account_key
             memory = LayeredMemory(
                 workspace_path=str(workspace),
