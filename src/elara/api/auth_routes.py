@@ -179,7 +179,7 @@ def _persist_user(user: dict[str, Any]) -> None:
         connection.close()
 
 def _get_or_create_google_user(email: str, name: str = "") -> dict[str, Any]:
-    """Create a verified Google account; atomically bootstrap the first admin."""
+    """Create or mark an account as Google-verified after OAuth + OTP succeeds."""
     normalized_email = email.strip().lower()
     connection = _connect_users_db()
     try:
@@ -209,12 +209,13 @@ def _get_or_create_google_user(email: str, name: str = "") -> dict[str, Any]:
             connection.execute(
                 """INSERT INTO users
                    (email, password, role, name, created_at,
-                    password_change_required, migrated_from_default, account_status)
-                   VALUES (?, ?, ?, ?, ?, 0, 0, ?)""",
+                    password_change_required, migrated_from_default,
+                    account_status, google_verified)
+                   VALUES (?, ?, ?, ?, ?, 0, 0, ?, 1)""",
                 (user["email"], user["password"], user["role"],
                  user["name"], user["created_at"], user["account_status"]),
             )
-            connection.commit()
+        connection.commit()
     except Exception:
         connection.rollback()
         raise
