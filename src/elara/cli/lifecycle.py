@@ -165,7 +165,7 @@ def write_pid_file(pid: int, pid_file: Optional[Path] = None) -> Path:
     path = get_pid_file(pid_file)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = path.with_name(path.name + ".tmp")
-    tmp_path.write_text(f"{pid}\\n", encoding="ascii")
+    tmp_path.write_text(f"{pid}\n", encoding="ascii")
     os.replace(tmp_path, path)
     return path
 
