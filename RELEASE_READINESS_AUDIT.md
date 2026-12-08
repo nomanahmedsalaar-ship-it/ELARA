@@ -370,3 +370,10 @@ A passing workflow is evidence only for the jobs and tests it actually ran. A fe
 - Refresh tokens are stored only in an account-specific encrypted `google_drive.vault` under the account data directory; they are never returned to browser responses. Added status/connect/disconnect endpoints and browser API client methods. Added tests for scope/consent parameters, pending-account denial, callback identity mismatch, encrypted token storage, and per-account disconnect isolation.
 - Google Console requires an additional exact redirect URI configured through `ELARA_GOOGLE_DRIVE_REDIRECT_URI`. This new OAuth connection is not a completed backup feature: Drive upload/list/download/restore, retention and real-account acceptance remain unimplemented.
 - New code/tests are in API Security CI; run #486 was in progress and run #487 pending at the time of this audit update. Do not treat the OAuth connection as CI-accepted until the latest run passes.
+
+
+### Google Drive token isolation from portable archives (2026-12-08)
+
+- Review found the new per-account `google_drive.vault` would otherwise be included by the generic account-file backup traversal. Fixed `AccountBackupManager` to exclude that machine-bound refresh-token vault from member archives and inventory file totals, reject legacy archives that contain it, and report `google_drive_reconnect_required` when restoring a backup from an account that had Drive connected.
+- Added regression coverage that seeds a fake Google Drive token-vault file and proves it is absent from the encrypted archive and restored account directory. This is an important privacy boundary: OAuth refresh tokens must never travel with member portable backups.
+- Latest CI is pending/in progress after OAuth and backup isolation changes; no pass claim until the final workflow run succeeds.
