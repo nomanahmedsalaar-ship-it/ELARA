@@ -377,3 +377,123 @@ def test_chat_rejects_whitespace_only_message(tmp_path, monkeypatch) -> None:
             server.Request({"type": "http", "headers": []}),
         )
     assert error.value.status_code == 422
+
+
+
+def test_chat_second_turn_receives_persisted_history(tmp_path, monkeypatch) -> None:
+    from elara.api import chat_routes
+    from elara.chat.repository import ConversationStore
+
+    store = ConversationStore(tmp_path / "chat-history.db")
+    monkeypatch.setattr(chat_routes, "_store", store)
+    monkeypatch.setattr(
+        server, "get_current_user",
+        lambda request: {"sub": "member@example.test", "role": "reader"},
+    )
+    observed = []
+
+    class FakeResponse:
+        content = "Second answer"
+        provider = "test"
+
+    class FakeCore:
+        def process(self, message, **kwargs):
+            observed.append((message, kwargs["conversation_history"]))
+            return FakeResponse()
+
+    monkeypatch.setattr(server, "get_user_core", lambda user_id: FakeCore())
+    request = server.Request({"type": "http", "headers": []})
+
+    first = server.chat(server.ChatRequest(message="First question"), request)
+    second = server.chat(
+        server.ChatRequest(
+            message="Follow-up question",
+            conversation_id=first.conversation_id,
+        ),
+        request,
+    )
+
+    assert second.conversation_id == first.conversation_id
+    assert observed == [
+        ("First question", []),
+        (
+            "Follow-up question",
+            [("user", "First question"), ("assistant", "Second answer")],
+        ),
+    ]
+    saved = store.list_messages("member@example.test", first.conversation_id)
+    assert [(item["role"], item["content"]) for item in saved] == [
+        ("user", "First question"),
+        ("assistant", "Second answer"),
+        ("user", "Follow-up question"),
+        ("assistant", "Second answer"),
+    ]
+
+
+def test_chat_rejects_another_users_conversation(tmp_path, monkeypatch) -> None:
+    from fastapi import HTTPException
+    from elara.api import chat_routes
+    from elara.chat.repository import ConversationStore
+
+    store = ConversationStore(tmp_path / "chat-owner.db")
+    foreign = store.create("owner-a@example.test")
+    monkeypatch.setattr(chat_routes, "_store", store)
+    monkeypatch.setattr(
+        server, "get_current_user",
+        lambda request: {"sub": "owner-b@example.test", "role": "reader"},
+    )
+    monkeypatch.setattr(
+        server, "get_user_core",
+        lambda user_id: (_ for _ in ()).throw(AssertionError("Core must not run")),
+    )
+
+    with pytest.raises(HTTPException) as error:
+        server.chat(
+            server.ChatRequest(
+                message="Try to read this",
+                conversation_id=foreign["id"],
+            ),
+            server.Request({"type": "http", "headers": []}),
+        )
+
+    assert error.value.status_code == 404
+    assert store.list_messages("owner-a@example.test", foreign["id"]) == []
+
+
+def test_chat_provider_failure_keeps_user_message_without_assistant(
+    tmp_path, monkeypatch
+) -> None:
+    from fastapi import HTTPException
+    from elara.api import chat_routes
+    from elara.chat.repository import ConversationStore
+
+    store = ConversationStore(tmp_path / "chat-provider-failure.db")
+    monkeypatch.setattr(chat_routes, "_store", store)
+    monkeypatch.setattr(
+        server, "get_current_user",
+        lambda request: {"sub": "member@example.test", "role": "reader"},
+    )
+    monkeypatch.setattr(
+        server, "get_user_core",
+        lambda user_id: type(
+            "BrokenCore",
+            (),
+            {"process": lambda self, *args, **kwargs: (_ for _ in ()).throw(
+                RuntimeError("provider offline")
+            )},
+        )(),
+    )
+
+    with pytest.raises(HTTPException) as error:
+        server.chat(
+            server.ChatRequest(message="Please answer"),
+            server.Request({"type": "http", "headers": []}),
+        )
+
+    assert error.value.status_code == 503
+    conversations = store.list_for_owner("member@example.test")
+    assert len(conversations) == 1
+    saved = store.list_messages("member@example.test", conversations[0]["id"])
+    assert [(item["role"], item["content"]) for item in saved] == [
+        ("user", "Please answer")
+    ]
