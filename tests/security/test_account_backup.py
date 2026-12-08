@@ -153,3 +153,90 @@ def test_inventory_rejects_symlinked_account_directory(tmp_path):
     )
     with pytest.raises(AccountBackupError, match="Account data directory cannot be a symlink"):
         manager.inventory("alice@example.com")
+
+
+
+def test_portable_provider_backup_reencrypts_on_restore_and_excludes_whatsapp(tmp_path):
+    from elara.providers.account_config import AccountProviderConfigStore
+    from elara.security.keyring import KeyringManager
+    from elara.security.vault import CredentialVault
+
+    def provider_store(root: Path, keyring_dir: Path) -> AccountProviderConfigStore:
+        def factory(path: Path) -> CredentialVault:
+            return CredentialVault(
+                vault_path=path,
+                keyring_manager=KeyringManager(
+                    config_dir=keyring_dir,
+                    prefer_fallback=True,
+                ),
+            )
+        return AccountProviderConfigStore(root, vault_factory=factory)
+
+    owner = "alice@example.com"
+    source_root = tmp_path / "source"
+    source_providers = provider_store(source_root, tmp_path / "source-keyring")
+    source_providers.set_provider(owner, "gemini", {
+        "api_key": "portable-gemini-secret",
+        "model": "gemini-2.5-flash",
+    })
+    source_account = AccountBackupManager(
+        source_root, provider_store=source_providers
+    )
+    account_dir = source_account.account_path(owner)
+    (account_dir / "memory.json").write_text('{"notes":["hello"]}', encoding="utf-8")
+    whatsapp_dir = account_dir / "whatsapp"
+    whatsapp_dir.mkdir()
+    (whatsapp_dir / "session.db").write_bytes(b"live-whatsapp-session-secret")
+
+    source_key = source_providers._vault_for(owner).keyring_manager.ensure_master_key()
+    archive = source_account.create_backup(owner, "correct horse battery")
+    assert b"portable-gemini-secret" not in archive
+    assert b"live-whatsapp-session-secret" not in archive
+    assert (account_dir / "providers.vault").read_bytes() not in archive
+
+    target_root = tmp_path / "target"
+    target_providers = provider_store(target_root, tmp_path / "target-keyring")
+    target_account = AccountBackupManager(
+        target_root, provider_store=target_providers
+    )
+    result = target_account.restore_backup(
+        owner, "correct horse battery", archive
+    )
+
+    target_key = target_providers._vault_for(owner).keyring_manager.ensure_master_key()
+    assert source_key != target_key
+    assert target_providers.get_provider(owner, "gemini") == {
+        "api_key": "portable-gemini-secret",
+        "model": "gemini-2.5-flash",
+    }
+    restored_dir = target_account.account_path(owner)
+    assert (restored_dir / "memory.json").read_text(encoding="utf-8") == '{"notes":["hello"]}'
+    assert not (restored_dir / "whatsapp").exists()
+    assert result["providers_restored"] == ["gemini"]
+    assert result["whatsapp_repair_required"] is True
+
+
+def test_portable_backup_aborts_if_provider_config_cannot_be_decrypted(tmp_path):
+    from elara.providers.account_config import AccountProviderConfigStore
+    from elara.security.keyring import KeyringManager
+    from elara.security.vault import CredentialVault
+
+    def factory(path: Path) -> CredentialVault:
+        return CredentialVault(
+            vault_path=path,
+            keyring_manager=KeyringManager(
+                config_dir=tmp_path / "keyring",
+                prefer_fallback=True,
+            ),
+        )
+
+    root = tmp_path / "source"
+    store = AccountProviderConfigStore(root, vault_factory=factory)
+    owner = "alice@example.com"
+    store.set_provider(owner, "gemini", {"api_key": "secret"})
+    vault = store._vault_for(owner)
+    vault._entries["elara://provider-config|gemini"].encrypted_password = "not-valid-ciphertext"
+
+    manager = AccountBackupManager(root, provider_store=store)
+    with pytest.raises(AccountBackupError, match="Provider credential export failed"):
+        manager.create_backup(owner, "correct horse battery")
