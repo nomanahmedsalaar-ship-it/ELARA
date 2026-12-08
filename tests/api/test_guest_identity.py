@@ -136,6 +136,11 @@ def test_google_otp_links_guest_without_changing_data_owner_id(tmp_path, monkeyp
     assert client.get("/v1/auth/me").json()["identity_type"] == "guest_linked"
     assert client.get("/v1/auth/me").json()["email"] == "owner@example.com"
     assert auth_routes.is_google_verified_user(guest_id) is True
+    # Admin authorization continues to use the linked Google email, while
+    # user data ownership remains the stable guest ID.
+    admin_listing = client.get("/v1/admin/users")
+    assert admin_listing.status_code == 200
+    assert any(user["email"] == "owner@example.com" for user in admin_listing.json()["users"])
     assert manager.inventory(guest_id)["files"] == 1
     assert manager.inventory("owner@example.com")["files"] == 0
 
