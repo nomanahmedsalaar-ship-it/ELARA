@@ -17,6 +17,7 @@ on:
       - "ui/index.html"
       - "ui/scripts/app.js"
       - "ui/scripts/api.js"
+      - "ui/scripts/auth.js"
       - "ui/scripts/main.js"
       - "src/elara/api/server.py"
       - "src/elara/api/account_backup_routes.py"
