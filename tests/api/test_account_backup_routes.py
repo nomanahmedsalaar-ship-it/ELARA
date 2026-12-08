@@ -79,3 +79,56 @@ def test_restore_requires_passphrase_and_enforces_size(tmp_path, monkeypatch):
         content=b"x" * 64,
         headers={"X-Backup-Passphrase": "correct horse battery"},
     ).status_code == 422
+
+
+
+def test_backup_api_round_trips_provider_credentials_portably(tmp_path, monkeypatch):
+    from pathlib import Path
+    from elara.providers.account_config import AccountProviderConfigStore
+    from elara.security.keyring import KeyringManager
+    from elara.security.vault import CredentialVault
+
+    def provider_store(root: Path, keyring_dir: Path) -> AccountProviderConfigStore:
+        def factory(path: Path) -> CredentialVault:
+            return CredentialVault(
+                vault_path=path,
+                keyring_manager=KeyringManager(
+                    config_dir=keyring_dir,
+                    prefer_fallback=True,
+                ),
+            )
+        return AccountProviderConfigStore(root, vault_factory=factory)
+
+    owner = "alice@example.com"
+    source_root = tmp_path / "source"
+    source_store = provider_store(source_root, tmp_path / "source-keyring")
+    source_store.set_provider(owner, "gemini", {"api_key": "api-portable-secret"})
+    source_manager = account_backup_routes.AccountBackupManager(
+        source_root, provider_store=source_store
+    )
+    monkeypatch.setattr(account_backup_routes, "_manager", lambda: source_manager)
+    source_client = _client(source_root, monkeypatch, identity=owner)
+    backup = source_client.post(
+        "/v1/account/backup",
+        json={"passphrase": "correct horse battery"},
+    )
+    assert backup.status_code == 200
+
+    target_root = tmp_path / "target"
+    target_store = provider_store(target_root, tmp_path / "target-keyring")
+    target_manager = account_backup_routes.AccountBackupManager(
+        target_root, provider_store=target_store
+    )
+    monkeypatch.setattr(account_backup_routes, "_manager", lambda: target_manager)
+    target_client = _client(target_root, monkeypatch, identity=owner)
+    restored = target_client.post(
+        "/v1/account/backup/restore",
+        content=backup.content,
+        headers={"X-Backup-Passphrase": "correct horse battery"},
+    )
+
+    assert restored.status_code == 200
+    assert restored.json()["providers_restored"] == ["gemini"]
+    assert target_store.get_provider(owner, "gemini") == {
+        "api_key": "api-portable-secret",
+    }
