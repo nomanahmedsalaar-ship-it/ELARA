@@ -7,14 +7,22 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from elara.api.auth_routes import get_current_user
 from elara.providers import CentralProviderConfigStore
+from elara.providers.account_config import CENTRAL_PROVIDER_OWNER
+
+_MAX_BACKUP_UPLOAD_BYTES = 512 * 1024 * 1024 + 128
 
 
 class ProviderConfigRequest(BaseModel):
     config: dict[str, Any] = Field(default_factory=dict)
+
+
+class AdminBackupCreateRequest(BaseModel):
+    passphrase: str = Field(min_length=12, max_length=1024)
 
 
 def register_routes(app: FastAPI, store: CentralProviderConfigStore | None = None) -> None:
@@ -25,6 +33,65 @@ def register_routes(app: FastAPI, store: CentralProviderConfigStore | None = Non
         if claims.get("role") != "admin":
             raise HTTPException(status_code=403, detail="Administrator access required")
         return claims
+
+    def backup_manager():
+        from elara.security.account_backup import AccountBackupManager
+
+        account_store = getattr(provider_store, "_store", None)
+        data_dir = account_store._root.parent if account_store is not None else None
+        return AccountBackupManager(
+            data_dir=data_dir,
+            provider_store=account_store,
+        )
+
+    @app.post("/v1/admin/backup/central-provider")
+    def create_central_provider_backup(
+        request: Request, body: AdminBackupCreateRequest
+    ) -> Response:
+        require_admin(request)
+        try:
+            archive = backup_manager().create_provider_backup(
+                CENTRAL_PROVIDER_OWNER, body.passphrase
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except OSError as exc:
+            raise HTTPException(status_code=500, detail="Central provider backup could not be created") from exc
+        return Response(
+            content=archive,
+            media_type="application/vnd.elara.account-backup",
+            headers={
+                "Content-Disposition": 'attachment; filename="elara-central-provider-backup.elarabk"'
+            },
+        )
+
+    @app.post("/v1/admin/backup/central-provider/restore")
+    async def restore_central_provider_backup(request: Request) -> dict:
+        require_admin(request)
+        passphrase = request.headers.get("X-Backup-Passphrase", "")
+        if len(passphrase) < 12 or len(passphrase) > 1024:
+            raise HTTPException(
+                status_code=422,
+                detail="A backup passphrase of 12 to 1024 characters is required",
+            )
+        content_length = request.headers.get("content-length")
+        if content_length:
+            try:
+                if int(content_length) > _MAX_BACKUP_UPLOAD_BYTES:
+                    raise HTTPException(status_code=413, detail="Backup file exceeds the maximum size")
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail="Invalid Content-Length") from exc
+        payload = await request.body()
+        if len(payload) > _MAX_BACKUP_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Backup file exceeds the maximum size")
+        try:
+            return backup_manager().restore_provider_backup(
+                CENTRAL_PROVIDER_OWNER, passphrase, payload
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except OSError as exc:
+            raise HTTPException(status_code=500, detail="Central provider backup could not be restored") from exc
 
     @app.get("/v1/admin/provider")
     def provider_status(request: Request) -> dict[str, Any]:
