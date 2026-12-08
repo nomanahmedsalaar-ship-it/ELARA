@@ -332,3 +332,10 @@ A passing workflow is evidence only for the jobs and tests it actually ran. A fe
 - API Security run #469 passed after adding injected provider-import failure coverage; the restore test confirms staged account files are removed and no partial account directory is published: https://github.com/nomanahmedsalaar-ship-it/ELARA/actions/runs/48009828531.
 - Added `tests/security/test_account_backup.py` to the Core Runtime matrix on Ubuntu, Windows and macOS, including push/PR path filters. Run #276 is now queued/in progress: https://github.com/nomanahmedsalaar-ship-it/ELARA/actions/runs/48009908020.
 - This extends platform verification to the archive/restore implementation itself; the earlier #275 success covered provider-store portability but not the account archive tests.
+
+
+### Google Drive backup follow-on scope (2026-12-08)
+
+- Added `GOOGLE_DRIVE_BACKUP_DESIGN.md` (commit `4a1768a`). This documents the requested per-member backup to each member's own Google Drive and a separate admin-only archive for central provider configuration. It favors incremental `drive.file` consent, server-side owner-scoped refresh credentials, and uploads of already passphrase-encrypted archives only.
+- No Google Drive API integration exists yet. The current feature is encrypted archive download/restore through ELARA; do not claim automatic Gmail/Drive backup, scheduled backup, or full server disaster recovery.
+- Unattended backup remains blocked until a safe recovery-key design exists; ELARA must not store a plaintext backup passphrase.
