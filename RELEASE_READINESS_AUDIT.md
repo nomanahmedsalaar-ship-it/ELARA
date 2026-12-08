@@ -270,3 +270,13 @@ A passing workflow is evidence only for the jobs and tests it actually ran. A fe
   - a provider failure returns 503, preserves the submitted user message, and does not persist an assistant response.
 - These results supersede the earlier pending/unknown CI notes above for the migration matrix and browser chat API integration. Browser refresh, Android viewport behavior, real multi-device use and full clean-install acceptance remain unverified.
 - The release decision remains **NOT RELEASE READY**. In particular, installer/service lifecycle, encrypted-vault backup and key continuity, explicit adoption of legacy unowned memory, release artifact gating, and real-device acceptance remain open.
+
+
+### Fallback keyring recovery hardening (2026-12-08)
+
+- Source review found that `FallbackKeyringBackend._read_encrypted_master_key()` returned `None` for both an absent key and a present-but-unreadable key. `KeyringManager.ensure_master_key()` could then generate and store a replacement, risking permanent loss of access to the existing encrypted vault.
+- Changed the fallback backend to raise `KeyringError` when an existing encrypted master-key file cannot be decrypted or does not contain a 32-byte key. A genuinely absent key still returns `None` and can be created normally.
+- Added regressions for changed machine identity and corrupt key-file bytes; both assert `ensure_master_key()` fails and preserves the existing encrypted key file (and salt where present).
+- Added `src/elara/security/keyring.py` and `tests/test_security_engine.py` to the API/security workflow path filters and test command.
+- Implementation commits: `ed7b2e8329cdb01d3cbf9cbd22d1200c5acd5096`, `3f76b30bfe79089caaa9b56a902a972ccac8749b`, `ce2db0984c172527eb4721b97e0b2e754b01982a`. The workflow-run lookup has not returned a run for this final commit yet; do not mark these regressions CI-verified until a successful run is observed.
+- This is a fail-closed protection, not a complete portable backup/restore solution. A future restore workflow must securely preserve or re-establish the master key, fallback salt, machine/user identity or an explicitly supported recovery secret; it must verify decryption before replacing any live vault.
