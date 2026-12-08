@@ -199,3 +199,9 @@ def test_central_provider_store_rejects_blank_user_identity(tmp_path):
     central.set_provider("ollama", {"url": "http://127.0.0.1:11434"})
     with pytest.raises(ValueError, match="Authenticated user ID"):
         central.build_user_settings("")
+
+
+def test_provider_store_defaults_to_platform_data_directory(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path / "elara-data"))
+    store = AccountProviderConfigStore(vault_factory=lambda path: None)
+    assert store._root == tmp_path / "elara-data" / "users"
