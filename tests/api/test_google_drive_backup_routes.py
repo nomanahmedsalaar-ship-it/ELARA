@@ -1,0 +1,205 @@
+"""Security tests for account-bound Google Drive OAuth credentials."""
+from __future__ import annotations
+
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from elara.api import auth_routes
+from elara.api.google_drive_backup_routes import register_routes
+
+
+def _setup(monkeypatch, tmp_path, email="owner@example.com"):
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("ELARA_JWT_SECRET", "test-drive-oauth-jwt-secret-long-enough")
+    monkeypatch.setenv("ELARA_GOOGLE_CLIENT_ID", "test-client-id")
+    monkeypatch.setenv("ELARA_GOOGLE_CLIENT_SECRET", "test-client-secret")
+    monkeypatch.setenv(
+        "ELARA_GOOGLE_DRIVE_REDIRECT_URI",
+        "http://testserver/v1/account/backup/google/callback",
+    )
+    monkeypatch.setattr(auth_routes, "_users_loaded", False)
+    monkeypatch.setattr(auth_routes, "_users", {})
+    auth_routes._get_or_create_google_user(email, "Owner")
+    token = auth_routes._create_access_token(email, "admin")
+    app = FastAPI()
+    register_routes(app)
+    return TestClient(app, follow_redirects=False), {
+        "Authorization": f"Bearer {token}"
+    }
+
+
+def test_drive_oauth_start_requests_incremental_offline_drive_file_scope(monkeypatch, tmp_path):
+    client, headers = _setup(monkeypatch, tmp_path)
+    response = client.get("/v1/account/backup/google/start", headers=headers)
+    assert response.status_code == 302
+    params = parse_qs(urlparse(response.headers["location"]).query)
+    assert params["scope"] == ["openid email https://www.googleapis.com/auth/drive.file"]
+    assert params["access_type"] == ["offline"]
+    assert params["include_granted_scopes"] == ["true"]
+    assert params["prompt"] == ["consent select_account"]
+    assert response.headers["set-cookie"].startswith("elara_drive_oauth_state=")
+
+
+def test_unapproved_google_account_cannot_connect_drive(monkeypatch, tmp_path):
+    client, _ = _setup(monkeypatch, tmp_path)
+    auth_routes._get_or_create_google_user("pending@example.com", "Pending")
+    pending_token = auth_routes._create_access_token("pending@example.com", "reader")
+    response = client.get(
+        "/v1/account/backup/google/status",
+        headers={"Authorization": f"Bearer {pending_token}"},
+    )
+    assert response.status_code == 403
+
+
+def test_drive_callback_binds_google_identity_and_stores_refresh_token_encrypted(
+    monkeypatch, tmp_path
+):
+    from elara.security.keyring import KeyringManager
+    import elara.api.google_drive_backup_routes as drive_routes
+
+    client, headers = _setup(monkeypatch, tmp_path)
+    monkeypatch.setattr(
+        drive_routes,
+        "create_keyring_manager",
+        lambda: KeyringManager(
+            config_dir=tmp_path / "keyring",
+            prefer_fallback=True,
+        ),
+    )
+    drive_routes._VAULTS.clear()
+
+    class FakeResponse:
+        def __init__(self, payload):
+            self.payload = payload
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self.payload
+
+    monkeypatch.setattr(
+        drive_routes.requests,
+        "post",
+        lambda *args, **kwargs: FakeResponse({
+            "id_token": "signed-id-token",
+            "scope": "openid email https://www.googleapis.com/auth/drive.file",
+            "refresh_token": "google-refresh-token-secret",
+        }),
+    )
+    monkeypatch.setattr(
+        drive_routes.requests,
+        "get",
+        lambda *args, **kwargs: FakeResponse({
+            "aud": "test-client-id",
+            "iss": "https://accounts.google.com",
+            "exp": "4102444800",
+            "email": "owner@example.com",
+            "email_verified": True,
+        }),
+    )
+
+    start = client.get("/v1/account/backup/google/start", headers=headers)
+    state = parse_qs(urlparse(start.headers["location"]).query)["state"][0]
+    callback = client.get(
+        "/v1/account/backup/google/callback",
+        params={"code": "authorization-code", "state": state},
+    )
+    assert callback.status_code == 303
+    assert callback.headers["location"] == "/ui/?drive_backup=connected"
+
+    status = client.get("/v1/account/backup/google/status", headers=headers)
+    assert status.status_code == 200
+    assert status.json() == {
+        "connected": True,
+        "google_email": "owner@example.com",
+    }
+
+    vault_path = (
+        tmp_path / "data" / "users"
+        / drive_routes.account_directory_key("owner@example.com")
+        / "google_drive.vault"
+    )
+    assert vault_path.is_file()
+    assert b"google-refresh-token-secret" not in vault_path.read_bytes()
+
+
+def test_drive_callback_rejects_a_different_google_account(monkeypatch, tmp_path):
+    import elara.api.google_drive_backup_routes as drive_routes
+
+    client, headers = _setup(monkeypatch, tmp_path)
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "id_token": "signed-id-token",
+                "scope": "openid email https://www.googleapis.com/auth/drive.file",
+                "refresh_token": "must-not-be-stored",
+            }
+
+    monkeypatch.setattr(drive_routes.requests, "post", lambda *a, **k: FakeResponse())
+    monkeypatch.setattr(
+        drive_routes.requests,
+        "get",
+        lambda *a, **k: FakeResponseWithIdentity({
+            "aud": "test-client-id",
+            "iss": "accounts.google.com",
+            "exp": "4102444800",
+            "email": "attacker@example.com",
+            "email_verified": True,
+        }),
+    )
+    start = client.get("/v1/account/backup/google/start", headers=headers)
+    state = parse_qs(urlparse(start.headers["location"]).query)["state"][0]
+    response = client.get(
+        "/v1/account/backup/google/callback",
+        params={"code": "authorization-code", "state": state},
+    )
+    assert response.status_code == 401
+    assert "google-refresh-token" not in str(response.json())
+
+
+class FakeResponseWithIdentity:
+    def __init__(self, payload):
+        self.payload = payload
+
+    def raise_for_status(self):
+        return None
+
+    def json(self):
+        return self.payload
+
+
+def test_drive_disconnect_removes_only_current_accounts_token(monkeypatch, tmp_path):
+    from elara.security.keyring import KeyringManager
+    import elara.api.google_drive_backup_routes as drive_routes
+
+    client, headers = _setup(monkeypatch, tmp_path)
+    monkeypatch.setattr(
+        drive_routes,
+        "create_keyring_manager",
+        lambda: KeyringManager(
+            config_dir=tmp_path / "keyring",
+            prefer_fallback=True,
+        ),
+    )
+    drive_routes._VAULTS.clear()
+    drive_routes._store_refresh_token(
+        "owner@example.com", "owner@example.com", "refresh-token"
+    )
+    drive_routes._store_refresh_token(
+        "another@example.com", "another@example.com", "other-token"
+    )
+    response = client.post(
+        "/v1/account/backup/google/disconnect",
+        headers=headers,
+    )
+    assert response.status_code == 200
+    assert drive_routes._get_refresh_token("owner@example.com") is None
+    assert drive_routes._get_refresh_token("another@example.com") == "other-token"
