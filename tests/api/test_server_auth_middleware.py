@@ -333,3 +333,42 @@ async def test_live_voice_rejects_missing_websocket_identity(monkeypatch):
     websocket = FakeWebSocket()
     await server.live(websocket)
     assert websocket.closed == (4401, "Authentication required")
+
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("identity", "expected_code", "expected_reason"),
+    [
+        (None, 4401, "Authentication required"),
+        (
+            {"sub": "reader@example.test", "role": "reader"},
+            4403,
+            "Administrator role required",
+        ),
+    ],
+)
+async def test_live_log_stream_rejects_unauthenticated_and_non_admin_users(
+    monkeypatch,
+    identity,
+    expected_code,
+    expected_reason,
+):
+    class FakeWebSocket:
+        def __init__(self):
+            self.closed = None
+            self.accepted = False
+
+        async def accept(self):
+            self.accepted = True
+
+        async def close(self, code, reason=None):
+            self.closed = (code, reason)
+
+    monkeypatch.setattr(server, "_websocket_identity", lambda _websocket: identity)
+    websocket = FakeWebSocket()
+
+    await server.live_v1(websocket)
+
+    assert websocket.closed == (expected_code, expected_reason)
+    assert websocket.accepted is False
