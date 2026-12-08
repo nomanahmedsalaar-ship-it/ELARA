@@ -1,7 +1,7 @@
 # Google Drive Backup Design
 
 **Date:** 2026-12-08  
-**Status:** Drive upload integration remains design-only; encrypted member and admin central-provider archive APIs now exist locally.
+**Status:** Encrypted member/admin archive APIs and owner-bound Google Drive OAuth connection are implemented. Drive file upload/list/download/restore integration remains outstanding.
 
 ## User requirement
 
@@ -55,6 +55,18 @@ Do not silently add central provider credentials to ordinary member archives. Do
 - Provide list/download/delete operations only for ELARA backup files created by the app.
 - Enforce local archive size limits, handle resumable uploads, retry transient network errors safely, and prevent duplicate uploads on retry.
 - Retention cleanup must be opt-in and show what will be deleted before deleting anything.
+
+## Implemented OAuth connection foundation
+
+The following routes are implemented:
+- `GET /v1/account/backup/google/status`
+- `GET /v1/account/backup/google/start`
+- `GET /v1/account/backup/google/callback`
+- `POST /v1/account/backup/google/disconnect`
+
+The OAuth flow requests only `drive.file` in addition to OpenID/email, asks for offline access, binds a one-time state to the initiating ELARA owner and browser cookie, verifies the returned Google identity matches that ELARA account, and stores only the refresh token in an account-scoped encrypted vault. Refresh tokens are never returned to the browser. Guest accounts without a linked, approved Google identity are rejected. The callback requires a new Google Console redirect URI configured as `ELARA_GOOGLE_DRIVE_REDIRECT_URI`.
+
+The browser API client exposes status, connect, and disconnect methods. No Drive file upload or listing is implemented yet.
 
 ## API and UI sequence
 
