@@ -25,6 +25,26 @@ class ApprovalProtocolError(ValueError):
     """Raised when an approval request or decision is invalid."""
 
 
+def _validate_json_value(value: object) -> None:
+    if value is None or isinstance(value, (str, bool, int)):
+        return
+    if isinstance(value, float):
+        if not __import__("math").isfinite(value):
+            raise ApprovalProtocolError("non-finite numbers are not valid action arguments")
+        return
+    if isinstance(value, list):
+        for item in value:
+            _validate_json_value(item)
+        return
+    if isinstance(value, dict):
+        if any(not isinstance(key, str) for key in value):
+            raise ApprovalProtocolError("action argument object keys must be strings")
+        for item in value.values():
+            _validate_json_value(item)
+        return
+    raise ApprovalProtocolError("action arguments must contain strict JSON values")
+
+
 @dataclass(frozen=True)
 class ActionIdentity:
     user_id: str
@@ -40,6 +60,9 @@ class ActionIdentity:
             raise ApprovalProtocolError("user, session, and tool identifiers are required")
         if not isinstance(self.arguments, Mapping):
             raise ApprovalProtocolError("tool arguments must be an object")
+        if not isinstance(self.tool_version, str):
+            raise ApprovalProtocolError("tool version must be a string")
+        _validate_json_value(dict(self.arguments))
         try:
             return json.dumps(
                 {
@@ -128,7 +151,7 @@ class HumanApprovalAuthority:
     def create_challenge(
         self, action: ActionIdentity, ttl_seconds: int = _MAX_TTL_SECONDS
     ) -> ApprovalChallenge:
-        if not isinstance(ttl_seconds, int) or not 1 <= ttl_seconds <= _MAX_TTL_SECONDS:
+        if isinstance(ttl_seconds, bool) or not isinstance(ttl_seconds, int) or not 1 <= ttl_seconds <= _MAX_TTL_SECONDS:
             raise ApprovalProtocolError("challenge expiry must be between 1 and 300 seconds")
         payload = action.canonical_payload()
         challenge = ApprovalChallenge(
@@ -199,6 +222,9 @@ class HumanApprovalAuthority:
             challenge = pending.challenge
             if self._clock() >= challenge.expires_at:
                 raise ApprovalProtocolError("approval expired")
+            enrolled = self._approvers.get(pending.approver_id or "")
+            if enrolled is None or challenge.user_id not in enrolled[1]:
+                raise ApprovalProtocolError("approver was revoked or is no longer authorized")
             if (
                 supplied_digest != challenge.action_digest
                 or supplied != pending.action_json
