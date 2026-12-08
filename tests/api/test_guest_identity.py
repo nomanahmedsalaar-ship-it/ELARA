@@ -5,7 +5,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from elara.api import auth_routes
+from elara.api import auth_routes, google_auth_routes
 
 
 def _client() -> TestClient:
@@ -63,3 +63,107 @@ def test_guest_sessions_are_separate_and_unknown_guest_tokens_are_rejected(tmp_p
     with pytest.raises(HTTPException) as error:
         auth_routes.validate_active_user_claims(auth_routes._decode_access_token(token))
     assert error.value.status_code == 401
+
+
+def _issue_google_otp(email: str, code: str = "123456") -> str:
+    import hashlib
+    import secrets
+    import time
+
+    challenge_id = secrets.token_urlsafe(32)
+    salt = secrets.token_hex(16)
+    code_hash = hashlib.pbkdf2_hmac(
+        "sha256", code.encode(), salt.encode(), 200_000
+    ).hex()
+    connection = google_auth_routes._db()
+    try:
+        connection.execute(
+            """INSERT INTO email_otps
+               (challenge_id,email,code_salt,code_hash,expires_at)
+               VALUES (?,?,?,?,?)""",
+            (
+                hashlib.sha256(challenge_id.encode()).hexdigest(),
+                email,
+                salt,
+                code_hash,
+                int(time.time()) + 600,
+            ),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+    return challenge_id
+
+
+def test_google_otp_links_guest_without_changing_data_owner_id(tmp_path, monkeypatch):
+    from elara.security.account_backup import AccountBackupManager
+
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_JWT_SECRET", "test-guest-link-secret-that-is-long-enough")
+    monkeypatch.setattr(auth_routes, "_users_loaded", False)
+    monkeypatch.setattr(auth_routes, "_users", {})
+    google_user = auth_routes._get_or_create_google_user("owner@example.com", "Owner")
+    assert google_user["account_status"] == "approved"
+
+    app = FastAPI()
+    auth_routes.register_routes(app)
+    google_auth_routes.register_google_auth_routes(app)
+    client = TestClient(app)
+
+    guest = client.post("/v1/auth/guest")
+    assert guest.status_code == 201
+    guest_id = guest.json()["user_id"]
+
+    # Put existing account data under the guest's stable identity before linking.
+    manager = AccountBackupManager(tmp_path)
+    guest_data = manager.account_path(guest_id)
+    guest_data.mkdir(parents=True)
+    (guest_data / "existing-chat-marker.json").write_text('{"kept":true}', encoding="utf-8")
+
+    challenge = _issue_google_otp("owner@example.com")
+    linked = client.post(
+        "/v1/auth/google/verify-otp",
+        json={"challenge_id": challenge, "code": "123456"},
+    )
+    assert linked.status_code == 200
+    assert linked.json()["email"] == "owner@example.com"
+
+    token = client.cookies.get("elara_access_token")
+    claims = auth_routes.validate_active_user_claims(auth_routes._decode_access_token(token))
+    assert claims["identity_type"] == "guest_linked"
+    assert claims["sub"] == guest_id
+    assert claims["email"] == "owner@example.com"
+    assert client.get("/v1/auth/me").json()["identity_type"] == "guest_linked"
+    assert client.get("/v1/auth/me").json()["email"] == "owner@example.com"
+    assert auth_routes.is_google_verified_user(guest_id) is True
+    assert manager.inventory(guest_id)["files"] == 1
+    assert manager.inventory("owner@example.com")["files"] == 0
+
+
+def test_one_google_account_cannot_be_linked_to_two_guest_identities(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_JWT_SECRET", "test-guest-link-secret-that-is-long-enough")
+    monkeypatch.setattr(auth_routes, "_users_loaded", False)
+    monkeypatch.setattr(auth_routes, "_users", {})
+    auth_routes._get_or_create_google_user("owner@example.com", "Owner")
+
+    app = FastAPI()
+    auth_routes.register_routes(app)
+    google_auth_routes.register_google_auth_routes(app)
+    first = TestClient(app)
+    second = TestClient(app)
+    assert first.post("/v1/auth/guest").status_code == 201
+    assert second.post("/v1/auth/guest").status_code == 201
+
+    first_challenge = _issue_google_otp("owner@example.com")
+    assert first.post(
+        "/v1/auth/google/verify-otp",
+        json={"challenge_id": first_challenge, "code": "123456"},
+    ).status_code == 200
+
+    second_challenge = _issue_google_otp("owner@example.com")
+    conflict = second.post(
+        "/v1/auth/google/verify-otp",
+        json={"challenge_id": second_challenge, "code": "123456"},
+    )
+    assert conflict.status_code == 409
