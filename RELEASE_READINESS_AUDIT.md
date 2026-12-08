@@ -280,3 +280,13 @@ A passing workflow is evidence only for the jobs and tests it actually ran. A fe
 - Added `src/elara/security/keyring.py` and `tests/test_security_engine.py` to the API/security workflow path filters and test command.
 - Implementation commits: `ed7b2e8329cdb01d3cbf9cbd22d1200c5acd5096`, `3f76b30bfe79089caaa9b56a902a972ccac8749b`, `ce2db0984c172527eb4721b97e0b2e754b01982a`. The workflow-run lookup has not returned a run for this final commit yet; do not mark these regressions CI-verified until a successful run is observed.
 - This is a fail-closed protection, not a complete portable backup/restore solution. A future restore workflow must securely preserve or re-establish the master key, fallback salt, machine/user identity or an explicitly supported recovery secret; it must verify decryption before replacing any live vault.
+
+
+### Credential vault fail-closed behavior (2026-12-08)
+
+- Follow-up source review found three paths that could conceal key mismatch: `retrieve_credential()` returned `None` on decryption failure (indistinguishable from an absent provider credential), `export_credentials()` silently skipped undecryptable entries, and key rotation skipped undecryptable entries before replacing the master key.
+- Hardened retrieval to raise a clear `ValueError` on decryption failure; credential export now aborts instead of producing a partial export; key rotation decrypts every entry before changing the key and aborts if any entry is unreadable. If writing the rotated vault fails, the implementation restores the prior in-memory key/crypto state and attempts to restore the prior keyring key.
+- Added regression tests for wrong-key retrieval, partial-export prevention, and rotation abort preserving the original key and on-disk vault.
+- Commits: `a216f687beeaffa02b40583f93340f8f7c370b51`, `ec09c4f2c46cf789bb5dd78ccfc59dcce06265e6`, `74b0ff07f52a1d81757bfeeb7db7b1b656059180`.
+- CI lookup for the latest test commit has not returned a run yet; these tests remain pending CI verification.
+- Portable backup is still incomplete: the account archive copies encrypted per-user `providers.vault`, but does not include a safe portable key-recovery mechanism. On a different machine, the destination keyring may hold a different master key, so copied provider credentials may be undecryptable. The central provider vault is also outside the per-user account archive. Do not advertise the current account archive as a complete provider-credential backup or cross-machine restore solution.
