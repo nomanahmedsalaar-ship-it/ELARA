@@ -49,6 +49,8 @@ on:
       - "src/elara/api/central_provider_routes.py"
       - "tests/test_central_provider_routes.py"
       - "src/elara/api/auth_routes.py"
+      - "src/elara/paths.py"
+      - "tests/api/test_jwt_secret_persistence.py"
       - "src/elara/api/google_auth_routes.py"
       - "tests/api/test_auth_routes.py"
       - "tests/api/test_browser_cookie_auth.py"
@@ -171,6 +173,7 @@ jobs:
           tests/test_central_provider_routes.py
           tests/api/test_auth_routes.py
           tests/api/test_browser_cookie_auth.py
+          tests/api/test_jwt_secret_persistence.py
           tests/api/test_shared_admin_routes.py
           tests/api/test_google_auth_routes.py
           tests/api/test_memory_user_isolation.py
