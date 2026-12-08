@@ -169,3 +169,11 @@ A passing workflow is evidence only for the jobs and tests it actually ran. A fe
 - Memory workspaces, provider vaults, per-user Core memory files, and the task database now resolve their default root through `get_data_dir()`, honoring `ELARA_DATA_DIR` and platform-specific persistent locations. Explicit paths passed by tests/operators remain supported.
 - SessionStore now also defaults to the platform persistent data directory (`sessions.db`) rather than a working-directory-relative path. Its schema/API still does not carry authenticated owner IDs, and repository usage is not yet connected to the authenticated family chat boundary; do not treat this generic session subsystem as family-private conversation history until owner scoping and authorization are implemented and tested.
 - CI for the newest path changes is queued/in progress at the time of this audit update; do not treat these commits as verified until the relevant workflow runs finish successfully.
+
+
+## 2026-12-08 follow-up: ownership boundaries and storage review
+
+- Latest backup path alignment changes passed API Authentication Security Tests (48002074057) and Guardian Security Tests (48002062167).
+- Task API creates, lists, reads, cancels and approves tasks using the authenticated JWT subject; schedules and templates are owner-scoped. Task worker resolves each owned task against that owner's Core before execution. Keep regression coverage for cross-account read/mutation and schedule isolation.
+- Generic SessionStore remains a shared SQLite schema without owner_id; SessionManager CRUD methods are unscoped. It is not safe to expose as multi-user chat history until owner-bound session creation, lookup, message operations, search and deletion are implemented together. Existing authenticated memory API/workspaces are separate and use the JWT subject.
+- Direct TaskStore() construction previously defaulted to relative data/tasks.db, even though the server initializer supplied the canonical path. Constructor now also defaults to get_data_dir()/tasks.db; explicit paths remain supported. A regression test covers this default.
