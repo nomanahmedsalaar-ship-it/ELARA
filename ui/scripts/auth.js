@@ -17,7 +17,12 @@
       '<div style="display:grid;gap:10px;margin-top:20px">' +
       '<button id="elara-google-signup" style="width:100%;padding:13px;border:0;border-radius:9px;background:#68d3c5;color:#071512;font-weight:700;cursor:pointer">Sign up with Google</button>' +
       '<button id="elara-google-signin" style="width:100%;padding:13px;border:1px solid #526276;border-radius:9px;background:#e9f0f7;color:#111923;font-weight:700;cursor:pointer">Continue with Google</button>' +
-      '<button id="elara-guest-start" style="width:100%;padding:13px;border:1px solid #526276;border-radius:9px;background:transparent;color:#e8edf5;font-weight:700;cursor:pointer">Continue without Google</button></div>' +
+      '<button id="elara-guest-start" style="width:100%;padding:13px;border:1px solid #526276;border-radius:9px;background:transparent;color:#e8edf5;font-weight:700;cursor:pointer">Continue without Google</button>' +
+      '<button id="elara-guest-recover-toggle" type="button" style="width:100%;padding:10px;border:0;background:transparent;color:#72d6e8;cursor:pointer">Recover an existing guest profile</button></div>' +
+      '<form id="elara-guest-recover-form" hidden style="margin-top:14px">' +
+      '<label for="elara-guest-recovery-code" style="display:block;margin-bottom:8px">Guest recovery code</label>' +
+      '<input id="elara-guest-recovery-code" autocomplete="off" required minlength="32" maxlength="128" placeholder="Paste your recovery code" style="box-sizing:border-box;width:100%;padding:12px;border:1px solid #405064;border-radius:8px;background:#0b1119;color:white">' +
+      '<button type="submit" style="width:100%;padding:12px;margin-top:10px;border:0;border-radius:9px;background:#68d3c5;color:#071512;font-weight:700;cursor:pointer">Restore guest profile</button></form>' +
       '<p style="font-size:12px;color:#8292a5;line-height:1.5;margin:12px 0 0">New here? Sign up. Already have an ELARA account? Continue with Google. ELARA securely checks your Google account and creates or opens the matching account.</p>' +
       '<form id="elara-otp-form" hidden style="margin-top:18px">' +
       '<label for="elara-otp-code" style="display:block;margin-bottom:8px">6-digit email verification code</label>' +
@@ -34,6 +39,12 @@
       error.textContent = "";
       try {
         await api.createGuestIdentity();
+        try {
+          const recovery = await api.createGuestRecoveryCode();
+          window.prompt("Save this ELARA guest recovery code somewhere safe. It is shown only once:", recovery.recovery_code);
+        } catch (recoveryError) {
+          error.textContent = "Guest profile started, but a recovery code could not be created. You can continue; protect this browser session.";
+        }
         gate.remove();
         const app = document.querySelector(".app");
         if (app) app.hidden = false;
@@ -56,6 +67,25 @@
     const signupButton = gate.querySelector("#elara-google-signup");
     const description = gate.querySelector("#elara-auth-description");
     const error = gate.querySelector("#elara-auth-error");
+    const recoverToggle = gate.querySelector("#elara-guest-recover-toggle");
+    const recoverForm = gate.querySelector("#elara-guest-recover-form");
+    recoverToggle.addEventListener("click", () => {
+      recoverForm.hidden = !recoverForm.hidden;
+    });
+    recoverForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      error.textContent = "";
+      const recoveryCode = gate.querySelector("#elara-guest-recovery-code").value.trim();
+      try {
+        await api.recoverGuest(recoveryCode);
+        gate.remove();
+        const app = document.querySelector(".app");
+        if (app) app.hidden = false;
+        resolveReady(true);
+      } catch (err) {
+        error.textContent = err.message || "Guest recovery failed. Check the code and try again.";
+      }
+    });
 
     if (challenge) {
       button.hidden = true;
