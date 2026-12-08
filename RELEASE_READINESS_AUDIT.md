@@ -355,3 +355,10 @@ A passing workflow is evidence only for the jobs and tests it actually ran. A fe
 - API Security run #477 caught a missing test-only import (`CentralProviderConfigStore`) in the new admin backup integration test; 427 tests passed and one test failed before exercising the route. Added the missing import in commit `baf0c4d`; latest run #482 is pending: https://github.com/nomanahmedsalaar-ship-it/ELARA/actions/runs/48011092438.
 - Added central provider vault cache invalidation after admin restore, and wired the production route to the same central store instance used by the server. This ensures restored credentials are reloaded rather than serving stale cached vault contents.
 - Core run #279 (which includes the cross-platform account-backup test suite and provider cache invalidation method) has Ubuntu passed, Windows running, and macOS queued at last check: https://github.com/nomanahmedsalaar-ship-it/ELARA/actions/runs/48010986004.
+
+
+### Admin backup integration verified on API CI (2026-12-08)
+
+- API Security run #482 passed with 428 tests, including admin-only central provider archive creation/restoration, member-vs-provider archive scope rejection, central provider cache invalidation, and member portable restore rollback: https://github.com/nomanahmedsalaar-ship-it/ELARA/actions/runs/48011092438.
+- Core run #279 has Ubuntu and Windows successful, including portable account archive tests and provider-cache changes. macOS job remains queued, so the cross-platform archive matrix is not fully complete: https://github.com/nomanahmedsalaar-ship-it/ELARA/actions/runs/48010986004.
+- Admin archive is provider-config-only, not full ELARA server recovery. Google Drive upload, backup retention, and real second-machine restore remain unimplemented/unverified.
