@@ -13,7 +13,10 @@ _store = ConversationStore()
 
 def _owner(request: Request) -> str:
     claims = get_current_user(request)
-    return str(claims["sub"])
+    subject = claims.get("sub") if isinstance(claims, dict) else None
+    if not isinstance(subject, str) or not subject.strip():
+        raise HTTPException(status_code=401, detail="Invalid authenticated identity")
+    return subject
 
 
 class CreateConversationRequest(BaseModel):
