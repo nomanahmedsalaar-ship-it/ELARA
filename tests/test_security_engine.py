@@ -181,6 +181,42 @@ class TestFallbackKeyringBackend:
         result = backend.get_password("other", "account")
         assert result is None
 
+    def test_unreadable_existing_master_key_fails_closed(self, temp_config_dir, monkeypatch):
+        """A changed machine identity must not be treated as a missing key."""
+        original = FallbackKeyringBackend(config_dir=temp_config_dir)
+        master_key = b"0123456789abcdef0123456789abcdef"
+        original.set_password(
+            "elara", "master-key", base64.b64encode(master_key).decode()
+        )
+        key_file = temp_config_dir / ".elara_master_key.enc"
+        salt_file = temp_config_dir / ".elara_master_key.salt"
+        original_key_file = key_file.read_bytes()
+        original_salt_file = salt_file.read_bytes()
+
+        moved = FallbackKeyringBackend(config_dir=temp_config_dir)
+        monkeypatch.setattr(moved, "_get_machine_id", lambda: b"different-machine")
+        manager = KeyringManager(config_dir=temp_config_dir, prefer_fallback=True)
+        manager._backend = moved
+
+        with pytest.raises(KeyringError, match="Existing encrypted master key"):
+            manager.ensure_master_key()
+
+        assert key_file.read_bytes() == original_key_file
+        assert salt_file.read_bytes() == original_salt_file
+
+    def test_corrupt_existing_master_key_fails_closed(self, temp_config_dir):
+        """A corrupt key file must not be silently replaced with a new key."""
+        backend = FallbackKeyringBackend(config_dir=temp_config_dir)
+        key_file = temp_config_dir / ".elara_master_key.enc"
+        key_file.write_bytes(b"not-a-valid-encrypted-blob")
+        original_bytes = key_file.read_bytes()
+        manager = KeyringManager(config_dir=temp_config_dir, prefer_fallback=True)
+
+        with pytest.raises(KeyringError, match="Existing encrypted master key"):
+            manager.ensure_master_key()
+
+        assert key_file.read_bytes() == original_bytes
+
 
 class TestKeyringManager:
     @pytest.fixture
