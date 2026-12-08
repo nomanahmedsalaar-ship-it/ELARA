@@ -1321,6 +1321,20 @@
     }
     setupUserMenu();
 
+    // Guest profiles can link a verified Google account without changing
+    // their stable data-owner ID.
+    const beginGoogleLink = () => window.location.assign("/v1/auth/google/start");
+    $("#menuLinkGoogle")?.addEventListener("click", beginGoogleLink);
+    $("#menuLinkGoogleDesktop")?.addEventListener("click", beginGoogleLink);
+    try {
+      const currentIdentity = await ELARA.authCheck();
+      const canLinkGoogle = currentIdentity?.identity_type === "guest";
+      ["#menuLinkGoogle", "#menuLinkGoogleDesktop"].forEach(selector => {
+        const item = $(selector);
+        if (item) item.hidden = !canLinkGoogle;
+      });
+    } catch (_) {}
+
     // Logout clears the session-scoped bearer token before returning to sign-in.
     $("#menuLogout")?.addEventListener("click", () => {
       ELARA?.setAccessToken(null);
