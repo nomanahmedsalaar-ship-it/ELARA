@@ -74,8 +74,18 @@ _users_loaded = False
 
 
 def _users_db_path() -> Path:
-    """Return the auth database path inside ELARA's persistent data directory."""
-    return get_data_dir() / "auth_users.db"
+    """Return the canonical auth DB, importing a legacy working-dir DB once."""
+    from elara.data_migration import migrate_legacy_sqlite_database
+
+    destination = get_data_dir() / "auth_users.db"
+    legacy = Path.cwd() / "data" / "auth_users.db"
+    try:
+        if migrate_legacy_sqlite_database(legacy, destination):
+            logger.info("Migrated legacy auth database to %s", destination)
+    except Exception:
+        logger.exception("Legacy auth database migration failed; source was preserved")
+        raise
+    return destination
 
 
 def _connect_users_db() -> sqlite3.Connection:
