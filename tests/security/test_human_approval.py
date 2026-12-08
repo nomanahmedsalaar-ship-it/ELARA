@@ -165,3 +165,44 @@ def test_revoked_approver_cannot_consume_existing_grant():
 def test_non_string_argument_keys_are_rejected():
     with pytest.raises(ApprovalProtocolError):
         make_identity(arguments={1: "not a valid JSON object key"}).canonical_payload()
+
+
+def test_approver_cannot_be_silently_re_enrolled():
+    authority, private_key, events = setup_authority()
+    public_bytes = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    with pytest.raises(ApprovalProtocolError, match="already enrolled"):
+        authority.enroll_approver("phone-1", public_bytes, {"user-1"})
+    assert sum(event["event"] == "human_approver_enrolled" for event in events) == 1
+
+
+def test_failed_enrollment_audit_does_not_enroll_approver():
+    def broken_audit(_event):
+        raise RuntimeError("audit unavailable")
+
+    authority = HumanApprovalAuthority(audit=broken_audit)
+    private_key = Ed25519PrivateKey.generate()
+    public_bytes = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    with pytest.raises(RuntimeError):
+        authority.enroll_approver("phone-1", public_bytes, {"user-1"})
+    challenge = authority.create_challenge(make_identity())
+    payload = authority.signing_payload(challenge, "approve", "phone-1")
+    with pytest.raises(ApprovalProtocolError, match="not authorized"):
+        authority.submit_decision(
+            challenge.challenge_id, "phone-1", "approve", private_key.sign(payload)
+        )
+
+
+def test_denial_is_audited_and_cannot_be_consumed():
+    authority, private_key, events = setup_authority()
+    action = make_identity()
+    challenge = authority.create_challenge(action)
+    approve(authority, private_key, challenge, decision="deny")
+    assert events[-1]["decision"] == "deny"
+    with pytest.raises(ApprovalProtocolError):
+        authority.consume(challenge.challenge_id, action)
