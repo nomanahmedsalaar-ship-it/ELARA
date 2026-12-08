@@ -1,0 +1,152 @@
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from elara.security.human_approval import (
+    ActionIdentity,
+    ApprovalProtocolError,
+    HumanApprovalAuthority,
+)
+
+
+def make_identity(**overrides):
+    values = {
+        "user_id": "user-1",
+        "session_id": "session-1",
+        "tool_name": "write_file",
+        "arguments": {"path": "notes.txt", "content": "hello"},
+    }
+    values.update(overrides)
+    return ActionIdentity(**values)
+
+
+def setup_authority(clock=lambda: 1000.0):
+    events = []
+    authority = HumanApprovalAuthority(audit=events.append, clock=clock)
+    private_key = Ed25519PrivateKey.generate()
+    public_bytes = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    authority.enroll_approver("phone-1", public_bytes, {"user-1"})
+    return authority, private_key, events
+
+
+def approve(authority, private_key, challenge, decision="approve"):
+    payload = authority.signing_payload(challenge, decision, "phone-1")
+    authority.submit_decision(
+        challenge.challenge_id,
+        "phone-1",
+        decision,
+        private_key.sign(payload),
+    )
+
+
+def test_signed_approval_consumes_exact_action_once():
+    authority, private_key, events = setup_authority()
+    action = make_identity()
+    challenge = authority.create_challenge(action)
+    approve(authority, private_key, challenge)
+
+    consumed = authority.consume(challenge.challenge_id, action)
+    assert consumed.approver_id == "phone-1"
+    assert consumed.arguments == {"path": "notes.txt", "content": "hello"}
+    assert len(events) == 2
+    with pytest.raises(ApprovalProtocolError):
+        authority.consume(challenge.challenge_id, action)
+
+
+@pytest.mark.parametrize("changed", [
+    {"user_id": "user-2"},
+    {"session_id": "session-2"},
+    {"tool_name": "delete_file"},
+    {"arguments": {"path": "other.txt", "content": "hello"}},
+])
+def test_approval_cannot_be_reused_for_changed_action(changed):
+    authority, private_key, _ = setup_authority()
+    action = make_identity()
+    challenge = authority.create_challenge(action)
+    approve(authority, private_key, challenge)
+    with pytest.raises(ApprovalProtocolError):
+        authority.consume(challenge.challenge_id, make_identity(**changed))
+
+
+def test_wrong_user_scope_cannot_approve():
+    authority, private_key, _ = setup_authority()
+    challenge = authority.create_challenge(make_identity(user_id="user-2"))
+    payload = authority.signing_payload(challenge, "approve", "phone-1")
+    with pytest.raises(ApprovalProtocolError):
+        authority.submit_decision(
+            challenge.challenge_id, "phone-1", "approve", private_key.sign(payload)
+        )
+
+
+def test_signature_tampering_is_rejected():
+    authority, private_key, _ = setup_authority()
+    challenge = authority.create_challenge(make_identity())
+    payload = authority.signing_payload(challenge, "approve", "phone-1")
+    signature = bytearray(private_key.sign(payload))
+    signature[0] ^= 1
+    with pytest.raises(ApprovalProtocolError):
+        authority.submit_decision(
+            challenge.challenge_id, "phone-1", "approve", bytes(signature)
+        )
+
+
+def test_expired_challenge_is_rejected():
+    now = [1000.0]
+    authority, private_key, _ = setup_authority(clock=lambda: now[0])
+    challenge = authority.create_challenge(make_identity(), ttl_seconds=5)
+    now[0] += 5
+    payload = authority.signing_payload(challenge, "approve", "phone-1")
+    with pytest.raises(ApprovalProtocolError):
+        authority.submit_decision(
+            challenge.challenge_id, "phone-1", "approve", private_key.sign(payload)
+        )
+
+
+def test_concurrent_consumption_succeeds_exactly_once():
+    authority, private_key, _ = setup_authority()
+    action = make_identity()
+    challenge = authority.create_challenge(action)
+    approve(authority, private_key, challenge)
+
+    def consume():
+        try:
+            authority.consume(challenge.challenge_id, action)
+            return True
+        except ApprovalProtocolError:
+            return False
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        outcomes = list(pool.map(lambda _: consume(), range(8)))
+    assert outcomes.count(True) == 1
+
+
+def test_audit_failure_does_not_create_approval():
+    def broken_audit(_event):
+        raise RuntimeError("audit unavailable")
+
+    authority = HumanApprovalAuthority(audit=broken_audit)
+    private_key = Ed25519PrivateKey.generate()
+    public_bytes = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    authority.enroll_approver("phone-1", public_bytes, {"user-1"})
+    action = make_identity()
+    challenge = authority.create_challenge(action)
+    payload = authority.signing_payload(challenge, "approve", "phone-1")
+    with pytest.raises(RuntimeError):
+        authority.submit_decision(
+            challenge.challenge_id, "phone-1", "approve", private_key.sign(payload)
+        )
+    with pytest.raises(ApprovalProtocolError):
+        authority.consume(challenge.challenge_id, action)
+
+
+def test_non_json_arguments_are_rejected():
+    with pytest.raises(ApprovalProtocolError):
+        make_identity(arguments={"bad": object()}).canonical_payload()
