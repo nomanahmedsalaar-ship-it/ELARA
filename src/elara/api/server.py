@@ -70,13 +70,9 @@ async def lifespan(app: FastAPI):
     # Visual layer (Phase 3): wire the EventBus -> AgentTown bridge,
     # voice pipeline and hologram sequence before accepting requests.
     core = get_core()
-    # Seed the visual town from the real agent roster (agent_routes).
-    from elara.api import agent_routes as _agent_api
-
-    agent_registry = _agent_api._get_registry()
-    if agent_registry is not None and not agent_registry._agents:  # type: ignore[attr-defined]
-        _agent_api._seed_agents(agent_registry)  # type: ignore[attr-defined]
-    register_visual_routes(app, agents=list(agent_registry._agents.values()) if agent_registry else [], event_bus_registry=_account_event_buses)  # type: ignore[attr-defined]
+    # Agent registries are account-scoped and must not be seeded from a
+    # process-wide registry during startup.
+    register_visual_routes(app, agents=[], event_bus_registry=_account_event_buses)
     if core.execution_planning_service is not None:
         from elara.tasks.worker import TaskWorker
         task_worker = TaskWorker(
@@ -265,9 +261,11 @@ async def api_key_middleware(request: Request, call_next):
         return await call_next(request)
 
     auth = request.headers.get("Authorization", "")
-    if auth.startswith("Bearer "):
-        # A non-empty header is not authentication: verify signature, expiry,
-        # subject, and role before allowing access to protected routes.
+    has_bearer = auth.startswith("Bearer ")
+    has_browser_cookie = bool(request.cookies.get("elara_access_token"))
+    if has_bearer or has_browser_cookie:
+        # A non-empty credential is not authentication: verify signature,
+        # expiry, subject, role, revocation and cookie Origin protection.
         try:
             get_current_user(request)
         except (HTTPException, RuntimeError, ValueError):
@@ -418,7 +416,7 @@ register_account_backup_routes(app)  # noqa: E402
 from elara.api.central_provider_routes import register_routes as register_central_provider_routes  # noqa: E402
 register_central_provider_routes(app)  # noqa: E402
 register_system_routes(app)  # noqa: E402
-register_agent_routes(app)  # noqa: E402
+register_agent_routes(app, event_bus_registry=_account_event_buses)  # noqa: E402
 register_improvement_routes(app)  # noqa: E402
 register_skill_routes(app)  # noqa: E402
 register_onboarding_routes(app)  # noqa: E402
@@ -581,10 +579,8 @@ def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
 def _websocket_identity(websocket: WebSocket) -> dict[str, Any] | None:
     """Validate a WebSocket bearer credential before accepting the connection.
 
-    Browser clients may use the token query parameter when they cannot set an
-    Authorization header. Prefer Authorization or the HttpOnly cookie when
-    available; query-string tokens should be migrated away because URLs can
-    be captured by access logs and intermediaries.
+    Browser sessions authenticate with the HttpOnly cookie. Query-string tokens
+    are deliberately rejected because URLs are commonly captured by logs.
     """
     authorization = websocket.headers.get("authorization", "")
     token = (
@@ -595,10 +591,20 @@ def _websocket_identity(websocket: WebSocket) -> dict[str, Any] | None:
     if not token:
         token = websocket.cookies.get("elara_access_token", "")
     if not token:
-        token = websocket.query_params.get("token", "")
-
-    if not token:
         return None
+
+    if websocket.cookies.get("elara_access_token") and not authorization:
+        origin = websocket.headers.get("origin", "")
+        host = websocket.headers.get("host", "").lower()
+        from urllib.parse import urlparse
+        parsed_origin = urlparse(origin)
+        expected_scheme = "https" if websocket.url.scheme == "wss" else "http"
+        if (
+            not origin
+            or parsed_origin.scheme != expected_scheme
+            or parsed_origin.netloc.lower() != host
+        ):
+            return None
 
     try:
         claims = validate_active_user_claims(_decode_access_token(token))

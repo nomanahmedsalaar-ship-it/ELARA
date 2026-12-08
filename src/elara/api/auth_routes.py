@@ -18,7 +18,7 @@ from typing import Any
 import asyncio
 from functools import wraps
 
-from fastapi import FastAPI, HTTPException, Request, status
+from fastapi import FastAPI, HTTPException, Request, Response, status
 from jose import JWTError
 from pydantic import BaseModel, Field
 
@@ -540,16 +540,53 @@ def validate_active_user_claims(claims: dict[str, Any]) -> dict[str, Any]:
     return active_claims
 
 
-def get_current_user(request: Request) -> dict[str, Any]:
-    """Extract and decode the Bearer JWT; return the claims dict.
+def set_browser_session_cookie(response: Response, request: Request, token: str) -> None:
+    """Set a same-origin browser session cookie; bearer tokens remain available to API clients."""
+    response.set_cookie(
+        key="elara_access_token",
+        value=token,
+        max_age=7 * 24 * 60 * 60,
+        httponly=True,
+        secure=request.url.scheme == "https",
+        samesite="strict",
+        path="/",
+    )
 
-    Bearer-only extraction — no X-API-Key fallback. Raises 401 on missing,
-    malformed, expired or invalid token, or missing ``sub``/``role`` claim.
+
+def clear_browser_session_cookie(response: Response, request: Request) -> None:
+    response.delete_cookie(
+        key="elara_access_token",
+        path="/",
+        httponly=True,
+        secure=request.url.scheme == "https",
+        samesite="strict",
+    )
+
+
+def get_current_user(request: Request) -> dict[str, Any]:
+    """Resolve and validate a browser cookie or API bearer JWT.
+
+    Cookie-authenticated unsafe methods require a same-origin Origin header.
+    Raises 401 on missing, malformed, expired or revoked credentials.
     """
     auth = request.headers.get("Authorization", "")
     token = ""
+    cookie_authenticated = False
     if auth.startswith("Bearer "):
         token = auth[len("Bearer "):].strip()
+    if not token:
+        token = request.cookies.get("elara_access_token", "")
+        cookie_authenticated = bool(token)
+    if cookie_authenticated and request.method.upper() not in {"GET", "HEAD", "OPTIONS"}:
+        origin = request.headers.get("origin", "")
+        from urllib.parse import urlparse
+        parsed_origin = urlparse(origin)
+        if (
+            not origin
+            or parsed_origin.scheme != request.url.scheme
+            or parsed_origin.netloc.lower() != request.headers.get("host", "").lower()
+        ):
+            raise HTTPException(status_code=403, detail="Same-origin Origin header required for cookie-authenticated requests")
     if not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -584,6 +621,8 @@ def get_current_identity(request: Request) -> dict | None:
     """
     auth = request.headers.get("Authorization", "")
     token = auth[len("Bearer "):].strip() if auth.startswith("Bearer ") else ""
+    if not token:
+        token = request.cookies.get("elara_access_token", "")
     if not token:
         token = request.headers.get("X-API-Key", "")
     if not token:
@@ -623,7 +662,7 @@ def require_voice_role(request: Request) -> None:
 
 def register_routes(app: FastAPI) -> None:
     @app.post("/v1/auth/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
-    def register(request: Request, body: RegisterRequest) -> TokenResponse:
+    def register(request: Request, response: Response, body: RegisterRequest) -> TokenResponse:
         email = body.email.strip().lower()
         _ensure_users_loaded()
 
@@ -633,11 +672,29 @@ def register_routes(app: FastAPI) -> None:
         # already-authenticated administrator.
         admin_authorized = False
         auth_header = request.headers.get("Authorization", "")
-        if auth_header.startswith("Bearer "):
-            try:
-                claims = validate_active_user_claims(
-                    _decode_access_token(auth_header[len("Bearer "):].strip())
+        admin_token = auth_header[len("Bearer "):].strip() if auth_header.startswith("Bearer ") else ""
+        cookie_admin_token = not admin_token and bool(request.cookies.get("elara_access_token"))
+        if cookie_admin_token:
+            # Registration is public for first-account bootstrap. Once an
+            # administrator session exists, reject cross-origin cookie use
+            # before allowing that cookie to grant elevated account roles.
+            origin = request.headers.get("origin", "")
+            from urllib.parse import urlparse
+            parsed_origin = urlparse(origin)
+            if (
+                not origin
+                or parsed_origin.scheme != request.url.scheme
+                or parsed_origin.netloc.lower() != request.headers.get("host", "").lower()
+            ):
+                raise HTTPException(
+                    status_code=403,
+                    detail="Same-origin Origin header required for cookie-authenticated registration",
                 )
+        if not admin_token:
+            admin_token = request.cookies.get("elara_access_token", "")
+        if admin_token:
+            try:
+                claims = validate_active_user_claims(_decode_access_token(admin_token))
                 admin_authorized = claims.get("role") == "admin"
             except HTTPException:
                 admin_authorized = False
@@ -692,6 +749,7 @@ def register_routes(app: FastAPI) -> None:
             _users[email] = user
         token = _create_access_token(email, assigned_role)
         logger.info("Registered new user: %s (role=%s)", email, assigned_role)
+        set_browser_session_cookie(response, request, token)
         return TokenResponse(
             access_token=token,
             role=assigned_role,
@@ -700,12 +758,12 @@ def register_routes(app: FastAPI) -> None:
         )
 
     @app.post("/v1/auth/login", response_model=TokenResponse)
-    def login(request: LoginRequest) -> TokenResponse:
-        email = request.email.strip().lower()
+    def login(request: Request, response: Response, body: LoginRequest) -> TokenResponse:
+        email = body.email.strip().lower()
         _ensure_users_loaded()
         with _users_lock:
             user = _users.get(email)
-        if user is None or not _verify_password(request.password, user["password"]):
+        if user is None or not _verify_password(body.password, user["password"]):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid email or password",
@@ -725,6 +783,7 @@ def register_routes(app: FastAPI) -> None:
             )
         token = _create_access_token(email, user["role"])
         logger.info("User logged in: %s", email)
+        set_browser_session_cookie(response, request, token)
         return TokenResponse(
             access_token=token,
             role=user["role"],
@@ -734,12 +793,12 @@ def register_routes(app: FastAPI) -> None:
 
     @app.get("/v1/auth/me", response_model=UserResponse)
     def get_current_user(request: Request) -> UserResponse:
-        # Extract token from Authorization header or X-API-Key fallback
+        # Accept browser HttpOnly cookie or API bearer credential.
         auth = request.headers.get("Authorization", "")
-        token = ""
-        if auth.startswith("Bearer "):
-            token = auth[len("Bearer "):].strip()
-        else:
+        token = auth[len("Bearer "):].strip() if auth.startswith("Bearer ") else ""
+        if not token:
+            token = request.cookies.get("elara_access_token", "")
+        if not token:
             token = request.headers.get("X-API-Key", "")
         if not token:
             raise HTTPException(
@@ -800,15 +859,34 @@ def register_routes(app: FastAPI) -> None:
         return {"message": "Password changed successfully"}
 
     @app.post("/v1/auth/logout", response_model=dict, status_code=status.HTTP_200_OK)
-    def logout(request: Request) -> dict[str, str]:
-        """Logout endpoint - primarily for audit logging.
-
-        The actual JWT is stateless and cannot be revoked server-side without
-        a token blacklist. This endpoint exists to emit an auth_logout audit
-        event and to allow clients to signal session termination.
-        """
+    def logout(request: Request, response: Response) -> dict[str, str]:
+        """Revoke the current account's JWT version and clear its browser cookie."""
+        if request.cookies.get("elara_access_token"):
+            origin = request.headers.get("origin", "")
+            from urllib.parse import urlparse
+            parsed_origin = urlparse(origin)
+            if (
+                not origin
+                or parsed_origin.scheme != request.url.scheme
+                or parsed_origin.netloc.lower() != request.headers.get("host", "").lower()
+            ):
+                raise HTTPException(status_code=403, detail="Same-origin Origin header required for cookie-authenticated requests")
         # Use the soft identity probe to get the current user for audit
         identity = get_current_identity(request)
         email = identity.get("id", "") if identity else ""
+        if email:
+            connection = _connect_users_db()
+            try:
+                connection.execute(
+                    "UPDATE users SET token_version=token_version+1 WHERE email=? COLLATE NOCASE",
+                    (email,),
+                )
+                connection.commit()
+            finally:
+                connection.close()
+            with _users_lock:
+                if email in _users:
+                    _users[email]["token_version"] = int(_users[email].get("token_version", 0)) + 1
+        clear_browser_session_cookie(response, request)
         logger.info("User logged out: %s", email)
         return {"message": "Logged out successfully"}

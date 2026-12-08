@@ -226,6 +226,41 @@ class AgentTown:
 
     # -- public API ---------------------------------------------------------
 
+    def sync_agents(self, agents: list[dict[str, Any]]) -> None:
+        """Add newly registered agents without resetting live visual state."""
+        for agent in agents:
+            agent_id = str(agent.get("id", "")).strip()
+            name = str(agent.get("name", "")).strip()
+            if not agent_id or not name:
+                continue
+            existing_key = next(
+                (
+                    key for key, snapshot in self._agents.items()
+                    if snapshot.id == agent_id or snapshot.name == name
+                ),
+                None,
+            )
+            if existing_key is not None:
+                existing = self._agents[existing_key]
+                if existing.id == agent_id:
+                    # The initial visual seed may key agents by ID while
+                    # AgentTown's constructor keys them by display name.
+                    # Treat either representation as the same agent.
+                    continue
+                # A replacement agent with the same display name starts idle.
+                self._agents.pop(existing_key, None)
+            kind = str(agent.get("kind", "generic"))
+            self._agents[name] = AgentSnapshot(
+                id=agent_id,
+                name=name,
+                kind=kind,
+                status=str(agent.get("status", "idle")),
+                x=float(agent.get("x", _DEFAULT_POSITION[0])),
+                y=float(agent.get("y", _DEFAULT_POSITION[1])),
+                radius=_KIND_RADIUS.get(kind, 0.6),
+            )
+        self._updated_at = datetime.now(timezone.utc).isoformat()
+
     def handle_event(self, event: DomainEvent) -> None:
         """Apply ONE real domain event to the visual state.
 
@@ -330,10 +365,22 @@ class AgentTown:
         )
 
     def _on_agent_moved(self, event: AgentMoved) -> None:
-        snap = self._agents.get(event.agent_name)
-        if snap is None:
+        # Movement events from account APIs identify agents by stable ID;
+        # older agent-runtime events may still use the display name.
+        key = next(
+            (
+                candidate
+                for candidate, snapshot in self._agents.items()
+                if candidate == event.agent_name
+                or snapshot.id == event.agent_name
+                or snapshot.name == event.agent_name
+            ),
+            None,
+        )
+        if key is None:
             return
-        self._agents[event.agent_name] = AgentSnapshot(
+        snap = self._agents[key]
+        self._agents[key] = AgentSnapshot(
             id=snap.id,
             name=snap.name,
             kind=snap.kind,

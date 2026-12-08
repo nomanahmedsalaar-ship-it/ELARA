@@ -12,7 +12,7 @@
   class ELARAClient {
     constructor() {
       this.baseUrl = ""; // same origin — works when served under /ui/
-      this.authHeader = sessionStorage.getItem("elara_access_token") ? "Bearer " + sessionStorage.getItem("elara_access_token") : null;
+      this.authHeader = null; // Browser authentication is carried by the HttpOnly same-origin cookie.
       this.onAuth = null; // callback for 401 (login required)
     }
 
@@ -37,6 +37,7 @@
 
       const init = { method, headers: { Accept: "application/json", ...headers } };
       if (this.authHeader) init.headers.Authorization = this.authHeader;
+      init.credentials = "same-origin";
       if (body !== undefined) {
         init.headers["Content-Type"] = "application/json";
         init.body = JSON.stringify(body);
@@ -157,13 +158,15 @@
       return this.post("/v1/admin/users/prepare-deletion", { body: { email } });
     }
     setAccessToken(token) {
-      this.authHeader = token ? "Bearer " + token : null;
-      if (token) sessionStorage.setItem("elara_access_token", token);
-      else sessionStorage.removeItem("elara_access_token");
+      // HttpOnly cookies cannot and should not be read by JavaScript.
+      // Keep bearer support available to explicitly configured API clients only.
+      this.authHeader = null;
+      sessionStorage.removeItem("elara_access_token");
     }
     googleVerifyOTP(challenge_id, code) {
       return fetch("/v1/auth/google/verify-otp", {
         method: "POST",
+        credentials: "same-origin",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({ challenge_id, code }),
       }).then(async response => {

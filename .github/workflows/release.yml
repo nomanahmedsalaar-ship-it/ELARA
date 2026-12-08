@@ -21,54 +21,32 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.14'
-
-      - name: Install dependencies
+      - name: Create source release archive
+        id: archive
+        shell: pwsh
         run: |
-          python -m pip install --upgrade pip setuptools wheel
-          pip install -e .
-
-      - name: Create release artifact
-        run: |
-          $version = "${{ github.ref_name }}"
-          if (-not $version) { $version = "${{ github.event.inputs.version }}" }
+          $version = "${{ inputs.version || github.ref_name }}"
           $version = $version.TrimStart('v')
           $artifactName = "elara-$version-windows-amd64.zip"
-          $stagingDir = "staging"
-          New-Item -ItemType Directory -Path $stagingDir -Force | Out-Null
-          $exclude = @("__pycache__", ".git", ".venv", "venv", "node_modules", ".pytest_cache", "*.pyc", "*.pyo", ".github", "tests", "*.md", "*.txt")
-          $items = Get-ChildItem -Path . -Recurse | Where-Object {
-            $rel = $_.FullName.Substring((Get-Location).Path.Length + 1)
-            -not ($exclude | Where-Object { $rel -like "*$_*" })
-          }
-          foreach ($item in $items) {
-            $dest = Join-Path $stagingDir $item.FullName.Substring((Get-Location).Path.Length + 1)
-            if ($item.PSIsContainer) { New-Item -ItemType Directory -Path $dest -Force | Out-Null }
-            else {
-              $destDir = Split-Path $dest -Parent
-              if (-not (Test-Path $destDir)) { New-Item -ItemType Directory -Path $destDir -Force | Out-Null }
-              Copy-Item -Path $item.FullName -Destination $dest -Force
-            }
-          }
-          Compress-Archive -Path "$stagingDir\*" -DestinationPath $artifactName -Force
-          Write-Host "ARTIFACT_NAME=$artifactName" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          # Archive only Git-tracked files; no staging directory recursion.
+          git archive --format=zip --output=$artifactName HEAD
+          if ($LASTEXITCODE -ne 0) { throw "git archive failed." }
+          if (-not (Test-Path $artifactName)) { throw "Release archive was not created." }
+          "ARTIFACT_NAME=$artifactName" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
       - name: Generate checksum
+        shell: pwsh
         run: |
-          $artifactName = (Get-Content $env:GITHUB_OUTPUT | Where-Object { $_ -match 'ARTIFACT_NAME=' }) -replace 'ARTIFACT_NAME=', ''
+          $artifactName = "${{ steps.archive.outputs.ARTIFACT_NAME }}"
           $hash = Get-FileHash -Path $artifactName -Algorithm SHA256 | Select-Object -ExpandProperty Hash
           "$hash  $artifactName" | Out-File -FilePath "checksums.sha256" -Encoding utf8
-          Write-Host "CHECKSUM=$hash" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: windows-release
           path: |
-            *.zip
+            elara-*-windows-amd64.zip
             checksums.sha256
             install.ps1
           retention-days: 30
@@ -86,23 +64,23 @@ jobs:
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
-          name: ELARA ${{ github.ref_name }}
+          tag_name: ${{ inputs.version || github.ref_name }}
+          name: ELARA ${{ inputs.version || github.ref_name }}
           body: |
-            ## ELARA ${{ github.ref_name }}
+            ## ELARA ${{ inputs.version || github.ref_name }}
 
-            ### Windows Installer
+            ### Windows source bundle
             ```powershell
             iwr -useb https://github.com/${{ github.repository }}/releases/latest/download/install.ps1 | iex
             ```
 
             ### Manual Download
-            - `elara-${{ github.ref_name }}-windows-amd64.zip`
+            - `elara-<version>-windows-amd64.zip` (source bundle; Python runtime required)
             - `checksums.sha256`
             - `install.ps1`
           files: |
             release-files/elara-*-windows-amd64.zip
             release-files/checksums.sha256
-            install.ps1
+            release-files/install.ps1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

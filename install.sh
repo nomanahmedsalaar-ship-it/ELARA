@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ELARA One-Line Installer
-# Usage: curl -fsSL https://raw.githubusercontent.com/nomanahmedsalaar-ship-it/ELARA/security/p0-milestone/install.sh | bash
+# Usage: curl -fsSL https://raw.githubusercontent.com/nomanahmedsalaar-ship-it/ELARA/main/install.sh | bash
 #        curl -fsSL ... | bash -s -- --help
 #        curl -fsSL ... | bash -s -- --uninstall
 #        curl -fsSL ... | bash -s -- --yes --with-voice --with-vision
@@ -20,7 +20,7 @@ trap 'on_error "$?" "${BASH_LINENO[0]}"' ERR
 # ============================================================================
 REPO_OWNER="nomanahmedsalaar-ship-it"
 REPO_NAME="ELARA"
-REPO_BRANCH="implementation/m1-security-hardening"
+REPO_BRANCH="main"
 INSTALL_DIR="${ELARA_INSTALL_DIR:-$HOME/.local/share/elara}"
 BIN_DIR="${ELARA_BIN_DIR:-$HOME/.local/bin}"
 PYTHON_MIN_VERSION="3.14"
@@ -93,7 +93,7 @@ Options:
     --verbose             Enable debug output
     --install-dir DIR     Custom install directory (default: ~/.local/share/elara)
     --bin-dir DIR         Custom bin directory (default: ~/.local/bin)
-    --branch BRANCH       Git branch to install (default: security/p0-milestone)
+    --branch BRANCH       Git branch to install (default: main)
     --help                Show this help
 
 Environment Variables:
@@ -262,8 +262,12 @@ clone_repo() {
     
     if [[ -d "$INSTALL_DIR/.git" ]]; then
         log "Repository exists, updating..."
+        # Never destroy local installer-directory changes during an update.
+        if [[ -n "$(git -C "$INSTALL_DIR" status --porcelain)" ]]; then
+            die "Install directory has local changes. Back them up or commit/stash them before updating: $INSTALL_DIR"
+        fi
         git -C "$INSTALL_DIR" fetch origin
-        git -C "$INSTALL_DIR" reset --hard "origin/$REPO_BRANCH"
+        git -C "$INSTALL_DIR" merge --ff-only "origin/$REPO_BRANCH"
     else
         git clone --depth=1 --branch "$REPO_BRANCH" \
             "https://github.com/${REPO_OWNER}/${REPO_NAME}.git" "$INSTALL_DIR"

@@ -62,16 +62,15 @@
       return;
     }
 
-    const token = sessionStorage.getItem("elara_access_token");
-    if (token) {
-      try {
-        await api.authCheck();
-        gate.remove();
-        const app = document.querySelector(".app");
-        if (app) app.hidden = false;
-        resolveReady(true);
-        return;
-      } catch (_) { api.setAccessToken(null); }
+    try {
+      await api.authCheck();
+      gate.remove();
+      const app = document.querySelector(".app");
+      if (app) app.hidden = false;
+      resolveReady(true);
+      return;
+    } catch (_) {
+      api.setAccessToken(null);
     }
     // Keep the dashboard locked until Google + OTP verification succeeds.
   }

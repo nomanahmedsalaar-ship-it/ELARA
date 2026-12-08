@@ -218,8 +218,17 @@ async def test_websocket_identity_requires_valid_signed_token(tmp_path, monkeypa
     ) is None
 
     token = auth_routes._create_access_token("admin@example.test", "admin")
-    identity = server._websocket_identity(
+    # URL credentials are intentionally rejected; the browser uses its
+    # HttpOnly cookie during the WebSocket handshake.
+    assert server._websocket_identity(
         make_websocket("/ws/live", query=f"token={token}")
+    ) is None
+    identity = server._websocket_identity(
+        make_websocket("/ws/live", headers={
+            "cookie": f"elara_access_token={token}",
+            "origin": "http://testserver",
+            "host": "testserver",
+        })
     )
     assert identity is not None
     assert identity["sub"] == "admin@example.test"

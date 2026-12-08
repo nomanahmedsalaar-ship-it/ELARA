@@ -88,6 +88,7 @@ def test_first_registration_bootstraps_admin_without_auth(api_client):
 
 
 def test_later_admin_registration_forbidden_without_auth(api_client):
+    api_client.cookies.clear()  # Prior bootstrap registration now creates a browser session.
     response = api_client.post(
         "/v1/auth/register",
         json={"email": "secondadmin@example.com", "password": "Str0ng!Passw0rd", "role": "admin"},
@@ -101,6 +102,7 @@ def test_later_admin_registration_forbidden_without_auth(api_client):
 # ---------------------------------------------------------------------------
 
 def test_editor_registration_forbidden_without_auth(api_client):
+    api_client.cookies.clear()
     response = api_client.post(
         "/v1/auth/register",
         json={

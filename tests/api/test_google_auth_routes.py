@@ -15,7 +15,7 @@ from elara.api.google_auth_routes import register_google_auth_routes
 def _client() -> TestClient:
     app = FastAPI()
     register_google_auth_routes(app)
-    return TestClient(app)
+    return TestClient(app, follow_redirects=False)
 
 
 def test_google_start_requires_client_configuration(monkeypatch):
@@ -30,12 +30,33 @@ def test_google_callback_rejects_unknown_state(monkeypatch, tmp_path):
     monkeypatch.setenv("ELARA_GOOGLE_CLIENT_ID", "test-client")
     monkeypatch.setenv("ELARA_GOOGLE_CLIENT_SECRET", "test-secret")
     monkeypatch.setenv("ELARA_GOOGLE_REDIRECT_URI", "http://localhost/callback")
-    response = _client().get(
+    client = _client()
+    start = client.get("/v1/auth/google/start")
+    assert start.status_code == 302
+    response = client.get(
         "/v1/auth/google/callback",
         params={"code": "fake-code", "state": "x" * 32},
     )
     assert response.status_code == 400
-    assert response.json()["detail"] == "Invalid or expired OAuth state"
+    assert response.json()["detail"] == "OAuth state does not match this browser session"
+
+
+def test_google_callback_rejects_state_from_another_browser(monkeypatch, tmp_path):
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_GOOGLE_CLIENT_ID", "test-client")
+    monkeypatch.setenv("ELARA_GOOGLE_REDIRECT_URI", "https://elara.example.test/v1/auth/google/callback")
+    initiating_browser = _client()
+    start = initiating_browser.get("/v1/auth/google/start")
+    from urllib.parse import parse_qs, urlparse
+    state = parse_qs(urlparse(start.headers["location"]).query)["state"][0]
+
+    other_browser = _client()
+    response = other_browser.get(
+        "/v1/auth/google/callback",
+        params={"code": "fake-code", "state": state},
+    )
+    assert response.status_code == 400
+    assert response.json()["detail"] == "OAuth state does not match this browser session"
 
 
 def test_otp_verification_rejects_unknown_challenge(monkeypatch, tmp_path):
@@ -269,3 +290,122 @@ def test_admin_can_preview_and_prepare_account_deletion_without_purging(monkeypa
     finally:
         connection.close()
     assert status == "deletion_pending"
+
+
+def test_google_oauth_callback_and_email_otp_complete_browser_login(monkeypatch, tmp_path):
+    """Exercise the complete OAuth callback -> SMTP OTP -> browser session path."""
+    import re
+    import requests
+    from urllib.parse import parse_qs, urlparse
+
+    from elara.api import auth_routes as auth
+    import elara.api.google_auth_routes as google_auth
+
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_JWT_SECRET", "test-jwt-secret-for-google-e2e")
+    monkeypatch.setenv("ELARA_GOOGLE_CLIENT_ID", "elara-test-client")
+    monkeypatch.setenv("ELARA_GOOGLE_CLIENT_SECRET", "elara-test-secret")
+    monkeypatch.setenv("ELARA_GOOGLE_REDIRECT_URI", "https://elara.example.test/v1/auth/google/callback")
+    monkeypatch.setenv("ELARA_SMTP_HOST", "smtp.example.test")
+    monkeypatch.setenv("ELARA_SMTP_USERNAME", "elara@example.test")
+    monkeypatch.setenv("ELARA_SMTP_PASSWORD", "smtp-test-password")
+    monkeypatch.setattr(auth, "_users_loaded", False)
+    monkeypatch.setattr(auth, "_users", {})
+
+    delivered = {}
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout):
+            assert host == "smtp.example.test"
+            assert port == 587
+            assert timeout == 15
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def ehlo(self):
+            return None
+
+        def starttls(self):
+            return None
+
+        def login(self, username, password):
+            assert username == "elara@example.test"
+            assert password == "smtp-test-password"
+
+        def send_message(self, message):
+            delivered["recipient"] = message["To"]
+            match = re.search(r"\b(\d{6})\b", message.get_content())
+            assert match is not None
+            delivered["code"] = match.group(1)
+
+    class FakeResponse:
+        def __init__(self, payload):
+            self._payload = payload
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self._payload
+
+    monkeypatch.setattr(google_auth.smtplib, "SMTP", FakeSMTP)
+    monkeypatch.setattr(
+        requests,
+        "post",
+        lambda *args, **kwargs: FakeResponse({"id_token": "verified-google-id-token"}),
+    )
+    monkeypatch.setattr(
+        requests,
+        "get",
+        lambda *args, **kwargs: FakeResponse({
+            "aud": "elara-test-client",
+            "iss": "https://accounts.google.com",
+            "exp": str(int(__import__("time").time()) + 600),
+            "email": "first@example.com",
+            "email_verified": "true",
+        }),
+    )
+
+    app = FastAPI()
+    register_google_auth_routes(app)
+    client = TestClient(app, base_url="https://elara.example.test", follow_redirects=False)
+
+    start = client.get("/v1/auth/google/start")
+    assert start.status_code == 302
+    oauth_query = parse_qs(urlparse(start.headers["location"]).query)
+    assert oauth_query["client_id"] == ["elara-test-client"]
+    assert oauth_query["redirect_uri"] == [
+        "https://elara.example.test/v1/auth/google/callback"
+    ]
+    state = oauth_query["state"][0]
+
+    callback = client.get(
+        "/v1/auth/google/callback",
+        params={"code": "mock-google-authorization-code", "state": state},
+    )
+    assert callback.status_code == 303
+    assert delivered["recipient"] == "first@example.com"
+    otp_query = parse_qs(urlparse(callback.headers["location"]).query)
+    challenge_id = otp_query["otp_challenge"][0]
+    assert otp_query["otp_email"] == ["first@example.com"]
+
+    verified = client.post(
+        "/v1/auth/google/verify-otp",
+        json={"challenge_id": challenge_id, "code": delivered["code"]},
+    )
+    assert verified.status_code == 200
+    assert verified.json()["email"] == "first@example.com"
+    cookie = verified.headers["set-cookie"].lower()
+    assert "elara_access_token=" in cookie
+    assert "httponly" in cookie
+    assert "samesite" in cookie
+
+    replay = client.post(
+        "/v1/auth/google/verify-otp",
+        json={"challenge_id": challenge_id, "code": delivered["code"]},
+    )
+    assert replay.status_code == 401

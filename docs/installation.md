@@ -16,13 +16,13 @@ ELARA is an independent Python-based assistant platform. The installer sets up t
 Run the installer:
 
 \`\`\`bash
-curl -fsSL https://raw.githubusercontent.com/nomanahmedsalaar-ship-it/ELARA/security/p0-milestone/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/nomanahmedsalaar-ship-it/ELARA/main/install.sh | bash
 \`\`\`
 
 Optional components:
 
 \`\`\`bash
-curl -fsSL https://raw.githubusercontent.com/nomanahmedsalaar-ship-it/ELARA/security/p0-milestone/install.sh | bash -s -- --yes --with-voice --with-vision
+curl -fsSL https://raw.githubusercontent.com/nomanahmedsalaar-ship-it/ELARA/main/install.sh | bash -s -- --yes --with-voice --with-vision
 \`\`\`
 
 The voice option installs the speech dependencies used by WhatsApp voice notes (Faster-Whisper for transcription, Edge TTS for speech synthesis, and a bundled FFmpeg runtime) and also installs the Piper runtime and downloads its configured offline voice model. The first Faster-Whisper use downloads its selected model, so allow time and disk space for that initial setup. The vision option installs the Python OCR integration and requires the Tesseract system executable.
@@ -49,7 +49,7 @@ export PATH="$HOME/.local/bin:$PATH"
 Install Homebrew first, then run the same Bash installer:
 
 \`\`\`bash
-curl -fsSL https://raw.githubusercontent.com/nomanahmedsalaar-ship-it/ELARA/security/p0-milestone/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/nomanahmedsalaar-ship-it/ELARA/main/install.sh | bash
 \`\`\`
 
 The installer uses Homebrew when it needs to install supported system dependencies.
@@ -59,7 +59,7 @@ The installer uses Homebrew when it needs to install supported system dependenci
 Install Python 3.14 and Git, then open PowerShell:
 
 \`\`\`powershell
-$installer = Join-Path $env:TEMP "elara-install.ps1"; Invoke-WebRequest "https://raw.githubusercontent.com/nomanahmedsalaar-ship-it/ELARA/security/p0-milestone/install.ps1" -OutFile $installer; & $installer -Yes -WithVoice -WithVision
+$installer = Join-Path $env:TEMP "elara-install.ps1"; Invoke-WebRequest "https://raw.githubusercontent.com/nomanahmedsalaar-ship-it/ELARA/main/install.ps1" -OutFile $installer; & $installer -Yes -WithVoice -WithVision
 \`\`\`
 
 Default paths:
@@ -94,10 +94,10 @@ Linux/macOS:
 
 \`\`\`bash
 # Update by re-running the installer
-curl -fsSL https://raw.githubusercontent.com/nomanahmedsalaar-ship-it/ELARA/security/p0-milestone/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/nomanahmedsalaar-ship-it/ELARA/main/install.sh | bash
 
 # Remove the application installation
-curl -fsSL https://raw.githubusercontent.com/nomanahmedsalaar-ship-it/ELARA/security/p0-milestone/install.sh | bash -s -- --yes --uninstall
+curl -fsSL https://raw.githubusercontent.com/nomanahmedsalaar-ship-it/ELARA/main/install.sh | bash -s -- --yes --uninstall
 \`\`\`
 
 Windows:

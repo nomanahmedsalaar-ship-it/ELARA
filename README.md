@@ -7,13 +7,13 @@ ELARA is an independent, persistent personal AI assistant platform. Its long-ter
 **Linux / macOS**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/nomanahmedsalaar-ship-it/ELARA/security/p0-milestone/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/nomanahmedsalaar-ship-it/ELARA/main/install.sh | bash
 ```
 
 **Windows PowerShell**
 
 ```powershell
-$installer = Join-Path $env:TEMP "elara-install.ps1"; Invoke-WebRequest "https://raw.githubusercontent.com/nomanahmedsalaar-ship-it/ELARA/security/p0-milestone/install.ps1" -OutFile $installer; & $installer -Yes
+$installer = Join-Path $env:TEMP "elara-install.ps1"; Invoke-WebRequest "https://raw.githubusercontent.com/nomanahmedsalaar-ship-it/ELARA/main/install.ps1" -OutFile $installer; & $installer -Yes
 ```
 
 The current release requires Python 3.14.x and Git. See [the installation guide](docs/installation.md) for optional voice/vision setup, configuration, update, and uninstall details.

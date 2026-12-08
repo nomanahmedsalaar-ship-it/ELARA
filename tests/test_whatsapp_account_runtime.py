@@ -867,8 +867,8 @@ async def test_voice_webhook_result_survives_runtime_restart_in_private_sidecar(
     files = list(media_dir.glob("webhook-voice-*.mp3"))
     assert len(files) == 1
     assert files[0].read_bytes() == audio
-    assert files[0].stat().st_mode & 0o777 == 0o600
     if __import__("os").name == "posix":
+        assert files[0].stat().st_mode & 0o777 == 0o600
         assert media_dir.stat().st_mode & 0o777 == 0o700
         assert (media_dir / "webhook_idempotency.sqlite3").stat().st_mode & 0o777 == 0o600
 
@@ -884,3 +884,55 @@ async def test_voice_webhook_cache_does_not_cross_account_directories(tmp_path):
     _save_persisted_webhook_result(runtime_a, "same-chat:same-message", result)
 
     assert _load_persisted_webhook_result(runtime_b, "same-chat:same-message") is None
+
+
+@pytest.mark.asyncio
+async def test_account_service_failed_worker_start_revokes_runtime_and_auto_start(tmp_path):
+    from elara.channels.whatsapp.account_runtime import WhatsAppAccountService
+    from elara.channels.whatsapp.config import WhatsAppSettings
+
+    class _FailingWorkerManager(_FakeWorkerManager):
+        async def start_for_user(self, owner_id):
+            self.started.add(owner_id)
+            return False
+
+    manager = _FailingWorkerManager()
+    opt_ins = __import__(
+        "elara.channels.whatsapp.account_runtime",
+        fromlist=["WhatsAppAccountOptInStore"],
+    ).WhatsAppAccountOptInStore(tmp_path)
+    service = WhatsAppAccountService(
+        WhatsAppSettings(session_db=tmp_path / "session.db"),
+        lambda _owner: _Core(),
+        worker_manager=manager,
+        opt_in_store=opt_ins,
+    )
+
+    assert await service.start_for_user("member-failed") is False
+    assert service.runtime_for_user("member-failed") is None
+    assert service.registry.resolve_verify_token("verify-member-failed") is None
+    assert opt_ins.list_enabled() == []
+    assert "member-failed" in manager.stopped
+
+
+@pytest.mark.asyncio
+async def test_account_service_stop_disables_persistent_auto_start(tmp_path):
+    from elara.channels.whatsapp.account_runtime import WhatsAppAccountService
+    from elara.channels.whatsapp.config import WhatsAppSettings
+
+    manager = _FakeWorkerManager()
+    opt_ins = __import__(
+        "elara.channels.whatsapp.account_runtime",
+        fromlist=["WhatsAppAccountOptInStore"],
+    ).WhatsAppAccountOptInStore(tmp_path)
+    service = WhatsAppAccountService(
+        WhatsAppSettings(session_db=tmp_path / "session.db"),
+        lambda _owner: _Core(),
+        worker_manager=manager,
+        opt_in_store=opt_ins,
+    )
+
+    assert await service.start_for_user("member-stop") is True
+    assert opt_ins.list_enabled() == ["member-stop"]
+    assert await service.stop_for_user("member-stop") is True
+    assert opt_ins.list_enabled() == []

@@ -7,15 +7,17 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import shutil
 import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, status
+from fastapi import FastAPI, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
 from elara.config import ElaraSettings
+from elara.api.auth_routes import get_current_user
 
 logger = logging.getLogger("elara.api.skills")
 
@@ -33,7 +35,8 @@ def _list_skill_dirs() -> list[str]:
         return []
     return [
         d for d in os.listdir(_SKILLS_DIR)
-        if os.path.isdir(os.path.join(_SKILLS_DIR, d))
+        if not os.path.islink(os.path.join(_SKILLS_DIR, d))
+        and os.path.isdir(os.path.join(_SKILLS_DIR, d))
     ]
 
 
@@ -85,10 +88,31 @@ class UninstallResponse(BaseModel):
 # Route registration
 # ---------------------------------------------------------------------------
 
+def _require_admin(request: Request) -> str:
+    identity = get_current_user(request)
+    owner = str(identity.get("sub", ""))
+    if identity.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Administrator role required")
+    return owner
+
+
+def _skill_target(skill_id: str) -> str:
+    """Resolve a direct child of the skills directory; reject traversal and symlinks."""
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", skill_id):
+        raise HTTPException(status_code=400, detail="Invalid skill identifier")
+    root = os.path.realpath(_SKILLS_DIR)
+    target = os.path.join(root, skill_id)
+    resolved = os.path.realpath(target)
+    if os.path.dirname(resolved) != root or os.path.islink(target):
+        raise HTTPException(status_code=400, detail="Invalid skill path")
+    return target
+
+
 def register_routes(app: FastAPI) -> None:
     @app.get("/v1/skills", response_model=SkillListResponse)
-    def list_skills() -> SkillListResponse:
-        """List installed skills from the skills directory."""
+    def list_skills(request: Request) -> SkillListResponse:
+        """List server-wide installed skills for administrators."""
+        _require_admin(request)
         dirs = _list_skill_dirs()
         skills = []
         for d in dirs:
@@ -107,11 +131,11 @@ def register_routes(app: FastAPI) -> None:
         return SkillListResponse(skills=skills, total=len(skills))
 
     @app.post("/v1/skills/install", response_model=InstallResponse, status_code=status.HTTP_201_CREATED)
-    @app.get("/v1/skills/install", response_model=InstallResponse, status_code=status.HTTP_201_CREATED)
-    def install_skill(name: str) -> InstallResponse:
-        """Install a skill by name into the skills directory (placeholder)."""
-        safe = name.strip().replace(" ", "_").replace("/", "_")
-        target = os.path.join(_SKILLS_DIR, safe)
+    def install_skill(name: str, request: Request) -> InstallResponse:
+        """Install a server-wide skill; restricted to administrators."""
+        _require_admin(request)
+        safe = name.strip().replace(" ", "_")
+        target = _skill_target(safe)
         if os.path.exists(target):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -125,9 +149,10 @@ def register_routes(app: FastAPI) -> None:
         return InstallResponse(id=safe, message=f"Skill '{name}' installed")
 
     @app.delete("/v1/skills/{skill_id}", response_model=UninstallResponse)
-    def uninstall_skill(skill_id: str) -> UninstallResponse:
-        """Uninstall a skill by id."""
-        target = os.path.join(_SKILLS_DIR, skill_id)
+    def uninstall_skill(skill_id: str, request: Request) -> UninstallResponse:
+        """Uninstall a server-wide skill; restricted to administrators."""
+        _require_admin(request)
+        target = _skill_target(skill_id)
         if not os.path.exists(target):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,

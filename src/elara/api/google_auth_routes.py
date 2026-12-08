@@ -12,7 +12,7 @@ from email.message import EmailMessage
 from urllib.parse import urlencode
 from datetime import datetime, timezone
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
@@ -34,10 +34,25 @@ class AdminDeletionRequest(BaseModel):
 
 def _require_admin(request: Request) -> str:
     header = request.headers.get("Authorization", "")
-    if not header.startswith("Bearer "):
+    token = header[7:].strip() if header.startswith("Bearer ") else ""
+    cookie_authenticated = False
+    if not token:
+        token = request.cookies.get("elara_access_token", "")
+        cookie_authenticated = bool(token)
+    if not token:
         raise HTTPException(status_code=401, detail="Administrator authentication required")
+    if cookie_authenticated and request.method.upper() not in {"GET", "HEAD", "OPTIONS"}:
+        origin = request.headers.get("origin", "")
+        from urllib.parse import urlparse
+        parsed_origin = urlparse(origin)
+        if (
+            not origin
+            or parsed_origin.scheme != request.url.scheme
+            or parsed_origin.netloc.lower() != request.headers.get("host", "").lower()
+        ):
+            raise HTTPException(status_code=403, detail="Same-origin Origin header required for cookie-authenticated requests")
     try:
-        claims = auth._decode_access_token(header[7:].strip())
+        claims = auth._decode_access_token(token)
     except Exception as exc:
         raise HTTPException(status_code=401, detail="Invalid administrator session") from exc
     claims = auth.validate_active_user_claims(claims)
@@ -117,13 +132,24 @@ def register_google_auth_routes(app: FastAPI) -> None:
             "state": state,
             "prompt": "select_account",
         })
-        return RedirectResponse(
+        response = RedirectResponse(
             f"https://accounts.google.com/o/oauth2/v2/auth?{params}",
             status_code=302,
         )
+        response.set_cookie(
+            "elara_oauth_state",
+            hashlib.sha256(state.encode()).hexdigest(),
+            max_age=600,
+            httponly=True,
+            secure=redirect_uri.lower().startswith("https://"),
+            samesite="lax",
+            path="/v1/auth/google/callback",
+        )
+        return response
 
     @app.get("/v1/auth/google/callback")
     def google_callback(
+        request: Request,
         code: str = Query(min_length=1),
         state: str = Query(min_length=20),
         error: str | None = None,
@@ -131,6 +157,9 @@ def register_google_auth_routes(app: FastAPI) -> None:
         if error:
             raise HTTPException(status_code=401, detail="Google sign-in was cancelled")
         state_hash = hashlib.sha256(state.encode()).hexdigest()
+        browser_state = request.cookies.get("elara_oauth_state", "")
+        if not browser_state or not hmac.compare_digest(browser_state, state_hash):
+            raise HTTPException(status_code=400, detail="OAuth state does not match this browser session")
         connection = _db()
         try:
             row = connection.execute(
@@ -202,10 +231,12 @@ def register_google_auth_routes(app: FastAPI) -> None:
         finally:
             connection.close()
         from urllib.parse import urlencode
-        return RedirectResponse(
+        response = RedirectResponse(
             "/ui/?" + urlencode({"otp_challenge": challenge_id, "otp_email": email}),
             status_code=303,
         )
+        response.delete_cookie("elara_oauth_state", path="/v1/auth/google/callback")
+        return response
 
     @app.get("/v1/admin/users/pending")
     def list_pending_google_users(request: Request):
@@ -407,7 +438,7 @@ def register_google_auth_routes(app: FastAPI) -> None:
         return {"enabled": True, "email": email}
 
     @app.post("/v1/auth/google/verify-otp")
-    def verify_google_otp(body: VerifyOTPRequest):
+    def verify_google_otp(request: Request, response: Response, body: VerifyOTPRequest):
         challenge_hash = hashlib.sha256(body.challenge_id.encode()).hexdigest()
         connection = _db()
         try:
@@ -448,6 +479,7 @@ def register_google_auth_routes(app: FastAPI) -> None:
                 detail="Google account verified. ELARA administrator approval is pending.",
             )
         token = auth._create_access_token(email, user["role"])
+        auth.set_browser_session_cookie(response, request, token)
         return auth.TokenResponse(
             access_token=token,
             role=user["role"],

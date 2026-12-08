@@ -113,3 +113,40 @@ def test_agent_routes_reject_unauthenticated_requests():
         "/v1/agents/move",
         json={"agent_id": "x", "x": 1, "y": 2},
     ).status_code == 401
+
+
+def test_agent_move_event_is_published_only_to_owning_account(monkeypatch, tmp_path):
+    from elara.events import EventBusRegistry
+
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(auth_routes, "_users_loaded", False)
+    monkeypatch.setattr(auth_routes, "_users", {})
+    _activate_test_user("event-owner@example.test", "reader")
+    registry = EventBusRegistry()
+    monkeypatch.setattr(agent_routes, "_event_bus_registry", registry)
+    monkeypatch.setattr(
+        agent_routes,
+        "_get_registry",
+        lambda owner: SimpleNamespace(_agents={
+            "owned-agent": {
+                "id": "owned-agent", "x": 0, "y": 0,
+                "last_seen": 1, "status": "idle",
+            }
+        }),
+    )
+
+    owner_events, other_events = [], []
+    registry.for_owner("event-owner@example.test").subscribe(owner_events.append)
+    registry.for_owner("other@example.test").subscribe(other_events.append)
+    token = auth_routes._create_access_token("event-owner@example.test", "reader")
+
+    response = TestClient(app).post(
+        "/v1/agents/move",
+        json={"agent_id": "owned-agent", "x": 7, "y": 8},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 200
+    assert len(owner_events) == 1
+    assert owner_events[0].agent_name == "owned-agent"
+    assert other_events == []
