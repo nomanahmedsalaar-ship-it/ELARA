@@ -414,7 +414,9 @@ from elara.api.account_backup_routes import register_routes as register_account_
 register_account_backup_routes(app)  # noqa: E402
 from elara.api.central_provider_routes import register_routes as register_central_provider_routes  # noqa: E402
 register_central_provider_routes(  # noqa: E402
-    app, on_change=lambda: get_user_core.cache_clear()
+    app,
+    _central_provider_store,
+    on_change=lambda: get_user_core.cache_clear(),
 )
 register_system_routes(app)  # noqa: E402
 register_agent_routes(app, event_bus_registry=_account_event_buses)  # noqa: E402
