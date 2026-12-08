@@ -187,3 +187,12 @@ A passing workflow is evidence only for the jobs and tests it actually ran. A fe
 - WhatsApp account runtimes maintain separate in-memory per-chat histories, isolated by account runtime, but those histories are also not durable across process restart.
 - The generic `SessionStore` remains unwired and is not the active chat persistence implementation.
 - Release blocker: implement a dedicated authenticated chat-conversation store with an immutable owner ID on each conversation, enforce owner scoping on create/read/list/append/delete, pass bounded history into `ElaraCore.process()`, and return only conversations belonging to the JWT subject. Add cross-account isolation, restart persistence, migration, and browser refresh/reconnect tests before claiming family chat history is ready.
+
+
+### Initial conversation-store implementation (2026-12-08)
+- Added `src/elara/chat/repository.py` with a dedicated SQLite `ConversationStore` defaulting to `get_data_dir()/conversations.db`.
+- Store operations require an explicit non-empty owner ID; conversation list/get/messages/append/delete queries are owner-scoped. Ownership is never updated by the store API.
+- Message roles are restricted to user/assistant, content is bounded, message append is transactional, and conversation deletion cascades to messages.
+- Added focused tests for cross-owner access denial, restart persistence, deletion cascade, input validation, and owner requirement in `tests/chat/test_repository.py`.
+- These commits add the persistence primitive only. The FastAPI endpoints, JWT-derived owner wiring, bounded history passed into `ElaraCore.process()`, browser conversation list/restore, and API-level cross-account tests are not yet implemented. Do not call chat persistence integrated or release-ready.
+- No GitHub Actions run was returned for the test commit at the time of this audit update; tests have not been represented as passing.
