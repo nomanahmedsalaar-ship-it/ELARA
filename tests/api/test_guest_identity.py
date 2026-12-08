@@ -142,6 +142,21 @@ def test_google_otp_links_guest_without_changing_data_owner_id(tmp_path, monkeyp
     admin_listing = client.get("/v1/admin/users")
     assert admin_listing.status_code == 200
     assert any(user["email"] == "owner@example.com" for user in admin_listing.json()["users"])
+    # A later Google sign-in from a different browser must resolve to the
+    # same stable guest owner ID even though that browser has no guest cookie.
+    second_device = TestClient(app)
+    second_challenge = _issue_google_otp("owner@example.com")
+    second_login = second_device.post(
+        "/v1/auth/google/verify-otp",
+        json={"challenge_id": second_challenge, "code": "123456"},
+    )
+    assert second_login.status_code == 200
+    second_claims = auth_routes.validate_active_user_claims(
+        auth_routes._decode_access_token(second_device.cookies.get("elara_access_token"))
+    )
+    assert second_claims["sub"] == guest_id
+    assert second_device.get("/v1/auth/me").json()["identity_type"] == "guest_linked"
+
     assert manager.inventory(guest_id)["files"] == 1
     assert manager.inventory("owner@example.com")["files"] == 0
 
