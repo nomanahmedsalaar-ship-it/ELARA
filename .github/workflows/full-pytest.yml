@@ -36,6 +36,7 @@ jobs:
           python -m pip install pytest pytest-asyncio pytest-timeout pytest-mock playwright
           python -m playwright install chromium
       - name: Run test files in isolated pytest processes
+        timeout-minutes: 75
         env:
           PYTHONPATH: src
           ELARA_JWT_SECRET: unit-test-jwt-secret-never-use-in-production
@@ -44,24 +45,24 @@ jobs:
           set -uo pipefail
           : > pytest-full.log
           mapfile -t test_files < <(find tests -type f \( -name 'test_*.py' -o -name '*_test.py' \) | sort)
-          echo "Discovered ${#test_files[@]} test files" | tee -a pytest-full.log
+          total=${#test_files[@]}
+          echo "Discovered ${total} test files" | tee -a pytest-full.log
           failed=0
+          completed=0
           for test_file in "${test_files[@]}"; do
-            echo "::group::pytest ${test_file}"
-            echo "===== ${test_file} =====" | tee -a pytest-full.log
-            if python -m pytest -q -ra --tb=short --timeout=180 --timeout-method=signal "${test_file}" >> pytest-full.log 2>&1; then
-              echo "PASS: ${test_file}"
+            completed=$((completed + 1))
+            echo "===== [${completed}/${total}] START ${test_file} =====" | tee -a pytest-full.log
+            start_time=$SECONDS
+            if timeout --signal=TERM --kill-after=10s 190s python -m pytest -q -ra --tb=short --timeout=180 --timeout-method=signal "${test_file}" >> pytest-full.log 2>&1; then
+              echo "PASS [${completed}/${total}] ${test_file} ($((SECONDS - start_time))s)" | tee -a pytest-full.log
             else
               code=$?
-              echo "FAIL (exit ${code}): ${test_file}"
-              echo "----- Failure details: ${test_file} -----"
+              echo "FAIL [${completed}/${total}] exit=${code} ${test_file} ($((SECONDS - start_time))s)" | tee -a pytest-full.log
               tail -n 120 pytest-full.log
-              echo "----- End failure details -----"
               failed=$((failed + 1))
             fi
-            echo "::endgroup::"
           done
-          echo "Files failed: ${failed} / ${#test_files[@]}" | tee -a pytest-full.log
+          echo "Files failed: ${failed} / ${total}" | tee -a pytest-full.log
           if [ "${failed}" -ne 0 ]; then
             exit 1
           fi
