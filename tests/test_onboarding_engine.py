@@ -39,7 +39,15 @@ from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
-from fastapi.testclient import TestClient
+from fastapi.testclient import TestClient as _FastAPITestClient
+
+
+class TestClient(_FastAPITestClient):
+    """Test client that models a genuine loopback TCP peer."""
+
+    def __init__(self, app, **kwargs):
+        kwargs.setdefault("client", ("127.0.0.1", 50000))
+        super().__init__(app, **kwargs)
 
 # Make the source tree importable the same way the real test runner does.
 _REPO = Path(__file__).resolve().parents[1]
