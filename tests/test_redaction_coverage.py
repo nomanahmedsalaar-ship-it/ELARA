@@ -13,6 +13,12 @@ from elara.log.request_audit_middleware import _redact_text
 from elara.log.audit_redact import assert_no_secrets
 
 
+@pytest.fixture(autouse=True)
+def audit_dev_mode(monkeypatch):
+    """Enable the explicitly test-only DevNull key provider for this file."""
+    monkeypatch.setenv("ELARA_AUDIT_DEV_MODE", "1")
+
+
 @pytest.fixture
 def audit_dir(tmp_path):
     """Provide a temporary directory for audit logs."""
