@@ -14,7 +14,15 @@ def test_core_has_default_calculator_tool(tmp_path):
     assert result.output == "42"
 
 
-assert "CONTROLLED_ACTION_BLOCKED" in result.error
+def test_core_has_default_terminal_tool(tmp_path):
+    import sys
+
+    core = ElaraCore(memory_path=tmp_path / "memory.json")
+    cmd = "Get-Date" if sys.platform == "win32" else "date"
+    result = core.execute_tool("terminal", {"command": cmd})
+
+    assert result.success is False
+    assert "CONTROLLED_ACTION_BLOCKED" in result.error
     assert "no controlled action was executed" in result.error
 
 

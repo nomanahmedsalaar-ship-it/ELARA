@@ -21,8 +21,9 @@ def test_terminal_tool_executes_allowed_command():
 
     result = tool.execute(_allowed_cmd("Get-Date"))
 
-    assert result.success is True
-    assert result.output
+    # A command allow-list is not authorization to execute.
+    assert result.success is False
+    assert "daemon approval" in result.error.lower()
 
 
 def test_terminal_tool_rejects_command_chaining():
@@ -109,7 +110,8 @@ def test_terminal_tool_uses_default_platform_backend():
         assert tool.backend.name == "bash"
         result = tool.execute("date")
 
-    assert result.success is True
+    assert result.success is False
+    assert "daemon approval" in result.error.lower()
 
 
 def test_terminal_tool_custom_policy_rejects_command():
@@ -138,7 +140,9 @@ def test_terminal_tool_custom_policy_allows_command():
 
     result = tool.execute(_allowed_cmd("Get-ChildItem"))
 
-    assert result.success is True
+    # A custom allow-list still cannot bypass the Guardian approval boundary.
+    assert result.success is False
+    assert "daemon approval" in result.error.lower()
 
 
 def test_docker_backend_has_interface():
