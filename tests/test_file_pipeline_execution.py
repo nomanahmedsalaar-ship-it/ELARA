@@ -77,11 +77,9 @@ def test_execution_service_reads_then_edits_file(tmp_path: Path):
     # Overall plan status should reflect the blocked step
     assert result.state.status.value != "completed"
 
-    # Provide approval for the pending file_edit
+    # Legacy text approval must not authorize a protected file write.
     bridge = service.bridge
     approval_result = bridge.provide_approval("YES")
-    assert approval_result.success is True
-    assert approval_result.output == "File written successfully: copy.txt"
-
-    assert target.exists()
-    assert target.read_text(encoding="utf-8") == "ELARA file pipeline\n"
+    assert approval_result.success is False
+    assert "CONTROLLED_ACTION_BLOCKED" in approval_result.error
+    assert not target.exists()
