@@ -33,6 +33,13 @@ pytest_plugins = ("pytest_asyncio",)
 # =============================================================================
 
 
+def _async_bytes(chunks):
+    async def _iter():
+        for chunk in chunks:
+            yield chunk
+    return _iter()
+
+
 @pytest.fixture
 def audit_dir():
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -145,7 +152,7 @@ class TestRequestAuditMiddleware:
         """The middleware writes an api_request record for every request."""
         mock_response = mocker.MagicMock()
         mock_response.status_code = 200
-        mock_response.body_iterator = iter([b'{"ok": true}'])
+        mock_response.body_iterator = _async_bytes([b'{"ok": true}'])
 
         mock_get_writer = mocker.patch(
             "elara.log.request_audit_middleware.get_audit_writer"
@@ -161,14 +168,14 @@ class TestRequestAuditMiddleware:
                 "query_string": b"msg=hello",
                 "headers": [],
             },
-            receive=mocker.AsyncMock(),
+            receive=mocker.AsyncMock(return_value={"type": "http.request", "body": b"", "more_body": False}),
         )
         req._body = b'{"msg": "hello"}'
 
         async def fake_next(r):
             resp = mocker.AsyncMock()
             resp.status_code = 200
-            resp.body_iterator = iter([b'{"ok": true}'])
+            resp.body_iterator = _async_bytes([b'{"ok": true}'])
             return resp
 
         response = await request_audit_middleware(req, fake_next)
@@ -185,7 +192,7 @@ class TestRequestAuditMiddleware:
         """The middleware records the client IP in details."""
         mock_response = mocker.MagicMock()
         mock_response.status_code = 200
-        mock_response.body_iterator = iter([b""])
+        mock_response.body_iterator = _async_bytes([b""])
 
         mock_get_writer = mocker.patch(
             "elara.log.request_audit_middleware.get_audit_writer"
@@ -201,13 +208,13 @@ class TestRequestAuditMiddleware:
                 "client": ("127.0.0.1", 54321),
                 "headers": [],
             },
-            receive=mocker.AsyncMock(),
+            receive=mocker.AsyncMock(return_value={"type": "http.request", "body": b"", "more_body": False}),
         )
 
         async def fake_next(r):
             resp = mocker.AsyncMock()
             resp.status_code = 200
-            resp.body_iterator = iter([b""])
+            resp.body_iterator = _async_bytes([b""])
             return resp
 
         response = await request_audit_middleware(req, fake_next)
@@ -221,7 +228,7 @@ class TestRequestAuditMiddleware:
         """The middleware records the response body as 'result'."""
         mock_response = mocker.MagicMock()
         mock_response.status_code = 200
-        mock_response.body_iterator = iter([b'{"content": "hello"}'])
+        mock_response.body_iterator = _async_bytes([b'{"content": "hello"}'])
 
         mock_get_writer = mocker.patch(
             "elara.log.request_audit_middleware.get_audit_writer"
@@ -231,13 +238,13 @@ class TestRequestAuditMiddleware:
 
         req = Request(
             scope={"type": "http", "method": "GET", "path": "/health", "headers": []},
-            receive=mocker.AsyncMock(),
+            receive=mocker.AsyncMock(return_value={"type": "http.request", "body": b"", "more_body": False}),
         )
 
         async def fake_next(r):
             resp = mocker.AsyncMock()
             resp.status_code = 200
-            resp.body_iterator = iter([b'{"content": "hello"}'])
+            resp.body_iterator = _async_bytes([b'{"content": "hello"}'])
             return resp
 
         response = await request_audit_middleware(req, fake_next)
@@ -251,7 +258,7 @@ class TestRequestAuditMiddleware:
         """Secret values in request body must not appear in the audit log."""
         mock_response = mocker.MagicMock()
         mock_response.status_code = 200
-        mock_response.body_iterator = iter([b""])
+        mock_response.body_iterator = _async_bytes([b""])
 
         mock_get_writer = mocker.patch(
             "elara.log.request_audit_middleware.get_audit_writer"
@@ -261,7 +268,7 @@ class TestRequestAuditMiddleware:
 
         req = Request(
             scope={"type": "http", "method": "POST", "path": "/api/auth/login", "headers": []},
-            receive=mocker.AsyncMock(),
+            receive=mocker.AsyncMock(return_value={"type": "http.request", "body": b"", "more_body": False}),
         )
         req._body = b'{"username": "user", "password": "hunter2", "api_key": "sk_12345"}'
 
@@ -289,7 +296,7 @@ class TestRequestAuditMiddleware:
 
         req = Request(
             scope={"type": "http", "method": "GET", "path": "/health", "headers": []},
-            receive=mocker.AsyncMock(),
+            receive=mocker.AsyncMock(return_value={"type": "http.request", "body": b"", "more_body": False}),
         )
 
         async def fake_next(r):
