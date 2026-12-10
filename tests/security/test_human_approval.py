@@ -55,6 +55,7 @@ def test_signed_approval_consumes_exact_action_once():
     assert consumed.arguments == {"path": "notes.txt", "content": "hello"}
     assert [event["event"] for event in events] == [
         "human_approver_enrolled",
+        "human_approval_challenge_created",
         "human_approval_decision",
         "human_approval_consumed",
     ]
@@ -161,8 +162,12 @@ def test_approver_cannot_be_silently_re_enrolled():
 
 
 def test_failed_enrollment_audit_does_not_enroll_approver():
-    def broken_audit(_event):
-        raise RuntimeError("audit unavailable")
+    events = []
+
+    def broken_audit(event):
+        if event["event"] == "human_approver_enrolled":
+            raise RuntimeError("audit unavailable")
+        events.append(event)
 
     authority = HumanApprovalAuthority(audit=broken_audit)
     private_key = Ed25519PrivateKey.generate()
@@ -188,3 +193,25 @@ def test_denial_is_audited_and_cannot_be_consumed():
     assert events[-1]["decision"] == "deny"
     with pytest.raises(ApprovalProtocolError):
         authority.consume(challenge.challenge_id, action)
+
+
+def test_failed_challenge_audit_does_not_create_pending_approval():
+    events = []
+
+    def audit(event):
+        if event["event"] == "human_approval_challenge_created":
+            raise RuntimeError("audit unavailable")
+        events.append(event)
+
+    authority = HumanApprovalAuthority(audit=audit)
+    private_key = Ed25519PrivateKey.generate()
+    public_bytes = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    authority.enroll_approver("phone-1", public_bytes, {"user-1"})
+
+    with pytest.raises(RuntimeError, match="audit unavailable"):
+        authority.create_challenge(make_identity())
+    assert len(authority._pending) == 0
+    assert [event["event"] for event in events] == ["human_approver_enrolled"]

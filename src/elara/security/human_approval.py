@@ -183,6 +183,15 @@ class HumanApprovalAuthority:
             expires_at=self._clock() + ttl_seconds,
         )
         with self._lock:
+            self._audit({
+                "event": "human_approval_challenge_created",
+                "challenge_id": challenge.challenge_id,
+                "user_id": challenge.user_id,
+                "session_id": challenge.session_id,
+                "tool_name": challenge.tool_name,
+                "action_digest": challenge.action_digest,
+                "expires_at": str(challenge.expires_at),
+            })
             self._pending[challenge.challenge_id] = _Pending(challenge, payload)
         return challenge
 
