@@ -41,6 +41,23 @@ class ToolExecutor:
                 error="; ".join(validation_errors),
             )
 
+        # The Guardian-backed signed approval protocol is not yet wired into
+        # this lowest-level executor boundary. Legacy ApprovalManager tokens
+        # (including plain-text YES-derived decisions) must never authorize a
+        # protected action through a direct ToolExecutor call.
+        if (
+            tool_name in self.safety_policy.CONTROLLED_WRITE_TOOLS
+            or tool_name in self.safety_policy.RESTRICTED_TOOLS
+        ):
+            return ToolResult(
+                success=False,
+                output="",
+                error=(
+                    "CONTROLLED_ACTION_BLOCKED: Guardian-backed human approval "
+                    "is not available; no controlled action was executed."
+                ),
+            )
+
         # Always consult the safety policy. Unknown/unclassified tools must
         # fail closed; they must never fall through to tool.execute().
         allowed, safety_error = self.safety_policy.validate(
