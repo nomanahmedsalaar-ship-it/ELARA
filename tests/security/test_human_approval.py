@@ -215,3 +215,61 @@ def test_failed_challenge_audit_does_not_create_pending_approval():
         authority.create_challenge(make_identity())
     assert len(authority._pending) == 0
     assert [event["event"] for event in events] == ["human_approver_enrolled"]
+
+
+
+def test_durable_registry_restores_approvers_after_authority_restart(tmp_path):
+    from elara.security.approver_registry import ApproverRegistry
+
+    events = []
+    keyring = type("TestKeyring", (), {"ensure_master_key": lambda self: b"z" * 32})()
+    registry_path = tmp_path / "guardian" / "approvers.enc"
+    first_registry = ApproverRegistry(
+        path=registry_path, keyring_manager=keyring, audit=events.append
+    )
+    first = HumanApprovalAuthority(audit=events.append, registry=first_registry)
+    private_key = Ed25519PrivateKey.generate()
+    public_bytes = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    first.enroll_approver("phone-persistent", public_bytes, {"user-1"})
+
+    second_registry = ApproverRegistry(
+        path=registry_path, keyring_manager=keyring, audit=events.append
+    )
+    second = HumanApprovalAuthority(audit=events.append, registry=second_registry)
+    challenge = second.create_challenge(make_identity())
+    payload = second.signing_payload(challenge, "approve", "phone-persistent")
+    second.submit_decision(
+        challenge.challenge_id, "phone-persistent", "approve", private_key.sign(payload)
+    )
+    assert second.consume(challenge.challenge_id, make_identity()).approver_id == "phone-persistent"
+
+
+def test_durable_registry_revocation_survives_authority_restart(tmp_path):
+    from elara.security.approver_registry import ApproverRegistry
+
+    events = []
+    keyring = type("TestKeyring", (), {"ensure_master_key": lambda self: b"q" * 32})()
+    registry_path = tmp_path / "guardian" / "approvers.enc"
+    registry = ApproverRegistry(path=registry_path, keyring_manager=keyring, audit=events.append)
+    authority = HumanApprovalAuthority(audit=events.append, registry=registry)
+    private_key = Ed25519PrivateKey.generate()
+    public_bytes = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    authority.enroll_approver("phone-revoked", public_bytes, {"user-1"})
+    authority.revoke_approver("phone-revoked")
+
+    restarted_registry = ApproverRegistry(
+        path=registry_path, keyring_manager=keyring, audit=events.append
+    )
+    restarted = HumanApprovalAuthority(audit=events.append, registry=restarted_registry)
+    challenge = restarted.create_challenge(make_identity())
+    payload = restarted.signing_payload(challenge, "approve", "phone-revoked")
+    with pytest.raises(ApprovalProtocolError, match="not authorized"):
+        restarted.submit_decision(
+            challenge.challenge_id, "phone-revoked", "approve", private_key.sign(payload)
+        )

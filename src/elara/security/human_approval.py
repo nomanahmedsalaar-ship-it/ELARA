@@ -14,6 +14,8 @@ import time
 from dataclasses import dataclass
 from typing import Callable, Mapping
 
+from elara.security.approver_registry import ApproverRegistry
+
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
@@ -123,12 +125,22 @@ class HumanApprovalAuthority:
         self,
         audit: Callable[[dict[str, str]], None],
         clock: Callable[[], float] = time.time,
+        registry: ApproverRegistry | None = None,
     ) -> None:
         if not callable(audit):
             raise ApprovalProtocolError("a durable audit callback is required")
         self._audit = audit
         self._clock = clock
+        self._registry = registry
         self._approvers: dict[str, tuple[Ed25519PublicKey, frozenset[str]]] = {}
+        if self._registry is not None:
+            try:
+                self._approvers = {
+                    approver_id: (Ed25519PublicKey.from_public_bytes(public_key), allowed_users)
+                    for approver_id, (public_key, allowed_users) in self._registry.list_approvers().items()
+                }
+            except Exception as exc:
+                raise ApprovalProtocolError("durable approver registry could not be loaded") from exc
         self._pending: dict[str, _Pending] = {}
         self._lock = threading.RLock()
 
@@ -150,21 +162,33 @@ class HumanApprovalAuthority:
         with self._lock:
             if approver_id in self._approvers:
                 raise ApprovalProtocolError("approver identity is already enrolled")
-            self._audit({
-                "event": "human_approver_enrolled",
-                "approver_id": approver_id,
-                "user_scope_count": str(len(allowed_users)),
-            })
+            if self._registry is not None:
+                try:
+                    self._registry.enroll(approver_id, public_key_bytes, allowed_users)
+                except Exception as exc:
+                    raise ApprovalProtocolError("durable approver enrollment failed") from exc
+            else:
+                self._audit({
+                    "event": "human_approver_enrolled",
+                    "approver_id": approver_id,
+                    "user_scope_count": str(len(allowed_users)),
+                })
             self._approvers[approver_id] = (key, frozenset(allowed_users))
 
     def revoke_approver(self, approver_id: str) -> None:
         with self._lock:
             if approver_id not in self._approvers:
                 return
-            self._audit({
-                "event": "human_approver_revoked",
-                "approver_id": approver_id,
-            })
+            if self._registry is not None:
+                try:
+                    self._registry.revoke(approver_id)
+                except Exception as exc:
+                    raise ApprovalProtocolError("durable approver revocation failed") from exc
+            else:
+                self._audit({
+                    "event": "human_approver_revoked",
+                    "approver_id": approver_id,
+                })
             self._approvers.pop(approver_id, None)
 
     def create_challenge(
