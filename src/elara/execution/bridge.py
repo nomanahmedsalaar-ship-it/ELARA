@@ -114,11 +114,14 @@ class ExecutionBridge:
                 error=f"Execution step has no tool: {step.id}",
             )
 
+        if self._is_approval_required_tool(step.tool_name):
+            return self._guardian_approval_unavailable()
+
         arguments = dict(step.arguments)
         return self.executor.execute(
             tool_name=step.tool_name,
             arguments=arguments,
-            approval=approval,
+            approval=None,
         )
 
     def provide_approval(self, user_response: str) -> ToolResult:
@@ -133,6 +136,10 @@ class ExecutionBridge:
                     output="",
                     error="No pending approval request to provide response for",
                 )
+
+            if self._is_approval_required_tool(self._pending_step.tool_name):
+                self._clear_pending()
+                return self._guardian_approval_unavailable()
 
             request = self._pending_request
             step = self._pending_step
@@ -219,6 +226,9 @@ class ExecutionBridge:
                 error=f"Execution step has no tool: {step.id}",
             )
 
+        if self._is_approval_required_tool(step.tool_name):
+            return self._guardian_approval_unavailable()
+
         request = self.approval_manager.get_pending_request(request_id)
         if request is None:
             return ToolResult(
@@ -261,6 +271,17 @@ class ExecutionBridge:
     def _clear_pending(self):
         self._pending_request = None
         self._pending_step = None
+
+    @staticmethod
+    def _guardian_approval_unavailable() -> ToolResult:
+        return ToolResult(
+            success=False,
+            output="",
+            error=(
+                "CONTROLLED_ACTION_BLOCKED: Guardian-backed human approval "
+                "is not available; no controlled action was executed."
+            ),
+        )
 
     def _is_approval_required_tool(self, tool_name: str) -> bool:
         if tool_name is None:
