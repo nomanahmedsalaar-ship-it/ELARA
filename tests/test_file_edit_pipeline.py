@@ -27,7 +27,7 @@ def make_runner(workspace: Path) -> ToolDecisionRunner:
     )
 
 
-def test_runner_executes_file_edit_decision(tmp_path: Path):
+def test_runner_blocks_file_edit_without_guardian_approval(tmp_path: Path):
     runner = make_runner(tmp_path)
 
     result = runner.run(
