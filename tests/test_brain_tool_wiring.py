@@ -153,6 +153,38 @@ class ReasoningFailureBrain(BrainProvider):
         return self._responses.pop(0)
 
 
+def test_tool_loop_forwards_authenticated_user_and_session_to_runner():
+    class RecordingRunner(ToolDecisionRunner):
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            self.identity_calls = []
+
+        def run(self, decision, user_id=None, session_id=None):
+            self.identity_calls.append((user_id, session_id))
+            return super().run(decision, user_id=user_id, session_id=session_id)
+
+    registry = ToolRegistry()
+    registry.register(WeatherTool())
+    runner = RecordingRunner(
+        validator=ToolDecisionValidator(registry),
+        executor=ToolExecutor(registry),
+    )
+    service = ToolDecisionService(adapter=OllamaDecisionAdapter(), runner=runner)
+    brain = RecordingWeatherBrain()
+    loop = ToolCallingLoop(brain=brain, decision_service=service)
+
+    request = BrainRequest(
+        message="What's the weather in London?",
+        authenticated_user_id="user-123",
+        authenticated_session_id="conversation-456",
+    )
+    loop.run(request)
+
+    assert runner.identity_calls == [("user-123", "conversation-456")]
+    assert brain.requests[1].authenticated_user_id == "user-123"
+    assert brain.requests[1].authenticated_session_id == "conversation-456"
+
+
 def test_failing_tool_produces_nl_reasoning():
     registry = ToolRegistry()
     registry.register(RaisingTool())

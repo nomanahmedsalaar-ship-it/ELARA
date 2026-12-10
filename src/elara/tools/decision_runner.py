@@ -61,13 +61,18 @@ class ToolDecisionRunner:
     # Public API
     # ------------------------------------------------------------------
 
-    def run(self, decision: ToolDecision, user_id: str | None = None) -> ToolResult | None:
+    def run(
+        self,
+        decision: ToolDecision,
+        user_id: str | None = None,
+        session_id: str | None = None,
+    ) -> ToolResult | None:
         """Validate *decision* and execute it when it passes validation.
 
-        Returns ``None`` for plain response decisions, a :class:`ToolResult`
-        for executed tools, or an ``APPROVAL_REQUIRED`` error result when a
-        controlled/restricted tool needs approval and an
-        :class:`ApprovalManager` is configured.
+        Returns ``None`` for plain response decisions or a :class:`ToolResult`.
+        Trusted user/session identity is supplied by the authenticated transport
+        and is reserved for the Guardian authorization boundary. Controlled
+        actions remain blocked until that boundary is fully wired.
         """
         if decision.action == "response":
             return None

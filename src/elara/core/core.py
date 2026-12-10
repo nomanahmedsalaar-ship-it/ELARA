@@ -620,6 +620,7 @@ class ElaraCore:
         capabilities: tuple[str, ...] = (),
         conversation_history: list[tuple[str, str]] | None = None,
         authenticated_user_id: str | None = None,
+        authenticated_session_id: str | None = None,
     ) -> BrainResponse:
         if not message.strip():
             raise ValueError("Message cannot be empty")
@@ -746,7 +747,11 @@ class ElaraCore:
             state=self.state_manager.state,
             conversation_history=conversation_history,
         )
-        request = replace(request, authenticated_user_id=authenticated_user_id)
+        request = replace(
+            request,
+            authenticated_user_id=authenticated_user_id,
+            authenticated_session_id=authenticated_session_id,
+        )
 
         self.logger.info(
             "Processing message with %d relevant memories and %d available tools",

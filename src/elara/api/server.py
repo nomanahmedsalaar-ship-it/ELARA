@@ -589,6 +589,7 @@ def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
     process_kwargs = {
         "task_type": request.task_type.strip().lower(),
         "authenticated_user_id": authenticated_user_id,
+        "authenticated_session_id": conversation_id,
         "conversation_history": history,
     }
     try:

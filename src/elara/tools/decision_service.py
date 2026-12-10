@@ -26,7 +26,10 @@ class ToolDecisionService:
         self,
         decision: ToolDecision,
         user_id: str | None = None,
+        session_id: str | None = None,
     ) -> ToolResult | None:
-        if user_id is None:
-            return self.runner.run(decision)
-        return self.runner.run(decision, user_id=user_id)
+        return self.runner.run(
+            decision,
+            user_id=user_id,
+            session_id=session_id,
+        )
