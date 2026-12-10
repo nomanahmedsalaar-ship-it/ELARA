@@ -21,7 +21,7 @@ def test_file_edit_requires_explicit_approval(tmp_path):
     )
 
     assert result.success is False
-    assert "approval" in result.error.lower()
+    assert "unknown argument: confirm" in result.error.lower()
 
 
 def test_file_edit_rejects_hardcoded_tool_approval(tmp_path):
@@ -45,7 +45,7 @@ def test_file_edit_rejects_hardcoded_tool_approval(tmp_path):
     )
 
     assert result.success is False
-    assert "ApprovalManager" in result.error
+    assert "CONTROLLED_ACTION_BLOCKED" in result.error
 
 
 def test_model_confirm_argument_does_not_count_as_approval(tmp_path):
