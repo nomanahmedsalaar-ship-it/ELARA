@@ -338,10 +338,17 @@ class ElaraCore:
     ) -> str:
         lines: list[str] = []
 
-        # Limit to 10 first tools to reduce token usage
-        # Full tool descriptions are too long for the small-context free models
+        # Keep the context bounded while exposing each selected tool's purpose
+        # and parameter contract so the model can form valid tool calls.
         for tool in tools[:10]:
-            lines.append(f"- {tool['name']}")
+            lines.append(f"- {tool['name']}: {tool.get('description', '')}")
+            for parameter in tool.get("parameters", []):
+                required = "required" if parameter.get("required") else "optional"
+                lines.append(
+                    f"  - {parameter.get('name', 'argument')} "
+                    f"({parameter.get('type', 'any')}, {required}): "
+                    f"{parameter.get('description', '')}"
+                )
 
         return "\n".join(lines)
 
