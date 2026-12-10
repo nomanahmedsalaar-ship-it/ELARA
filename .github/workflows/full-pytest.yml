@@ -42,6 +42,8 @@ jobs:
         run: |
           set -uo pipefail
           : > pytest-full.log
+          rm -rf pytest-junit
+          mkdir -p pytest-junit
           mapfile -t test_files < <(find tests -type f \( -name 'test_*.py' -o -name '*_test.py' \) | sort)
           total=${#test_files[@]}
           echo "Discovered ${total} test files" | tee -a pytest-full.log
@@ -51,7 +53,7 @@ jobs:
             completed=$((completed + 1))
             echo "===== [${completed}/${total}] START ${test_file} =====" | tee -a pytest-full.log
             start_time=$SECONDS
-            if timeout --signal=TERM --kill-after=10s 190s python -m pytest -q -ra --tb=short --timeout=180 --timeout-method=signal "${test_file}" >> pytest-full.log 2>&1; then
+            if timeout --signal=TERM --kill-after=10s 190s python -m pytest -q -ra --tb=short --timeout=180 --timeout-method=signal --junitxml="pytest-junit/${completed}.xml" "${test_file}" >> pytest-full.log 2>&1; then
               echo "PASS [${completed}/${total}] ${test_file} ($((SECONDS - start_time))s)" | tee -a pytest-full.log
             else
               code=$?
@@ -61,7 +63,25 @@ jobs:
             fi
           done
           echo "Files failed: ${failed} / ${total}" | tee -a pytest-full.log
-          if [ "${failed}" -ne 0 ]; then
+          python - <<'PY' | tee -a pytest-full.log
+          import glob
+          import os
+          import xml.etree.ElementTree as ET
+
+          totals = {"tests": 0, "failures": 0, "errors": 0, "skipped": 0}
+          reports = glob.glob("pytest-junit/*.xml")
+          for report in reports:
+              root = ET.parse(report).getroot()
+              suites = [root] if root.tag == "testsuite" else list(root.findall("testsuite"))
+              for suite in suites:
+                  for key in totals:
+                      totals[key] += int(suite.attrib.get(key, 0))
+          missing = total - len(reports)
+          print(f"TEST CASES: collected={totals['tests']} passed={totals['tests'] - totals['failures'] - totals['errors'] - totals['skipped']} failed={totals['failures']} errors={totals['errors']} skipped={totals['skipped']} reports={len(reports)}/{total} missing_reports={missing}")
+          if missing:
+              print("WARNING: one or more test files did not produce a JUnit report.")
+          PY
+          if [ "${failed}" -ne 0 ] || [ "${missing:-0}" -ne 0 ]; then
             exit 1
           fi
       - name: Upload full pytest log
