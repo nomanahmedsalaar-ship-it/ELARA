@@ -44,7 +44,7 @@ class TestFileWriteApprovalWiring:
             {"path": "test.txt", "content": "hello"},
         )
         assert result.success is False
-        assert "requires explicit approval" in result.error
+        assert "CONTROLLED_ACTION_BLOCKED" in result.error
 
     def test_legacy_yes_approval_cannot_write_file(self, tmp_path):
         core = _make_core_with_file_tools(tmp_path)
