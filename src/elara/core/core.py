@@ -523,19 +523,31 @@ class ElaraCore:
         arguments: dict[str, Any] | None = None,
         approval_token: ToolApproval | None = None,
     ) -> ToolResult:
-        """Execute a single registered tool.
+        """Execute a single registered tool through the safe core API.
 
-        Controlled write tools (file_write, file_edit, file_delete, ...) are
-        gated by the approval policy. Pass an approval token obtained from
-        self.approval_manager to authorise a specific execution; omitting it
-        (or passing None) blocks controlled tools with an explicit error.
+        Controlled and restricted actions remain blocked here until the
+        Guardian-backed signed human-approval protocol is integrated. Legacy
+        ApprovalManager text tokens are not accepted as authorization.
         """
         self.logger.info("Executing tool: %s", tool_name)
+
+        safety_policy = self.tool_executor.safety_policy
+        if tool_name in (
+            safety_policy.CONTROLLED_WRITE_TOOLS | safety_policy.RESTRICTED_TOOLS
+        ):
+            return ToolResult(
+                success=False,
+                output="",
+                error=(
+                    "CONTROLLED_ACTION_BLOCKED: Guardian-backed human approval "
+                    "is not available; no controlled action was executed."
+                ),
+            )
 
         return self.tool_executor.execute(
             tool_name=tool_name,
             arguments=arguments,
-            approval=approval_token,
+            approval=None,
         )
 
     def execute_goal(
