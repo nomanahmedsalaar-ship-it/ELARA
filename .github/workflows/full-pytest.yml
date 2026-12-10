@@ -65,7 +65,6 @@ jobs:
           echo "Files failed: ${failed} / ${total}" | tee -a pytest-full.log
           python - <<'PY' | tee -a pytest-full.log
           import glob
-          import os
           import xml.etree.ElementTree as ET
 
           totals = {"tests": 0, "failures": 0, "errors": 0, "skipped": 0}
@@ -79,7 +78,8 @@ jobs:
           missing = total - len(reports)
           print(f"TEST CASES: collected={totals['tests']} passed={totals['tests'] - totals['failures'] - totals['errors'] - totals['skipped']} failed={totals['failures']} errors={totals['errors']} skipped={totals['skipped']} reports={len(reports)}/{total} missing_reports={missing}")
           if missing:
-              print("WARNING: one or more test files did not produce a JUnit report.")
+              print("ERROR: one or more test files did not produce a JUnit report.")
+              raise SystemExit(1)
           PY
           if [ "${failed}" -ne 0 ] || [ "${missing:-0}" -ne 0 ]; then
             exit 1
