@@ -9,7 +9,7 @@ the token is honoured end-to-end through the safety policy.
 from __future__ import annotations
 
 from elara.core import ElaraCore
-from elara.tools import ToolApproval, ToolRegistry, FileEditTool, FileWriteTool
+from elara.tools import ToolRegistry, FileEditTool, FileWriteTool
 from elara.tools.approval_manager import ApprovalManager
 
 
@@ -46,10 +46,9 @@ class TestFileWriteApprovalWiring:
         assert result.success is False
         assert "requires explicit approval" in result.error
 
-    def test_write_with_approval_succeeds(self, tmp_path):
+    def test_legacy_yes_approval_cannot_write_file(self, tmp_path):
         core = _make_core_with_file_tools(tmp_path)
         manager = core.approval_manager
-
         request = manager.create_request(
             action="file_write",
             target="approved.txt",
@@ -57,24 +56,15 @@ class TestFileWriteApprovalWiring:
         )
         decision = manager.check_approval(request.request_id, "YES")
         assert decision.policy_result == "APPROVED"
-        assert decision.execution_decision is True
-
-        approval = ToolApproval(
-            tool_name="file_write",
-            approved=True,
-            approval_decision=decision,
-        )
 
         result = core.execute_tool(
             "file_write",
-            {"path": "approved.txt", "content": "approved content"},
-            approval_token=approval,
+            {"path": "approved.txt", "content": "must remain blocked"},
+            approval_token=None,
         )
-        assert result.success is True
-        assert "approved" in result.output
-
-        written = (tmp_path / "approved.txt").read_text(encoding="utf-8")
-        assert written == "approved content"
+        assert result.success is False
+        assert "CONTROLLED_ACTION_BLOCKED" in result.error
+        assert not (tmp_path / "approved.txt").exists()
 
 
 # ============================================================
@@ -94,31 +84,23 @@ class TestFileEditApprovalWiring:
         assert result.success is False
         assert "requires explicit approval" in result.error
 
-    def test_edit_with_approval_succeeds(self, tmp_path):
+    def test_legacy_yes_approval_cannot_edit_file(self, tmp_path):
         core = _make_core_with_file_tools(tmp_path)
-        manager = core.approval_manager
-
-        request = manager.create_request(
+        target = tmp_path / "test.txt"
+        target.write_text("original", encoding="utf-8")
+        request = core.approval_manager.create_request(
             action="file_edit",
             target="test.txt",
-            description="Edit an approved file",
+            description="Edit a file",
         )
-        decision = manager.check_approval(request.request_id, "YES")
+        decision = core.approval_manager.check_approval(request.request_id, "YES")
         assert decision.policy_result == "APPROVED"
-        assert decision.execution_decision is True
-
-        approval = ToolApproval(
-            tool_name="file_edit",
-            approved=True,
-            approval_decision=decision,
-        )
 
         result = core.execute_tool(
             "file_edit",
-            {"path": "test.txt", "content": "edited content"},
-            approval_token=approval,
+            {"path": "test.txt", "content": "must remain blocked"},
+            approval_token=None,
         )
-        assert result.success is True
-
-        written = (tmp_path / "test.txt").read_text(encoding="utf-8")
-        assert written == "edited content"
+        assert result.success is False
+        assert "CONTROLLED_ACTION_BLOCKED" in result.error
+        assert target.read_text(encoding="utf-8") == "original"
