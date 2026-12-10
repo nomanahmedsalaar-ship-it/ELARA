@@ -419,7 +419,7 @@ class TestBrowserToolsDecisionRunner:
         )
         result = runner.run(decision)
         assert result.success is False
-        assert "requires explicit approval" in result.error
+        assert "CONTROLLED_ACTION_BLOCKED" in result.error
 
     def test_browser_click_requires_approval_with_manager(self) -> None:
         from elara.tools.decision_runner import ToolDecisionRunner
@@ -450,7 +450,7 @@ class TestBrowserToolsDecisionRunner:
         )
         result = runner.run(decision)
         assert result.success is False
-        assert "APPROVAL_REQUIRED" in result.error
+        assert "CONTROLLED_ACTION_BLOCKED" in result.error
         assert "browser_click" in result.error
 
 
