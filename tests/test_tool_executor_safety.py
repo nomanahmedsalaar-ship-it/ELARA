@@ -46,7 +46,7 @@ def test_executor_blocks_hardcoded_tool_approval(tmp_path):
     )
 
     assert result.success is False
-    assert "ApprovalManager" in result.error
+    assert "CONTROLLED_ACTION_BLOCKED" in result.error
 
 
 def test_executor_rejects_invalid_controlled_file_edit(tmp_path):
@@ -90,7 +90,10 @@ def test_executor_preserves_custom_tool_exception():
     registry = ToolRegistry()
     registry.register(BrokenTool())
 
-    executor = ToolExecutor(registry)
+    class AllowBrokenToolPolicy(ToolSafetyPolicy):
+        READ_ONLY_TOOLS = ToolSafetyPolicy.READ_ONLY_TOOLS | {"broken"}
+
+    executor = ToolExecutor(registry, safety_policy=AllowBrokenToolPolicy())
 
     result = executor.execute("broken")
 
