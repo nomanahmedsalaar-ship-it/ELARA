@@ -71,8 +71,9 @@ class TestBrowserOrganelleProcess:
 
     def test_navigate_with_url(self):
         org = BrowserOrganelle()
-        with patch.object(org, "_navigate_fallback", return_value={"status": "ok", "url": "https://x.com", "content": "hi"}):
-            result = org.process({"action": "navigate", "url": "https://x.com"})
+        with patch.object(org, "_create_tool", return_value=None):
+            with patch.object(org, "_navigate_fallback", return_value={"status": "ok", "url": "https://x.com", "content": "hi"}):
+                result = org.process({"action": "navigate", "url": "https://x.com"})
         assert result["status"] == "ok"
 
     def test_navigate_without_url(self):
