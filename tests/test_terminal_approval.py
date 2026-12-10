@@ -103,7 +103,7 @@ class TestTerminalApprovalExecutor:
         )
 
         assert result.success is False
-        assert "daemon approval" in result.error or "requires explicit approval" in result.error
+        assert "CONTROLLED_ACTION_BLOCKED" in result.error
 
     def test_executor_executes_terminal_with_approval(self):
         """Test 5: Executor-level, approved → executes."""
@@ -127,8 +127,9 @@ class TestTerminalApprovalExecutor:
             approval=approval,
         )
 
-        # Actual execution depends on platform, but it should pass the approval gate
-        assert result.success is True or "requires explicit approval" not in (result.error or "")
+        # Legacy ApprovalManager decisions are not Guardian authorization.
+        assert result.success is False
+        assert "CONTROLLED_ACTION_BLOCKED" in (result.error or "")
 
 
 class TestTerminalApprovalBinding:
@@ -292,8 +293,9 @@ class TestTerminalApprovalBridge:
         # Provide approval
         result2 = bridge.provide_approval("YES")
 
-        # Should execute (may succeed or fail for other reasons, but not approval)
-        assert "requires explicit approval" not in (result2.error or "")
+        # Legacy text approval is deliberately rejected by the Guardian boundary.
+        assert result2.success is False
+        assert "CONTROLLED_ACTION_BLOCKED" in (result2.error or "")
 
 
 class TestTerminalApprovalDecisionRunner:
@@ -319,9 +321,7 @@ class TestTerminalApprovalDecisionRunner:
 
         assert result is not None
         assert result.success is False
-        assert "APPROVAL_REQUIRED" in (result.error or "")
-        assert "request_id=" in (result.error or "")
-        assert "action=terminal" in (result.error or "")
+        assert "CONTROLLED_ACTION_BLOCKED" in (result.error or "")
 
     def test_decision_runner_provide_approval_executes_terminal(self):
         """Test 11b: DecisionRunner — provide_approval('YES') → executes."""
@@ -339,13 +339,11 @@ class TestTerminalApprovalDecisionRunner:
             arguments={"command": "ls"},
         )
 
-        # First run triggers approval request
+        # The runner does not create a legacy text-approval path.
         result = runner.run(decision)
         assert result.success is False
-        assert "APPROVAL_REQUIRED" in (result.error or "")
+        assert "CONTROLLED_ACTION_BLOCKED" in (result.error or "")
 
-        # Provide approval
         result2 = runner.provide_approval("YES")
-
-        # Should execute (may succeed or fail for other reasons, but not approval)
-        assert "requires explicit approval" not in (result2.error or "")
+        assert result2.success is False
+        assert "No pending approval request" in (result2.error or "")
