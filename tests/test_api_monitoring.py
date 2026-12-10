@@ -34,9 +34,7 @@ def test_status_exposes_live_agent_monitoring(monkeypatch, tmp_path):
     assert result["monitoring"]["healthy"] is False
     assert result["monitoring"]["agent_healthy"] is False
     assert result["monitoring"]["server_healthy"] is False
-    assert result["monitoring"]["latest_alert"] == (
-        "AGENT FAILURE: calculator - test api failure"
-    )
-    assert "AGENT FAILURE: calculator - test api failure" in (
-        result["monitoring"]["alerts"]
-    )
+    # Status is a shared endpoint: expose aggregate health only, never
+    # runtime alert details that could leak private account activity.
+    assert "latest_alert" not in result["monitoring"]
+    assert "alerts" not in result["monitoring"]
