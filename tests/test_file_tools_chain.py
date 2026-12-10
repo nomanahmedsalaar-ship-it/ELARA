@@ -94,6 +94,7 @@ def test_tool_loop_chains_file_read_edit_and_verify(tmp_path: Path):
     assert result.tool_calls == 2
     assert len(brain.requests) == 2
     assert "ELARA chained content" in brain.requests[1].message
-    assert "CONTROLLED_ACTION_BLOCKED" in brain.requests[1].message
+    assert "CONTROLLED_ACTION_BLOCKED" not in brain.requests[1].message
+    assert "Guardian-backed human approval is unavailable" in result.response.content
     assert "No protected action was executed." in result.response.content
     assert not (tmp_path / "copy.txt").exists()

@@ -210,13 +210,13 @@ def test_core_process_routes_explicit_terminal_capability_to_computer(tmp_path):
     )
 
     assert response.provider == "execution"
-    assert "ELARA" in response.content.upper()
+    assert "EXECUTION FAILED" in response.content.upper()
 
     runtime = core.agent_runtimes["computer"]
 
-    assert runtime.status.value == "completed"
+    # Protected terminal execution fails closed without Guardian approval.
+    assert runtime.status.value != "completed"
     assert core.agent_orchestrator.runtimes["computer"] is runtime
-    assert core.agent_health_monitor.healthy is True
     assert brain.requests == []
 
 

@@ -82,9 +82,9 @@ def test_tool_loop_supports_multiple_file_tools(tmp_path: Path):
     )
 
     assert result.tool_calls == 2
-    assert len(brain.requests) == 3
+    assert len(brain.requests) == 2
     assert "Tool result:" in brain.requests[1].message
     assert "Original content" in brain.requests[1].message
-    assert "CONTROLLED_ACTION_BLOCKED" in brain.requests[2].message
+    assert "Guardian-backed human approval is unavailable" in result.response.content
     assert "No protected action was executed." in result.response.content
     assert not (tmp_path / "copy.txt").exists()

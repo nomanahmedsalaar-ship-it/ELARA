@@ -6,6 +6,7 @@ result, duration, ip, and role for every HTTP request, and that secrets
 are redacted before writing to the audit log.
 """
 
+import json
 import os
 import tempfile
 from pathlib import Path
@@ -252,7 +253,7 @@ class TestRequestAuditMiddleware:
         mock_record.assert_called_once()
         call_args = mock_record.call_args
         outcome = call_args[1]["outcome"]
-        assert outcome["result"] == '{"content": "hello"}'
+        assert json.loads(outcome["result"]) == {"content": "hello"}
 
     async def test_middleware_redacts_secrets(self, audit_dir, mocker, writer):
         """Secret values in request body must not appear in the audit log."""

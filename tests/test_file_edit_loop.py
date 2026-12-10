@@ -77,7 +77,7 @@ def test_tool_loop_surfaces_guardian_block_for_file_edit(tmp_path: Path):
         )
     )
 
-    # The loop surfaces the controlled-action block to the model.
+    # The loop returns the controlled-action block directly to the caller.
     assert result.tool_calls == 1
     assert "Guardian-backed human approval is unavailable" in result.response.content
     assert "No protected action was executed." in result.response.content
@@ -87,4 +87,3 @@ def test_tool_loop_surfaces_guardian_block_for_file_edit(tmp_path: Path):
     file_path = tmp_path / "example.py"
     assert not file_path.exists()
 
-    assert len(brain.requests) == 2

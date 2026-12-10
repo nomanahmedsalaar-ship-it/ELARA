@@ -21,7 +21,9 @@ def test_file_edit_requires_explicit_approval(tmp_path):
     )
 
     assert result.success is False
-    assert "unknown argument: confirm" in result.error.lower()
+    assert "CONTROLLED_ACTION_BLOCKED" in result.error
+    assert "Guardian-backed human approval is not available" in result.error
+    assert not (tmp_path / "test.txt").exists()
 
 
 def test_file_edit_rejects_hardcoded_tool_approval(tmp_path):
@@ -64,4 +66,5 @@ def test_model_confirm_argument_does_not_count_as_approval(tmp_path):
     )
 
     assert result.success is False
-    assert "approval" in result.error.lower()
+    assert "unknown argument: confirm" in result.error.lower()
+    assert not (tmp_path / "test.txt").exists()
