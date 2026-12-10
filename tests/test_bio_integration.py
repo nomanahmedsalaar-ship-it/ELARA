@@ -427,7 +427,7 @@ class TestApprovalWorkflow:
         assert result["success"] is False
         assert "No pending approval" in result["error"]
 
-    def test_approval_with_real_bridge(self):
+    def test_legacy_approval_with_real_bridge_fails_closed(self):
         from elara.tools.approval_manager import ApprovalManager
         from elara.tools.approval_policy import ApprovalPolicy
         from elara.tools.base import ToolResult
@@ -463,9 +463,10 @@ class TestApprovalWorkflow:
         assert wait["success"] is True
 
         resumed = orch.resume_after_approval(request.request_id, "yes")
-        assert resumed["success"] is True
-        assert resumed["result"] == "done"
-        assert calls == [{"tool": "terminal", "approved": True}]
+        assert resumed["success"] is False
+        assert "CONTROLLED_ACTION_BLOCKED" in resumed["error"]
+        assert calls == []  # Legacy text approval must never execute a controlled tool
+        assert orch.get_pending_approvals() == []
 
     def test_denied_approval_not_executed(self):
         from elara.tools.approval_manager import ApprovalManager
