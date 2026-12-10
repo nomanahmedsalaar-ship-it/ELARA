@@ -106,7 +106,7 @@ class ToolDecisionRunner:
                 success=False,
                 output="",
                 error=(
-                    "CONTROLLED_ACTION_BLOCKED: Guardian-backed human approval "
+                    f"CONTROLLED_ACTION_BLOCKED: {tool_name}: Guardian-backed human approval "
                     "is not available; no controlled action was executed."
                 ),
             )
