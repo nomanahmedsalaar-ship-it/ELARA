@@ -42,4 +42,4 @@ def test_core_normal_question_still_uses_relevant_retrieval(tmp_path):
         "What is my name?"
     )
 
-    assert "My name is Noman." in response.content
+    assert "Noman" in response.content

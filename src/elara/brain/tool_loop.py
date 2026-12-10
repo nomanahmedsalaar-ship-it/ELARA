@@ -57,6 +57,7 @@ class ToolCallingLoop:
             failed_decisions: set[
                 tuple[str | None, tuple[tuple[str, str], ...]]
             ] = set()
+            protected_action_blocked = False
 
             while tool_calls < self.max_tool_calls:
                 try:
@@ -71,6 +72,18 @@ class ToolCallingLoop:
 
                 if decision.is_response:
                     self.logger.info("Final response decision")
+                    if protected_action_blocked:
+                        return ToolLoopResult(
+                            response=BrainResponse(
+                                content=(
+                                    "I couldn't complete the requested protected action "
+                                    "because Guardian-backed human approval is unavailable. "
+                                    "No protected action was executed."
+                                ),
+                                provider="elara",
+                            ),
+                            tool_calls=tool_calls,
+                        )
                     return ToolLoopResult(
                         response=response,
                         tool_calls=tool_calls,
@@ -125,6 +138,12 @@ class ToolCallingLoop:
 
                 if not result.success:
                     failed_decisions.add(signature)
+                    error_text = (result.error or "").lower()
+                    if (
+                        "controlled_action_blocked" in error_text
+                        or "requires daemon approval" in error_text
+                    ):
+                        protected_action_blocked = True
 
                 recovery_instruction = ""
                 if not result.success:

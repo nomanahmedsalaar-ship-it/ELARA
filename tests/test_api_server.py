@@ -113,11 +113,13 @@ def test_chat_returns_response(monkeypatch) -> None:
         content = "Hello from ELARA"
         provider = "ollama"
 
+    observed = {}
+
     class FakeCore:
         def process(self, message: str, task_type: str, **kwargs):
             assert message == "Hello ELARA"
             assert task_type == "voice_chat"
-            assert kwargs == {"authenticated_user_id": "member@example.com", "conversation_history": []}
+            observed.update(kwargs)
             return FakeResponse()
 
     monkeypatch.setattr(
@@ -141,6 +143,11 @@ def test_chat_returns_response(monkeypatch) -> None:
 
     assert response.content == "Hello from ELARA"
     assert response.provider == "ollama"
+    assert observed == {
+        "authenticated_user_id": "member@example.com",
+        "authenticated_session_id": response.conversation_id,
+        "conversation_history": [],
+    }
 
 
 def test_chat_request_rejects_empty_message() -> None:
