@@ -41,14 +41,10 @@ def test_runner_executes_file_edit_decision(tmp_path: Path):
         )
     )
 
-    # First call returns APPROVAL_REQUIRED
+    # Controlled writes fail closed until Guardian-backed approval is wired.
     assert result.success is False
-    assert result.error.startswith("APPROVAL_REQUIRED:")
-
-    # Provide approval and execute
-    approval_result = runner.provide_approval("YES")
-    assert approval_result.success is True
-    assert (tmp_path / "example.py").read_text(encoding="utf-8") == "print('hello')\n"
+    assert result.error.startswith("CONTROLLED_ACTION_BLOCKED:")
+    assert not (tmp_path / "example.py").exists()
 
 
 def test_runner_rejects_file_edit_outside_workspace(tmp_path: Path):
@@ -65,11 +61,7 @@ def test_runner_rejects_file_edit_outside_workspace(tmp_path: Path):
         )
     )
 
-    # First call returns APPROVAL_REQUIRED
+    # The approval gate blocks the action before any filesystem write.
     assert result.success is False
-    assert result.error.startswith("APPROVAL_REQUIRED:")
-
-    # Provide approval and execute — still blocked by workspace check
-    approval_result = runner.provide_approval("YES")
-    assert approval_result.success is False
-    assert approval_result.error == "File path is outside the ELARA workspace"
+    assert result.error.startswith("CONTROLLED_ACTION_BLOCKED:")
+    assert not (tmp_path.parent / "outside.py").exists()
