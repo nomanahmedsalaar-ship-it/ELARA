@@ -13,6 +13,7 @@ import io
 import os
 import subprocess
 import sys
+import shutil
 from pathlib import Path
 
 import pytest
@@ -30,7 +31,7 @@ ELARA_JWT_SECRET = os.environ["ELARA_JWT_SECRET"]
 ELARA_ADMIN_BOOTSTRAP = "1"
 ELARA_ADMIN_PASSWORD = "Str0ng!Passw0rd"
 ADMIN_EMAIL = "admin@elara.local"
-ELARA = str(ROOT / ".venv" / "bin" / "elara")
+ELARA = shutil.which("elara") or str(Path(sys.executable).resolve().parent / "elara")
 
 
 @contextlib.contextmanager
