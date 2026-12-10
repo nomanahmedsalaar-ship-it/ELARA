@@ -275,7 +275,7 @@ class TestRequestAuditMiddleware:
         async def fake_next(r):
             resp = mocker.AsyncMock()
             resp.status_code = 200
-            resp.body_iterator = iter([b"{}"])
+            resp.body_iterator = _async_bytes([b"{}"])
             return resp
 
         response = await request_audit_middleware(req, fake_next)
