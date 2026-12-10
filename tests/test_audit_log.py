@@ -921,3 +921,18 @@ class TestA6OrphanPruning:
         assert len(log_files) <= 5
         for f in log_files:
             assert f.name != "audit.log.5"
+
+
+class TestAuditDurability:
+    def test_record_fsyncs_before_returning(self, writer):
+        with patch("elara.log.audit_writer.os.fsync") as fsync:
+            writer.record(
+                event_type="approval_granted",
+                actor={"type": "user", "id": "approver-1", "session": "session-1", "role": "admin"},
+                action="approve",
+                target="challenge-1",
+                approval_ref="challenge-1",
+                outcome={"success": True},
+            )
+
+        fsync.assert_called_once_with(writer._file.fileno())
