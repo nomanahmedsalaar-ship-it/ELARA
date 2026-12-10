@@ -44,7 +44,7 @@ class ToolDecisionParser:
             raise ValueError("Brain decision must be a JSON object")
         action = data.get("action")
         if action not in {"tool", "response"}:
-            raise ValueError("Brain decision action must be tool or response")
+            raise ValueError("action must be 'tool' or 'response'")
         if action == "response":
             message = data.get("message")
             if not isinstance(message, str) or not message.strip():
