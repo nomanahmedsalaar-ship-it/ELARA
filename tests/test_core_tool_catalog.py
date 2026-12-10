@@ -9,10 +9,18 @@ def test_core_exposes_default_tool_catalog(tmp_path):
 
     tools = core.list_tools()
 
-    assert len(tools) == 43
+    assert len(tools) == 51
     assert {tool["name"] for tool in tools} == {
         "calculator",
         "terminal",
+        "execute_code",
+        "weather",
+        "vision",
+        "tts",
+        "stt",
+        "tool_search",
+        "tool_describe",
+        "tool_call",
         "file_read",
         "file_edit",
         "file_list",
