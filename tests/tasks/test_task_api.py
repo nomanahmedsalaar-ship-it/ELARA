@@ -181,6 +181,8 @@ class TestTaskApproval:
         # Approve the task
         response = client.post(f"/tasks/{task_id}/approval", json={
             "response": "yes",
+            "session_id": "task-api-test-session",
+            "user_id": "task-api-test@example.com",
         })
         assert response.status_code == 200
         data = response.json()
@@ -197,7 +199,7 @@ class TestTaskApproval:
 
         response = client.post(
             f"/tasks/{task_id}/approval",
-            json={"response": "no"},
+            json={"response": "no", "session_id": "task-api-test-session", "user_id": "task-api-test@example.com"},
         )
 
         assert response.status_code == 200
@@ -230,7 +232,7 @@ class TestTaskApproval:
 
         response = client.post(
             f"/tasks/{task_id}/approval",
-            json={"response": "no"},
+            json={"response": "no", "session_id": "task-api-test-session", "user_id": "task-api-test@example.com"},
         )
 
         assert response.status_code == 200
@@ -246,12 +248,16 @@ class TestTaskApproval:
 
         response = client.post(f"/tasks/{task_id}/approval", json={
             "response": "yes",
+            "session_id": "task-api-test-session",
+            "user_id": "task-api-test@example.com",
         })
         assert response.status_code == 409
 
     def test_approve_nonexistent_task(self, client):
         response = client.post("/tasks/nonexistent/approval", json={
             "response": "yes",
+            "session_id": "task-api-test-session",
+            "user_id": "task-api-test@example.com",
         })
         assert response.status_code == 404
 
