@@ -340,7 +340,8 @@ class AuditLogWriter:
         line_bytes = line.encode("utf-8")
 
         self._file.write(line)
-        self._file.flush()  # Ensure it's in OS buffer
+        self._file.flush()  # Push Python's buffered bytes to the OS.
+        os.fsync(self._file.fileno())  # Persist every audit decision before reporting success.
         self._file_size += len(line_bytes)
         self._seq_in_file += 1
         self._chain_tail_hash = hmac_record
