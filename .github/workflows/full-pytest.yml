@@ -63,8 +63,9 @@ jobs:
             fi
           done
           echo "Files failed: ${failed} / ${total}" | tee -a pytest-full.log
-          python - <<'PY' | tee -a pytest-full.log
+          TOTAL_FILES="${total}" python - <<'PY' | tee -a pytest-full.log
           import glob
+          import os
           import xml.etree.ElementTree as ET
 
           totals = {"tests": 0, "failures": 0, "errors": 0, "skipped": 0}
@@ -75,8 +76,9 @@ jobs:
               for suite in suites:
                   for key in totals:
                       totals[key] += int(suite.attrib.get(key, 0))
-          missing = total - len(reports)
-          print(f"TEST CASES: collected={totals['tests']} passed={totals['tests'] - totals['failures'] - totals['errors'] - totals['skipped']} failed={totals['failures']} errors={totals['errors']} skipped={totals['skipped']} reports={len(reports)}/{total} missing_reports={missing}")
+          expected_files = int(os.environ["TOTAL_FILES"])
+          missing = expected_files - len(reports)
+          print(f"TEST CASES: collected={totals['tests']} passed={totals['tests'] - totals['failures'] - totals['errors'] - totals['skipped']} failed={totals['failures']} errors={totals['errors']} skipped={totals['skipped']} reports={len(reports)}/{expected_files} missing_reports={missing}")
           if missing:
               print("ERROR: one or more test files did not produce a JUnit report.")
               raise SystemExit(1)
