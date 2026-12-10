@@ -184,10 +184,9 @@ class TestTaskApproval:
             "session_id": "task-api-test-session",
             "user_id": "task-api-test@example.com",
         })
-        assert response.status_code == 200
-        data = response.json()
-        assert data["status"] == "running"
-        assert data["message"] == "Approval granted. Task resumed."
+        assert response.status_code == 503
+        assert "Signed Guardian approval is not configured" in response.json()["detail"]
+        assert store.get(task_id).status.value == "waiting_approval"
 
     def test_deny_waiting_approval_task_cancels(self, client):
         create_resp = client.post("/tasks", json={"goal": "Approval denial test"})

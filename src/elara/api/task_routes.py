@@ -337,6 +337,18 @@ def register_routes(app: FastAPI, get_store: callable, get_worker: callable | No
 
         approved = resp in ("yes", "approved")
 
+        if approved:
+            # Positive task approvals must use the signed Guardian protocol.
+            # This endpoint only receives plain text and cannot verify an
+            # enrolled approver signature bound to the exact action.
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=(
+                    "Signed Guardian approval is not configured. "
+                    "The task remains waiting for approval."
+                ),
+            )
+
         if not approved:
             try:
                 worker = None

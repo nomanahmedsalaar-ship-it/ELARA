@@ -158,7 +158,8 @@ def test_task_approval_accepts_browser_cookie_session(api_clients):
             "user_id": "a@example.test",
         },
     )
-    assert response.status_code == 200
+    assert response.status_code == 503
+    assert get_task_store().get(task_id).status.value == "waiting_approval"
 
 
 def test_task_store_defaults_to_platform_data_directory(tmp_path, monkeypatch):
