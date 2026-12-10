@@ -41,12 +41,12 @@ class FileEditBrain(BrainProvider):
             )
 
         return BrainResponse(
-            content='{"action":"response","message":"File created."}',
+            content='{"action":"response","message":"File edit was blocked pending Guardian approval."}',
             provider="test",
         )
 
 
-def test_tool_loop_executes_file_edit(tmp_path: Path):
+def test_tool_loop_surfaces_guardian_block_for_file_edit(tmp_path: Path):
     import json
     
     registry = ToolRegistry()
@@ -79,7 +79,7 @@ def test_tool_loop_executes_file_edit(tmp_path: Path):
 
     # The loop surfaces the controlled-action block to the model.
     assert result.tool_calls == 1
-    assert result.response.content == '{"action":"response","message":"File created."}'
+    assert result.response.content == '{"action":"response","message":"File edit was blocked pending Guardian approval."}'
     assert "CONTROLLED_ACTION_BLOCKED" in brain.requests[1].message
 
     # No file is written without Guardian-backed human approval.
