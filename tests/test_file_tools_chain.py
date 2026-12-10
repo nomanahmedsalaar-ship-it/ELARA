@@ -89,10 +89,11 @@ def test_tool_loop_chains_file_read_edit_and_verify(tmp_path: Path):
         BrainRequest(message="Copy source.txt to copy.txt and verify it")
     )
 
-    assert result.tool_calls == 3
-    assert len(brain.requests) == 4
+    # The read succeeds, but the protected edit stops the loop immediately.
+    # The model never gets a chance to claim that the blocked copy succeeded.
+    assert result.tool_calls == 2
+    assert len(brain.requests) == 2
     assert "ELARA chained content" in brain.requests[1].message
-    assert "CONTROLLED_ACTION_BLOCKED" in brain.requests[2].message
-    assert "Tool result:" in brain.requests[3].message
+    assert "CONTROLLED_ACTION_BLOCKED" in brain.requests[1].message
     assert "No protected action was executed." in result.response.content
     assert not (tmp_path / "copy.txt").exists()
