@@ -98,7 +98,7 @@ class TestRedactionCoverage:
                 "query_string": b"",
                 "headers": [],
             },
-            receive=mocker.AsyncMock(),
+            receive=mocker.AsyncMock(return_value={"type": "http.request", "body": b"", "more_body": False}),
         )
 
         async def fake_next(r):
@@ -152,7 +152,7 @@ class TestRedactionCoverage:
                 "query_string": b"",
                 "headers": [],
             },
-            receive=mocker.AsyncMock(),
+            receive=mocker.AsyncMock(return_value={"type": "http.request", "body": b"", "more_body": False}),
         )
 
         async def fake_next(r):
