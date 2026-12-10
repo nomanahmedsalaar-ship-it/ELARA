@@ -1,4 +1,4 @@
-﻿"""Tests for the Task API endpoints."""
+"""Tests for the Task API endpoints."""
 
 from __future__ import annotations
 
@@ -18,23 +18,36 @@ from elara.tasks.repository import TaskStore
 
 
 @pytest.fixture
-def client(tmp_path):
-    """Create a test client with an in-memory task store."""
+def client(tmp_path, monkeypatch):
+    """Create an authenticated test client with isolated task and user stores."""
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path / "elara-data"))
     db_path = str(tmp_path / "test_tasks.db")
     init_task_store(db_path)
 
-    # Create some test data
-    store = get_task_store()
-    from elara.tasks import create_task, complete_task, fail_task, set_waiting_approval, cancel_task
+    # Task routes are account-scoped and the API middleware requires a real
+    # active-user credential. Seed a test-only account in the isolated DB and
+    # issue a normal signed JWT rather than weakening authentication in tests.
+    from elara.api import auth_routes
 
-    # Create a pending task
-    t1 = create_task(store, "Test task 1", priority=1)
-    # Create a completed task
-    t2 = create_task(store, "Test task 2", priority=0)
+    email = "task-api-test@example.com"
+    auth_routes._persist_user({
+        "email": email,
+        "password": auth_routes._hash_password("TestOnly!Password123"),
+        "role": "admin",
+        "name": "Task API Test",
+        "created_at": "2026-01-01T00:00:00+00:00",
+    })
+    token = auth_routes._create_access_token(email, "admin")
+
+    # Create some test data owned by the authenticated test account.
+    store = get_task_store()
+    from elara.tasks import create_task, complete_task
+
+    t1 = create_task(store, "Test task 1", priority=1, owner_id=email)
+    t2 = create_task(store, "Test task 2", priority=0, owner_id=email)
     complete_task(store, t2.id, "Done")
 
-    yield TestClient(app)
-
+    yield TestClient(app, headers={"Authorization": f"Bearer {token}"})
 
 class TestTaskCreation:
     def test_create_task_success(self, client):
