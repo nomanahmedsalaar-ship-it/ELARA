@@ -79,8 +79,9 @@ def test_tool_loop_surfaces_guardian_block_for_file_edit(tmp_path: Path):
 
     # The loop surfaces the controlled-action block to the model.
     assert result.tool_calls == 1
-    assert result.response.content == '{"action":"response","message":"File edit was blocked pending Guardian approval."}'
-    assert "CONTROLLED_ACTION_BLOCKED" in brain.requests[1].message
+    assert "Guardian-backed human approval is unavailable" in result.response.content
+    assert "No protected action was executed." in result.response.content
+    assert len(brain.requests) == 1
 
     # No file is written without Guardian-backed human approval.
     file_path = tmp_path / "example.py"
