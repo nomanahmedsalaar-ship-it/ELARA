@@ -77,20 +77,13 @@ def test_tool_loop_executes_file_edit(tmp_path: Path):
         )
     )
 
-    # Loop returns after file_edit gets APPROVAL_REQUIRED
+    # The loop surfaces the controlled-action block to the model.
     assert result.tool_calls == 1
     assert result.response.content == '{"action":"response","message":"File created."}'
+    assert "CONTROLLED_ACTION_BLOCKED" in brain.requests[1].message
 
-    # The first tool call failed with APPROVAL_REQUIRED
-    assert "APPROVAL_REQUIRED" in brain.requests[1].message
-
-    # Provide approval to execute the pending file_edit
-    approval_result = runner.provide_approval("YES")
-    assert approval_result.success is True
-    assert "File written successfully" in approval_result.output
-
+    # No file is written without Guardian-backed human approval.
     file_path = tmp_path / "example.py"
-    assert file_path.exists()
-    assert file_path.read_text(encoding="utf-8") == "print('hello')\n"
+    assert not file_path.exists()
 
     assert len(brain.requests) == 2
