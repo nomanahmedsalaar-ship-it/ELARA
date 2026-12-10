@@ -1,4 +1,4 @@
-﻿from dataclasses import dataclass
+from dataclasses import dataclass
 from typing import Any
 
 from elara.brain import BrainProvider, BrainRequest, BrainResponse
@@ -144,6 +144,17 @@ class ToolCallingLoop:
                         or "requires daemon approval" in error_text
                     ):
                         protected_action_blocked = True
+                        return ToolLoopResult(
+                            response=BrainResponse(
+                                content=(
+                                    "I couldn't complete the requested protected action "
+                                    "because Guardian-backed human approval is unavailable. "
+                                    "No protected action was executed."
+                                ),
+                                provider="elara",
+                            ),
+                            tool_calls=tool_calls,
+                        )
 
                 recovery_instruction = ""
                 if not result.success:
