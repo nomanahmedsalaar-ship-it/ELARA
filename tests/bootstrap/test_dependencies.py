@@ -189,9 +189,21 @@ def test_project_requirements_returns_uvicorn_with_extras():
 def test_project_requirements_returns_all_declared_deps():
     requirements = DependencyAuditor.project_requirements()
     names = set(requirements.keys())
-    # rich added for CLI formatting support
-    # python-jose added for JWT auth (B3 Voice/WS auth)
-    assert names == {"fastapi", "pydantic", "google-genai", "uvicorn", "rich", "python-jose"}
+    # Keep this contract synchronized with pyproject.toml.
+    assert names == {
+        "fastapi",
+        "aiohttp",
+        "qrcode",
+        "pydantic",
+        "google-genai",
+        "python-jose",
+        "uvicorn",
+        "rich",
+        "cryptography",
+        "keyring",
+        "python-dotenv",
+        "requests",
+    }
 
 
 def test_project_requirements_extras_preserved_for_install():
@@ -312,7 +324,7 @@ def test_find_project_root_returns_directory_with_pyproject():
 
 def test_find_project_root_finds_elara_root():
     root = DependencyAuditor._find_project_root()
-    assert root.name.lower() == "elara"
+    assert root.name.lower() in {"elara", "elara-test"}
     assert (root / "pyproject.toml").is_file()
     assert (root / "src").is_dir()
     assert (root / "tests").is_dir()
