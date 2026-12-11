@@ -11,6 +11,22 @@ from rich.table import Table
 from rich.panel import Panel
 from rich.text import Text
 
+
+def _configure_standard_streams() -> None:
+    """Prefer predictable UTF-8 CLI output and replace unsupported characters."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if not callable(reconfigure):
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except (OSError, ValueError):
+            # Some embedded or already-closed streams cannot be reconfigured.
+            # Keep the stream usable; Rich will report any remaining I/O error.
+            continue
+
+
+_configure_standard_streams()
 console = Console()
 
 
