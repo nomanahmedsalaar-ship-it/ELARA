@@ -396,7 +396,9 @@ def create_parser() -> argparse.ArgumentParser:
                         arg_name, arg_help = arg.split(":", 1)
                         arg_name = arg_name.strip()
                         arg_help = arg_help.strip()
-                        if arg_name.startswith("--"):
+                        if arg_name == "--json":
+                            sub_parser.add_argument(arg_name, action="store_true", help=arg_help)
+                        elif arg_name.startswith("--"):
                             sub_parser.add_argument(arg_name, help=arg_help)
                         else:
                             sub_parser.add_argument(arg_name, help=arg_help)
@@ -407,7 +409,9 @@ def create_parser() -> argparse.ArgumentParser:
                 arg_name, arg_help = arg.split(":", 1)
                 arg_name = arg_name.strip()
                 arg_help = arg_help.strip()
-                if arg_name.startswith("--"):
+                if arg_name == "--json":
+                    cmd_parser.add_argument(arg_name, action="store_true", help=arg_help)
+                elif arg_name.startswith("--"):
                     cmd_parser.add_argument(arg_name, help=arg_help)
                 else:
                     cmd_parser.add_argument(arg_name, help=arg_help)
