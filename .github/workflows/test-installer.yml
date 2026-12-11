@@ -68,6 +68,25 @@ jobs:
           fi
           python -c "import elara; print('Import OK')"
 
+      - name: Verify doctor diagnostics
+        env:
+          ELARA_INSTALL_DIR: ${{ runner.temp }}/elara-test
+          ELARA_BIN_DIR: ${{ runner.temp }}/bin
+        run: |
+          export PATH="$ELARA_BIN_DIR:$PATH"
+          python - <<'PY'
+          import json
+          import subprocess
+          result = subprocess.run(["elara", "doctor", "--json"], capture_output=True, text=True)
+          if result.returncode not in (0, 1):
+              raise SystemExit(f"doctor failed unexpectedly: {result.returncode}\\n{result.stdout}\\n{result.stderr}")
+          checks = json.loads(result.stdout)
+          by_name = {check["name"]: check for check in checks}
+          assert by_name["Python version"]["status"] == "OK", by_name["Python version"]
+          assert by_name["Disk space"]["status"] in ("OK", "WARN"), by_name["Disk space"]
+          print("Doctor diagnostics OK on Linux")
+          PY
+
       - name: Test upgrade (idempotent installer rerun)
         env:
           ELARA_INSTALL_DIR: ${{ runner.temp }}/elara-test
@@ -126,6 +145,22 @@ jobs:
           if ($LASTEXITCODE -ne 2) { throw "Expected fresh-install status exit code 2, got $LASTEXITCODE" }
           & "$env:ELARA_INSTALL_DIR\.venv\Scripts\python.exe" -c "import elara; print('Import OK')"
           if ($LASTEXITCODE -ne 0) { throw "ELARA import failed with exit code $LASTEXITCODE" }
+
+      - name: Verify doctor diagnostics
+        env:
+          ELARA_INSTALL_DIR: ${{ runner.temp }}\elara-test
+          ELARA_BIN_DIR: ${{ runner.temp }}\bin
+        shell: pwsh
+        run: |
+          $doctorOutput = & "$env:ELARA_BIN_DIR\elara.cmd" doctor --json 2>&1
+          $doctorExit = $LASTEXITCODE
+          if ($doctorExit -notin @(0, 1)) { throw "doctor failed unexpectedly with exit code $doctorExit" }
+          $checks = ($doctorOutput -join "`n") | ConvertFrom-Json
+          $pythonCheck = $checks | Where-Object { $_.name -eq "Python version" }
+          $diskCheck = $checks | Where-Object { $_.name -eq "Disk space" }
+          if ($pythonCheck.status -ne "OK") { throw "Python diagnostic failed: $($pythonCheck | ConvertTo-Json -Compress)" }
+          if ($diskCheck.status -notin @("OK", "WARN")) { throw "Disk diagnostic failed: $($diskCheck | ConvertTo-Json -Compress)" }
+          Write-Host "Doctor diagnostics OK on Windows"
 
       - name: Test upgrade (idempotent installer rerun)
         env:
@@ -187,6 +222,25 @@ jobs:
             exit 1
           fi
           python -c "import elara; print('Import OK')"
+
+      - name: Verify doctor diagnostics
+        env:
+          ELARA_INSTALL_DIR: ${{ runner.temp }}/elara-test
+          ELARA_BIN_DIR: ${{ runner.temp }}/bin
+        run: |
+          export PATH="$ELARA_BIN_DIR:$PATH"
+          python - <<'PY'
+          import json
+          import subprocess
+          result = subprocess.run(["elara", "doctor", "--json"], capture_output=True, text=True)
+          if result.returncode not in (0, 1):
+              raise SystemExit(f"doctor failed unexpectedly: {result.returncode}\\n{result.stdout}\\n{result.stderr}")
+          checks = json.loads(result.stdout)
+          by_name = {check["name"]: check for check in checks}
+          assert by_name["Python version"]["status"] == "OK", by_name["Python version"]
+          assert by_name["Disk space"]["status"] in ("OK", "WARN"), by_name["Disk space"]
+          print("Doctor diagnostics OK on macOS")
+          PY
 
       - name: Test upgrade (idempotent installer rerun)
         env:
