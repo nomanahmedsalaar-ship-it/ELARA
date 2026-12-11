@@ -11,6 +11,7 @@ on:
       - 'install.sh'
       - 'install.ps1'
       - 'docs/installation.md'
+      - 'src/elara/cli/**'
       - '.github/workflows/test-installer.yml'
   pull_request:
     paths:
