@@ -77,8 +77,9 @@ jobs:
           export PATH="$ELARA_BIN_DIR:$PATH"
           python - <<'PY'
           import json
+          import os
           import subprocess
-          result = subprocess.run(["elara", "doctor", "--json"], capture_output=True, text=True)
+          result = subprocess.run([os.path.join(os.environ["ELARA_BIN_DIR"], "elara"), "doctor", "--json"], capture_output=True, text=True)
           if result.returncode not in (0, 1):
               raise SystemExit(f"doctor failed unexpectedly: {result.returncode}\\n{result.stdout}\\n{result.stderr}")
           checks = json.loads(result.stdout)
@@ -162,6 +163,8 @@ jobs:
           if ($pythonCheck.status -ne "OK") { throw "Python diagnostic failed: $($pythonCheck | ConvertTo-Json -Compress)" }
           if ($diskCheck.status -notin @("OK", "WARN")) { throw "Disk diagnostic failed: $($diskCheck | ConvertTo-Json -Compress)" }
           Write-Host "Doctor diagnostics OK on Windows"
+          # Doctor may return 1 for non-blocking warnings; validation above accepts that.
+          $global:LASTEXITCODE = 0
 
       - name: Test upgrade (idempotent installer rerun)
         env:
