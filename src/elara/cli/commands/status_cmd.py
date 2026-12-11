@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import time
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -67,9 +67,9 @@ def _get_database_status() -> dict[str, Any]:
 def _get_disk_status() -> dict[str, Any]:
     """Get disk usage for home directory."""
     try:
-        stat = os.statvfs(Path.home())
-        free_gb = (stat.f_bavail * stat.f_frsize) / (1024**3)
-        total_gb = (stat.f_blocks * stat.f_frsize) / (1024**3)
+        usage = shutil.disk_usage(Path.home())
+        free_gb = usage.free / (1024**3)
+        total_gb = usage.total / (1024**3)
         return {"free_gb": round(free_gb, 1), "total_gb": round(total_gb, 1)}
     except Exception:
         return {"free_gb": 0, "total_gb": 0}
