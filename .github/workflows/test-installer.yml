@@ -10,6 +10,7 @@ on:
     paths:
       - 'install.sh'
       - 'install.ps1'
+      - 'docs/installation.md'
       - '.github/workflows/test-installer.yml'
   pull_request:
     paths:
