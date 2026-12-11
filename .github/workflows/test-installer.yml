@@ -68,6 +68,17 @@ jobs:
           fi
           python -c "import elara; print('Import OK')"
 
+      - name: Test upgrade (idempotent installer rerun)
+        env:
+          ELARA_INSTALL_DIR: ${{ runner.temp }}/elara-test
+          ELARA_BIN_DIR: ${{ runner.temp }}/bin
+          ELARA_TEST_BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          bash install.sh --yes --skip-system-deps --skip-shell-rc --branch "$ELARA_TEST_BRANCH" --install-dir "$ELARA_INSTALL_DIR" --bin-dir "$ELARA_BIN_DIR"
+          source "$ELARA_INSTALL_DIR/.venv/bin/activate"
+          elara --help
+          python -c "import elara; print('Upgrade import OK')"
+
       - name: Test uninstall
         if: ${{ github.event.inputs.test_uninstall == 'true' || github.event_name != 'workflow_dispatch' }}
         env:
@@ -116,6 +127,19 @@ jobs:
           & "$env:ELARA_INSTALL_DIR\.venv\Scripts\python.exe" -c "import elara; print('Import OK')"
           if ($LASTEXITCODE -ne 0) { throw "ELARA import failed with exit code $LASTEXITCODE" }
 
+      - name: Test upgrade (idempotent installer rerun)
+        env:
+          ELARA_INSTALL_DIR: ${{ runner.temp }}\elara-test
+          ELARA_BIN_DIR: ${{ runner.temp }}\bin
+          ELARA_TEST_BRANCH: ${{ github.head_ref || github.ref_name }}
+        shell: pwsh
+        run: |
+          .\install.ps1 -Yes -Branch $env:ELARA_TEST_BRANCH -InstallDir $env:ELARA_INSTALL_DIR -BinDir $env:ELARA_BIN_DIR
+          & "$env:ELARA_BIN_DIR\elara.cmd" --help
+          if ($LASTEXITCODE -ne 0) { throw "ELARA help failed after upgrade (exit code $LASTEXITCODE)" }
+          & "$env:ELARA_INSTALL_DIR\.venv\Scripts\python.exe" -c "import elara; print('Upgrade import OK')"
+          if ($LASTEXITCODE -ne 0) { throw "ELARA import failed after upgrade (exit code $LASTEXITCODE)" }
+
       - name: Test uninstall
         if: ${{ github.event.inputs.test_uninstall == 'true' || github.event_name != 'workflow_dispatch' }}
         env:
@@ -163,6 +187,17 @@ jobs:
             exit 1
           fi
           python -c "import elara; print('Import OK')"
+
+      - name: Test upgrade (idempotent installer rerun)
+        env:
+          ELARA_INSTALL_DIR: ${{ runner.temp }}/elara-test
+          ELARA_BIN_DIR: ${{ runner.temp }}/bin
+          ELARA_TEST_BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          bash install.sh --yes --skip-system-deps --skip-shell-rc --branch "$ELARA_TEST_BRANCH" --install-dir "$ELARA_INSTALL_DIR" --bin-dir "$ELARA_BIN_DIR"
+          source "$ELARA_INSTALL_DIR/.venv/bin/activate"
+          elara --help
+          python -c "import elara; print('Upgrade import OK')"
 
       - name: Test uninstall
         if: ${{ github.event.inputs.test_uninstall == 'true' || github.event_name != 'workflow_dispatch' }}
