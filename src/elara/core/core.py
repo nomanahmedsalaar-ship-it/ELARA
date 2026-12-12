@@ -478,11 +478,15 @@ class ElaraCore:
         content: str,
         memory_type: str = "long_term",
         category: str = "profile",
+        source: str = "conversation",
+        provenance: str = "explicit_user_statement",
     ) -> None:
         self.memory_writer.save(
             content=content,
             memory_type=memory_type,
             category=category,
+            source=source,
+            provenance=provenance,
         )
 
         self.logger.info(
