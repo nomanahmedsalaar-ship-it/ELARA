@@ -773,6 +773,16 @@ def clear_browser_session_cookie(response: Response, request: Request) -> None:
     )
 
 
+def require_member_identity(claims: dict[str, Any]) -> dict[str, Any]:
+    """Reject unlinked local guests from private member-data APIs."""
+    if claims.get("identity_type") == "guest":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="A verified Google account is required for private account data",
+        )
+    return claims
+
+
 def get_current_user(request: Request) -> dict[str, Any]:
     """Resolve and validate a browser cookie or API bearer JWT.
 
