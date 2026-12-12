@@ -234,11 +234,15 @@ def _get_or_create_google_user(email: str, name: str = "") -> dict[str, Any]:
         ).fetchone()
         if row is not None:
             connection.execute(
-                "UPDATE users SET google_verified=1 WHERE email=? COLLATE NOCASE",
+                "UPDATE users SET google_verified=1, "
+                "account_status=CASE WHEN account_status='pending' THEN 'approved' ELSE account_status END "
+                "WHERE email=? COLLATE NOCASE",
                 (normalized_email,),
             )
             user = dict(row)
             user["google_verified"] = 1
+            if user.get("account_status") == "pending":
+                user["account_status"] = "approved"
         else:
             count = connection.execute("SELECT COUNT(*) FROM users").fetchone()[0]
             user = {
