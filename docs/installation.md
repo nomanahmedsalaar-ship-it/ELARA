@@ -1,12 +1,12 @@
 # ELARA installation guide
 
-ELARA supports installation on Linux, macOS, and Windows. The current installer requires **Python 3.14.x** and **Git**.
+ELARA supports installation on Linux, macOS, and Windows. The application requires **Python 3.14.x** and **Git**; on Windows, the installer can install both automatically through WinGet.
 
 ## Requirements
 
 - Linux: a supported package manager (APT, DNF, Pacman, Zypper, or APK), Python 3.14.x, and Git.
 - macOS: Python 3.14.x and Git. Homebrew is used by the installer when system dependencies are requested.
-- Windows 10/11: Python 3.14.x and Git. The PowerShell installer can use WinGet to install missing dependencies when available.
+- Windows 10/11: WinGet is recommended for automatic installation of Git and Python 3.14.x. If both are already installed, the installer reuses them.
 
 Check the versions before installing:
 
@@ -46,17 +46,19 @@ If dependencies are already installed, add `--skip-system-deps`. The installer s
 
 ### Windows PowerShell
 
+Fresh Windows 10/11 par PowerShell mein sirf yeh command chalayein:
+
 ```powershell
-$installer = Join-Path $env:TEMP "elara-install.ps1"
-Invoke-WebRequest "https://raw.githubusercontent.com/nomanahmedsalaar-ship-it/ELARA/main/install.ps1" -OutFile $installer
-& $installer -Yes
+irm https://raw.githubusercontent.com/nomanahmedsalaar-ship-it/ELARA/main/install.ps1 | iex
 ```
 
-If Git and Python 3.14 are already installed, add `-SkipSystemDeps`.
+Installer missing Git aur Python 3.14.x ko WinGet se install karne ki koshish karega, current PowerShell session ka PATH refresh karega, phir ELARA aur uski Python dependencies install aur verify karega. Aap se installation ki confirmation li jayegi. Agar Git aur Python pehle se installed hain to installer unhein reuse karega.
+
+Agar WinGet Windows ke Lite/custom edition mein maujood nahi hai, installer required dependency aur uski wajah clearly batayega; aise system ke liye standalone bootstrap fallback abhi supported nahi hai.
 
 ## Verify
 
-Open a new terminal after installation if the installer updated PATH, then run:
+After installation, run the following in PowerShell (open a new terminal only if Windows does not pick up the updated PATH):
 
 ```text
 elara --help
@@ -65,7 +67,7 @@ elara status
 
 A new installation is not started or initialized yet. In that state, `elara status` may return exit code `2`; this is the expected fresh-install state, not an installer failure. The installer also verifies that the Python package can be imported.
 
-On Windows, use the `elara.cmd` launcher in the installer's bin directory, or open a new PowerShell window after PATH is updated.
+On Windows, use the `elara.cmd` launcher in the installer's bin directory. The installer also updates PATH in the current PowerShell session when possible.
 
 ## Optional components
 
