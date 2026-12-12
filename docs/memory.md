@@ -64,6 +64,12 @@ memory = LayeredMemory(workspace_path="/path/to/account-workspace")
 
 The default workspace argument is the current working directory. Production authenticated API code supplies the account-specific workspace explicitly; standalone callers should do the same if they need predictable storage.
 
+## User-controlled deletion
+
+Authenticated users can send `DELETE /v1/memory` to clear all personal memory in their own account workspace. The response reports how many entries were cleared from working, episodic, semantic, and user-approved memory.
+
+This operation does not delete tasks, conversation history, provider configuration, or memory-consent preferences. It does not affect another account. The endpoint derives the account only from the verified JWT subject; it does not accept an account ID from the request body or query string.
+
 ## Current limitations
 
 - Working, episodic, and semantic layers are currently process-memory structures, not durable stores.
