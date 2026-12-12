@@ -4,16 +4,19 @@
 
 **Execution policy:** Work milestone-by-milestone. A milestone is complete only when its acceptance criteria are covered by automated tests or documented manual verification. Keep changes committed on the active development branch.
 
-## Milestone 1 — Reliable foundation (in progress)
+## Milestone 1 — Reliable foundation (complete)
 
-- [ ] Linux, macOS, and Windows install, verify, upgrade, and uninstall paths.
-- [ ] Python/runtime version detection and clear dependency diagnostics.
-- [ ] Fresh installation reports a valid stopped/uninitialized status without treating it as an installer crash.
-- [ ] CLI output works on Windows terminals and UTF-8/ASCII environments.
-- [ ] Installer CI passes on all three operating systems, including strict exit-code checks.
-- [ ] Installation docs match actual supported behavior.
+- [x] Linux, macOS, and Windows install, verify, upgrade, and uninstall paths.
+- [x] Python/runtime version detection and clear dependency diagnostics.
+- [x] Fresh installation reports a valid stopped/uninitialized status without treating it as an installer crash.
+- [x] CLI output works on Windows terminals and UTF-8/ASCII environments.
+- [x] Installer CI passes on all three operating systems, including strict exit-code checks.
+- [x] Installation docs match actual supported behavior.
 
-**Exit gate:** all installer jobs pass; fresh install, CLI help/status/import, and uninstall are verified on Linux, macOS, and Windows.
+**Exit gate: PASSED.** Verified on 2026-12-12:
+- Installer CI run [#48937905847](https://github.com/nomanahmedsalaar-ship-it/ELARA/actions/runs/48937905847): Linux, macOS, Windows fresh install, CLI help/status/import, diagnostics, genuine previous-commit-to-current-branch upgrade, uninstall; script lint all passed.
+- Full Pytest run [#48937905834](https://github.com/nomanahmedsalaar-ship-it/ELARA/actions/runs/48937905834): 237/237 test files; 2,652 collected, 2,651 passed, 0 failed, 0 errors, 1 skipped; no missing reports. Includes the UTF-8/ASCII console encoding regression tests.
+- Core Runtime run [#48937905808](https://github.com/nomanahmedsalaar-ship-it/ELARA/actions/runs/48937905808): Ubuntu, Windows, and macOS jobs passed.
 
 ## Milestone 2 — Core assistant
 
