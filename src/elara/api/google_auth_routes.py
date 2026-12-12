@@ -259,7 +259,7 @@ def register_google_auth_routes(app: FastAPI) -> None:
 
         token = auth._create_access_token(email, user["role"])
         response = RedirectResponse("/ui/", status_code=303)
-        auth.set_browser_session_cookie(response, request, token)
+        auth.set_browser_session_cookie(response, request, token, samesite="lax")
         response.delete_cookie("elara_oauth_state", path="/v1/auth/google/callback")
         return response
 
