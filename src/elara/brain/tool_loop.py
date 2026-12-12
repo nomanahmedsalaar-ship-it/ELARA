@@ -230,14 +230,18 @@ class ToolCallingLoop:
                 response=response,
                 tool_calls=tool_calls,
             )
-    async def run_async(self, request: BrainRequest) -> ToolLoopResult:
+    async def run_async(
+        self,
+        request: BrainRequest,
+        cancel_event: threading.Event | None = None,
+    ) -> ToolLoopResult:
         """Run the safety-checked loop off the event loop with cooperative cancellation.
 
         Cancellation is observed between provider/tool operations. It cannot
         forcibly stop a synchronous provider request or tool already running,
         but it prevents the loop from starting its next operation.
         """
-        cancel_event = threading.Event()
+        cancel_event = cancel_event or threading.Event()
         worker = asyncio.create_task(asyncio.to_thread(self.run, request, cancel_event))
         try:
             return await worker
