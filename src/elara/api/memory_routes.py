@@ -12,7 +12,7 @@ from typing import Any
 from fastapi import FastAPI, Query, Request
 from pydantic import BaseModel
 
-from elara.api.auth_routes import get_current_user
+from elara.api.auth_routes import get_current_user, require_member_identity
 from elara.paths import get_data_dir
 from elara.memory import LayeredMemory, MemoryLayer
 
@@ -50,7 +50,7 @@ def get_memory(user_id: str) -> LayeredMemory:
 
 def _memory_for_request(request: Request) -> LayeredMemory:
     """Resolve memory strictly from the verified JWT subject."""
-    claims = get_current_user(request)
+    claims = require_member_identity(get_current_user(request))
     user_id = claims.get("sub")
     if not isinstance(user_id, str) or not user_id.strip():
         from fastapi import HTTPException, status
