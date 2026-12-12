@@ -82,3 +82,54 @@ def test_core_remembers_then_recalls_user_fact(tmp_path):
     )
 
     assert response.content == "Python"
+
+
+
+def test_authenticated_core_requires_explicit_memory_consent_to_save(tmp_path):
+    elara = ElaraCore(
+        brain=TestBrain(),
+        memory_path=tmp_path / "memories.json",
+    )
+    elara.require_memory_consent = True
+    elara.memory_consent_checker = lambda: False
+
+    response = elara.process(
+        "Remember that my favorite programming language is Python.",
+        authenticated_user_id="alice@example.test",
+    )
+
+    assert "memory is currently disabled" in response.content.lower()
+    assert elara.memory.all() == []
+
+
+def test_authenticated_core_saves_memory_after_explicit_consent(tmp_path):
+    elara = ElaraCore(
+        brain=TestBrain(),
+        memory_path=tmp_path / "memories.json",
+    )
+    elara.require_memory_consent = True
+    elara.memory_consent_checker = lambda: True
+
+    elara.process(
+        "Remember that my favorite programming language is Python.",
+        authenticated_user_id="alice@example.test",
+    )
+
+    assert len(elara.memory.all()) == 1
+
+
+def test_authenticated_core_does_not_recall_saved_memory_without_consent(tmp_path):
+    elara = ElaraCore(
+        brain=TestBrain(),
+        memory_path=tmp_path / "memories.json",
+    )
+    elara.memory_writer.save("User's favorite programming language is Python.")
+    elara.require_memory_consent = True
+    elara.memory_consent_checker = lambda: False
+
+    response = elara.process(
+        "What is my favorite programming language?",
+        authenticated_user_id="alice@example.test",
+    )
+
+    assert "memory is disabled" in response.content.lower()
