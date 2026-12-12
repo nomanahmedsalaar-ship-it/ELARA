@@ -4,6 +4,17 @@
 
 **Execution policy:** Work milestone-by-milestone. A milestone is complete only when its acceptance criteria are covered by automated tests or documented manual verification. Keep changes committed on the active development branch.
 
+
+## Household deployment target
+
+The first home deployment target is one ELARA server on the household HP Z440, accessed from phone and PC browsers over the same Wi-Fi. The agreed two-mode access model is documented in [Household Access Model](docs/architecture/HOUSEHOLD-ACCESS-MODEL.md):
+- First Google/Gmail account bootstraps as administrator; later family accounts are isolated members.
+- Same-Wi-Fi browsers may use a limited no-login household guest experience.
+- Gmail-linked members may explicitly opt in to their own WhatsApp connection.
+- Guest mode never exposes private chats, memories, Gmail, WhatsApp, provider credentials, or admin controls.
+- Proactive household content is shared-scope only; personal-data-derived content remains private unless explicitly shared.
+- Initial release is LAN-only; remote internet access requires a separate secure design.
+
 ## Milestone 1 — Reliable foundation (complete)
 
 - [x] Linux, macOS, and Windows install, verify, upgrade, and uninstall paths.
