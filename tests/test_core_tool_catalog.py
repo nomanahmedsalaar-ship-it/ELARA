@@ -9,7 +9,7 @@ def test_core_exposes_default_tool_catalog(tmp_path):
 
     tools = core.list_tools()
 
-    assert len(tools) == 51
+    assert len(tools) == 50
     assert {tool["name"] for tool in tools} == {
         "calculator",
         "terminal",
@@ -61,7 +61,6 @@ def test_core_exposes_default_tool_catalog(tmp_path):
         "manage_connections",
         "delegate_task",
         "clarify",
-        "memory",
     }
 
 
