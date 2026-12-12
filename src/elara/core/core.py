@@ -763,6 +763,19 @@ class ElaraCore:
                         if name:
                             return BrainResponse(content=f"Aapka naam {name} hai.", provider="memory")
                         return BrainResponse(content=f"Mujhe yaad hai: {facts[0]}", provider="memory")
+                    if "favorite programming language" in keyword.lower():
+                        import re
+                        for fact in facts:
+                            match = re.search(
+                                r"favorite programming language is\\s+([^.!?\\n]+)",
+                                fact,
+                                re.I,
+                            )
+                            if match:
+                                return BrainResponse(
+                                    content=match.group(1).strip(),
+                                    provider="memory",
+                                )
                     fact_text = "\n".join(facts)
                     return BrainResponse(content=fact_text, provider="memory")
                 return BrainResponse(content="I don't remember that yet. Tell me and I'll save it.", provider="memory")
