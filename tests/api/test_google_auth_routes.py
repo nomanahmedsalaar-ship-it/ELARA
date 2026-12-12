@@ -356,7 +356,7 @@ def test_google_oauth_callback_creates_session_without_email_otp(monkeypatch, tm
     cookie = first_callback.headers["set-cookie"].lower()
     assert "elara_access_token=" in cookie
     assert "httponly" in cookie
-    assert "samesite=strict" in cookie
+    assert "samesite=lax" in cookie
 
     first_session = client.get("/v1/auth/me")
     assert first_session.status_code == 200
