@@ -248,11 +248,12 @@ def test_revoke_memory_consent_erases_only_that_accounts_layer_and_persists(
         assert restored_alice._consents[layer].denied_at is not None
 
 
-def test_unlinked_guest_cannot_access_private_memory(monkeypatch):
-    monkeypatch.setattr(
-        memory_routes,
-        "get_current_user",
-        lambda _request: {"sub": "guest-123", "role": "reader", "identity_type": "guest"},
-    )
-    response = TestClient(app).get("/v1/memory/working")
+def test_unlinked_guest_cannot_access_private_memory(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_JWT_SECRET", "guest-memory-isolation-test-secret")
+    client = TestClient(app)
+    created = client.post("/v1/auth/guest")
+    assert created.status_code == 201
+
+    response = client.get("/v1/memory/working")
     assert response.status_code == 403
