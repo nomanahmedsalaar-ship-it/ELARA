@@ -115,6 +115,7 @@ def test_google_otp_links_guest_without_changing_data_owner_id(tmp_path, monkeyp
     guest = client.post("/v1/auth/guest")
     assert guest.status_code == 201
     guest_id = guest.json()["user_id"]
+    old_guest_token = client.cookies.get("elara_access_token")
 
     # Put existing account data under the guest's stable identity before linking.
     manager = AccountBackupManager(tmp_path)
@@ -130,6 +131,14 @@ def test_google_otp_links_guest_without_changing_data_owner_id(tmp_path, monkeyp
     )
     assert linked.status_code == 200
     assert linked.json()["email"] == "owner@example.com"
+
+    # Linking rotates the guest token version so a copied old guest cookie
+    # cannot continue accessing the now Google-linked private identity.
+    with pytest.raises(HTTPException) as revoked_guest:
+        auth_routes.validate_active_user_claims(
+            auth_routes._decode_access_token(old_guest_token)
+        )
+    assert revoked_guest.value.status_code == 401
 
     token = client.cookies.get("elara_access_token")
     claims = auth_routes.validate_active_user_claims(auth_routes._decode_access_token(token))
