@@ -1,3 +1,5 @@
+import asyncio
+
 from elara.brain import (
     BrainProvider,
     BrainRequest,
@@ -258,3 +260,32 @@ def test_loop_follow_up_requires_final_response_decision():
     assert "Tool result:" in follow_up
     assert "100" in follow_up
     assert "final response decision" in follow_up.lower()
+
+
+def test_async_loop_entry_point_preserves_tool_loop_behavior():
+    loop, brain = make_loop(
+        [
+            BrainResponse(
+                content=(
+                    '{"action":"tool",'
+                    '"tool":"calculator",'
+                    '"arguments":{"expression":"25 * 4"}}'
+                ),
+                provider="test",
+            ),
+            BrainResponse(
+                content='{"action":"response","message":"100"}',
+                provider="test",
+            ),
+        ]
+    )
+
+    result = asyncio.run(
+        loop.run_async(BrainRequest(message="Calculate 25 * 4"))
+    )
+
+    assert result.tool_calls == 1
+    assert result.response.content == '{"action":"response","message":"100"}'
+    assert len(brain.requests) == 2
+    assert "Tool result:" in brain.requests[1].message
+    assert "100" in brain.requests[1].message
