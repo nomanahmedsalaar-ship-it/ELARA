@@ -512,7 +512,7 @@ class ElaraCore:
             name = name_match.group(1)
             # Skip generic words that are not real names
             if name.lower() not in {"a", "the", "fine", "good", "sorry", "elara"}:
-                self.remember(f"User's name is {name}", category="profile")
+                self.remember(f"User's name is {name}", category="profile", provenance="inferred_from_user_message")
                 return
 
         pref_match = re.search(
@@ -522,7 +522,7 @@ class ElaraCore:
         )
         if pref_match:
             pref = pref_match.group(1).strip()
-            self.remember(f"User preference: {pref}", category="preferences")
+            self.remember(f"User preference: {pref}", category="preferences", provenance="inferred_from_user_message")
             return
 
     def list_tools(self) -> list[dict[str, Any]]:
