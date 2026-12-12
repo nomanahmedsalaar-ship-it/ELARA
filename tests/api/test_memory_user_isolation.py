@@ -135,3 +135,55 @@ def test_assistant_and_memory_api_share_the_same_account_store(tmp_path, monkeyp
 
     assert Path(settings.memory_path) == managed_memory.store.path
     assert settings.memory_path.endswith("data/memories.json")
+
+
+def test_clear_memory_api_only_clears_authenticated_account(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_JWT_SECRET", "memory-clear-test-secret")
+    memory_routes._layered_memories.clear()
+    monkeypatch.setattr(auth_routes, "_users_loaded", False)
+    monkeypatch.setattr(auth_routes, "_users", {})
+    _activate_test_user("alice@example.test", "reader")
+    _activate_test_user("bob@example.test", "reader")
+
+    alice = memory_routes.get_memory("alice@example.test")
+    bob = memory_routes.get_memory("bob@example.test")
+    for memory in (alice, bob):
+        memory.grant_consent(memory_routes.MemoryLayer.EPISODIC)
+        memory.grant_consent(memory_routes.MemoryLayer.SEMANTIC)
+        memory.grant_consent(memory_routes.MemoryLayer.USER_APPROVED)
+        memory.add_to_working("user", "private working note")
+        memory.record_episode("custom", "private episode")
+        memory.add_semantic("private semantic note")
+        memory.write_user_approved("private approved note")
+
+    client = TestClient(app)
+    unauthorized = client.delete("/v1/memory")
+    assert unauthorized.status_code == 401
+
+    token = _create_access_token("alice@example.test", "reader")
+    response = client.delete(
+        "/v1/memory",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "cleared": True,
+        "counts": {
+            "working": 1,
+            "episodic": 1,
+            "semantic": 1,
+            "user_approved": 1,
+        },
+    }
+    assert len(alice.working) == 0
+    assert len(alice.episodic) == 0
+    assert len(alice.semantic) == 0
+    assert alice.store.all() == []
+    assert alice.check_consent(memory_routes.MemoryLayer.USER_APPROVED)
+
+    assert len(bob.working) == 1
+    assert len(bob.episodic) == 1
+    assert len(bob.semantic) == 1
+    assert [item.content for item in bob.store.all()] == ["private approved note"]
