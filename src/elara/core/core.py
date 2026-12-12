@@ -96,7 +96,6 @@ from elara.tools import (
     ManageConnectionsTool,
     DelegateTaskTool,
     ClarifyTool,
-    MemoryTool,
     ToolSearchTool,
     ToolDescribeTool,
     ToolCallTool,
@@ -478,8 +477,10 @@ class ElaraCore:
 
     def _memory_access_allowed(self, authenticated_user_id: str | None) -> bool:
         """Fail closed for authenticated memory unless that account opted in."""
-        if not self.require_memory_consent or not authenticated_user_id:
+        if not self.require_memory_consent:
             return True
+        if not authenticated_user_id:
+            return False
         if self.memory_consent_checker is None:
             return False
         try:
