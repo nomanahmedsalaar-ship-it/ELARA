@@ -5,14 +5,14 @@ from __future__ import annotations
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from elara.api.auth_routes import get_current_user
+from elara.api.auth_routes import get_current_user, require_member_identity
 from elara.chat.repository import ConversationStore
 
 _store = ConversationStore()
 
 
 def _owner(request: Request) -> str:
-    claims = get_current_user(request)
+    claims = require_member_identity(get_current_user(request))
     subject = claims.get("sub") if isinstance(claims, dict) else None
     if not isinstance(subject, str) or not subject.strip():
         raise HTTPException(status_code=401, detail="Invalid authenticated identity")
