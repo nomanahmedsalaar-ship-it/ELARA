@@ -102,7 +102,7 @@ jobs:
             echo "Cannot test upgrade: branch has no previous commit"
             exit 1
           fi
-          git -C "$ELARA_UPGRADE_DIR" branch -f "$ELARA_TEST_BRANCH" "$previous_sha"
+          git -C "$ELARA_UPGRADE_DIR" reset --hard "$previous_sha"
           git -C "$ELARA_UPGRADE_DIR" checkout "$ELARA_TEST_BRANCH"
           test "$(git -C "$ELARA_UPGRADE_DIR" rev-parse HEAD)" = "$previous_sha"
           bash install.sh --yes --skip-system-deps --skip-shell-rc --branch "$ELARA_TEST_BRANCH" --install-dir "$ELARA_UPGRADE_DIR" --bin-dir "$ELARA_UPGRADE_BIN_DIR"
@@ -195,7 +195,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Could not prepare previous-version checkout." }
           $previousSha = (git -C $env:ELARA_UPGRADE_DIR rev-parse "origin/$env:ELARA_TEST_BRANCH^").Trim()
           if ($LASTEXITCODE -ne 0 -or -not $previousSha) { throw "Cannot test upgrade: branch has no previous commit." }
-          git -C $env:ELARA_UPGRADE_DIR branch -f $env:ELARA_TEST_BRANCH $previousSha
+          git -C $env:ELARA_UPGRADE_DIR reset --hard $previousSha
           if ($LASTEXITCODE -ne 0) { throw "Could not move checkout to previous commit." }
           git -C $env:ELARA_UPGRADE_DIR checkout $env:ELARA_TEST_BRANCH
           if ($LASTEXITCODE -ne 0) { throw "Could not checkout upgrade test branch." }
@@ -294,7 +294,7 @@ jobs:
             echo "Cannot test upgrade: branch has no previous commit"
             exit 1
           fi
-          git -C "$ELARA_UPGRADE_DIR" branch -f "$ELARA_TEST_BRANCH" "$previous_sha"
+          git -C "$ELARA_UPGRADE_DIR" reset --hard "$previous_sha"
           git -C "$ELARA_UPGRADE_DIR" checkout "$ELARA_TEST_BRANCH"
           test "$(git -C "$ELARA_UPGRADE_DIR" rev-parse HEAD)" = "$previous_sha"
           bash install.sh --yes --skip-system-deps --skip-shell-rc --branch "$ELARA_TEST_BRANCH" --install-dir "$ELARA_UPGRADE_DIR" --bin-dir "$ELARA_UPGRADE_BIN_DIR"
