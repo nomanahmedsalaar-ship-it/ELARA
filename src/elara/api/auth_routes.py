@@ -223,7 +223,7 @@ def _persist_user(user: dict[str, Any]) -> None:
         connection.close()
 
 def _get_or_create_google_user(email: str, name: str = "") -> dict[str, Any]:
-    """Create or mark an account as Google-verified after OAuth + OTP succeeds."""
+    """Create or mark an account as Google-verified after validated Google OAuth."""
     normalized_email = email.strip().lower()
     connection = _connect_users_db()
     try:
@@ -251,7 +251,7 @@ def _get_or_create_google_user(email: str, name: str = "") -> dict[str, Any]:
                 "role": "admin" if count == 0 else "reader",
                 "name": name.strip() or normalized_email.split("@")[0],
                 "created_at": datetime.now(timezone.utc).isoformat(),
-                "account_status": "approved" if count == 0 else "pending",
+                "account_status": "approved",
                 "google_verified": 1,
             }
             connection.execute(
