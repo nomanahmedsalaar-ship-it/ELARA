@@ -214,27 +214,52 @@ def register_google_auth_routes(app: FastAPI) -> None:
         if not email or identity.get("email_verified") not in {"true", True}:
             raise HTTPException(status_code=403, detail="A verified Google email is required")
 
-        _send_otp(email, (code := f"{secrets.randbelow(1_000_000):06d}"))
-        challenge_id = secrets.token_urlsafe(32)
-        salt = secrets.token_hex(16)
-        code_hash = hashlib.pbkdf2_hmac("sha256", code.encode(), salt.encode(), 200_000).hex()
-        connection = _db()
-        try:
-            connection.execute(
-                """INSERT INTO email_otps
-                   (challenge_id,email,code_salt,code_hash,expires_at)
-                   VALUES (?,?,?,?,?)""",
-                (hashlib.sha256(challenge_id.encode()).hexdigest(), email,
-                 salt, code_hash, int(time.time()) + 600),
-            )
-            connection.commit()
-        finally:
-            connection.close()
-        from urllib.parse import urlencode
-        response = RedirectResponse(
-            "/ui/?" + urlencode({"otp_challenge": challenge_id, "otp_email": email}),
-            status_code=303,
-        )
+        auth._ensure_users_loaded()
+        user = auth._get_or_create_google_user(email, email.split("@")[0])
+        if user.get("account_status", "approved") != "approved":
+            raise HTTPException(status_code=403, detail="This ELARA account is disabled or unavailable.")
+
+        # OAuth state is bound to this browser by the HttpOnly state cookie.
+        # Preserve an existing guest identity only when its signed session is valid.
+        guest_token = request.cookies.get("elara_access_token", "")
+        if guest_token:
+            try:
+                guest_claims = auth.validate_active_user_claims(
+                    auth._decode_access_token(guest_token)
+                )
+            except HTTPException:
+                guest_claims = None
+            if guest_claims and guest_claims.get("identity_type") == "guest":
+                guest_id = str(guest_claims["sub"])
+                link_connection = _db()
+                try:
+                    link_connection.execute("BEGIN IMMEDIATE")
+                    guest_row = link_connection.execute(
+                        "SELECT linked_google_email FROM guest_identities WHERE guest_id=?",
+                        (guest_id,),
+                    ).fetchone()
+                    if guest_row is None:
+                        raise HTTPException(status_code=401, detail="Guest identity no longer exists")
+                    linked_email = str(guest_row["linked_google_email"] or "").strip().lower()
+                    if linked_email and linked_email != email:
+                        raise HTTPException(status_code=409, detail="This guest identity is already linked to another Google account")
+                    try:
+                        link_connection.execute(
+                            "UPDATE guest_identities SET linked_google_email=? WHERE guest_id=? AND linked_google_email IS NULL",
+                            (email, guest_id),
+                        )
+                    except sqlite3.IntegrityError as exc:
+                        raise HTTPException(status_code=409, detail="This Google account is already linked to another ELARA identity") from exc
+                    link_connection.commit()
+                except Exception:
+                    link_connection.rollback()
+                    raise
+                finally:
+                    link_connection.close()
+
+        token = auth._create_access_token(email, user["role"])
+        response = RedirectResponse("/ui/", status_code=303)
+        auth.set_browser_session_cookie(response, request, token)
         response.delete_cookie("elara_oauth_state", path="/v1/auth/google/callback")
         return response
 
