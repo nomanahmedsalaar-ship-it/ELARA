@@ -12,6 +12,8 @@ class MemoryWriter:
         content: str,
         memory_type: str = "long_term",
         category: str = "profile",
+        source: str = "conversation",
+        provenance: str = "explicit_user_statement",
     ) -> None:
         normalized_content = content.strip()
 
@@ -31,5 +33,7 @@ class MemoryWriter:
                     content=normalized_content,
                     memory_type=memory_type,
                     category=category,
+                    source=source,
+                    provenance=provenance,
                 )
             )
