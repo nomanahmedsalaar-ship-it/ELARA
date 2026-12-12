@@ -3,7 +3,7 @@ from elara.bootstrap.controller import BootstrapController
 from elara.bootstrap.startup import BootstrapStartup
 from pathlib import Path
 from dataclasses import replace
-from typing import Any
+from typing import Any, Callable
 
 from elara.agents import Agent, AgentOrchestrator, AgentRegistry
 from elara.agents.runtime import AgentRuntime
@@ -167,6 +167,10 @@ class ElaraCore:
         self.memory = memory or MemoryStore(
             path=memory_path or self.settings.memory_path
         )
+        # Authenticated API cores set this callback to the account's persisted
+        # USER_APPROVED consent. Standalone/local cores retain legacy behavior.
+        self.memory_consent_checker: Callable[[], bool] | None = None
+        self.require_memory_consent = False
 
         self.memory_retriever = memory_retriever or MemoryRetriever(self.memory)
 
@@ -397,7 +401,6 @@ class ElaraCore:
         registry.register(ManageConnectionsTool(workspace=Path.cwd()))
         registry.register(DelegateTaskTool(workspace=Path.cwd()))
         registry.register(ClarifyTool(workspace=Path.cwd()))
-        registry.register(MemoryTool(workspace=Path.cwd()))
         registry.register(SkillsListTool())
         registry.register(SkillViewTool())
         registry.register(SkillManageTool())
@@ -473,6 +476,18 @@ class ElaraCore:
         self.state_manager.set_offline()
         self.logger.info("ELARA OFFLINE")
 
+    def _memory_access_allowed(self, authenticated_user_id: str | None) -> bool:
+        """Fail closed for authenticated memory unless that account opted in."""
+        if not self.require_memory_consent or not authenticated_user_id:
+            return True
+        if self.memory_consent_checker is None:
+            return False
+        try:
+            return bool(self.memory_consent_checker())
+        except Exception:
+            self.logger.exception("Unable to verify account memory consent")
+            return False
+
     def remember(
         self,
         content: str,
@@ -480,7 +495,10 @@ class ElaraCore:
         category: str = "profile",
         source: str = "conversation",
         provenance: str = "explicit_user_statement",
-    ) -> None:
+        authenticated_user_id: str | None = None,
+    ) -> bool:
+        if not self._memory_access_allowed(authenticated_user_id):
+            return False
         self.memory_writer.save(
             content=content,
             memory_type=memory_type,
@@ -494,6 +512,7 @@ class ElaraCore:
             memory_type,
             category,
         )
+        return True
 
     def auto_remember(self, user_msg: str, assistant_reply: str = "") -> None:
         """Best-effort extraction of simple facts from a conversation turn.
@@ -670,13 +689,23 @@ class ElaraCore:
 
             return self._execution_response(result)
 
+        memory_access_allowed = self._memory_access_allowed(authenticated_user_id)
         memory_intent = self.memory_intent_detector.detect(message)
 
         if memory_intent is not None:
+            if not memory_access_allowed:
+                return BrainResponse(
+                    content=(
+                        "Saved memory is currently disabled. Enable the "
+                        "User-approved memory setting before asking ELARA to remember this."
+                    ),
+                    provider="memory",
+                )
             self.remember(
                 memory_intent.content,
                 memory_type=memory_intent.memory_type,
                 category=memory_intent.category,
+                authenticated_user_id=authenticated_user_id,
             )
 
             request = self.context_engine.build_request(
@@ -704,6 +733,11 @@ class ElaraCore:
         recall_intent = self.memory_recall_detector.detect(message)
 
         if recall_intent is not None:
+            if not memory_access_allowed:
+                return BrainResponse(
+                    content="Saved memory is disabled for this account. No personal memory was accessed.",
+                    provider="memory",
+                )
             if recall_intent.kind.startswith("fact:"):
                 keyword = recall_intent.kind.split(":", 1)[1]
                 results = self.memory_retriever.search(keyword)
@@ -740,7 +774,9 @@ class ElaraCore:
 
         query_intent = self.memory_query_intent_detector.detect(message)
 
-        if query_intent is not None:
+        if not memory_access_allowed:
+            memories = []
+        elif query_intent is not None:
             memories = self.memory_retriever.search_by_intent(query_intent)
         else:
             memories = self.memory_retriever.search(message)
