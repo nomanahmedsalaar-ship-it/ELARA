@@ -107,6 +107,11 @@ class ClearMemoryResponse(BaseModel):
     counts: dict[str, int]
 
 
+class RevokeMemoryConsentResponse(BaseModel):
+    revoked: bool
+    layer: str
+
+
 def register_routes(app: FastAPI) -> None:
     """Register authenticated memory management routes."""
 
@@ -119,6 +124,19 @@ def register_routes(app: FastAPI) -> None:
         mem = _memory_for_request(request)
         counts = mem.clear_all()
         return ClearMemoryResponse(cleared=True, counts=counts)
+
+    @app.delete(
+        "/v1/memory/consent/{layer}",
+        response_model=RevokeMemoryConsentResponse,
+    )
+    def revoke_memory_consent(
+        request: Request,
+        layer: MemoryLayer,
+    ) -> RevokeMemoryConsentResponse:
+        """Revoke consent and erase existing data in that memory layer."""
+        mem = _memory_for_request(request)
+        mem.revoke_consent(layer)
+        return RevokeMemoryConsentResponse(revoked=True, layer=layer.value)
 
     @app.get("/v1/memory/layers", response_model=MemoryLayersResponse)
     def list_memory_layers(request: Request) -> MemoryLayersResponse:
