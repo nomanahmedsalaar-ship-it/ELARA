@@ -171,6 +171,9 @@ def register_google_auth_routes(app: FastAPI) -> None:
             raise HTTPException(status_code=400, detail="OAuth state does not match this browser session")
         connection = _db()
         try:
+            # Serialize state consumption so concurrent callbacks cannot both
+            # validate the same one-time OAuth state.
+            connection.execute("BEGIN IMMEDIATE")
             row = connection.execute(
                 "SELECT nonce_hash, expires_at FROM oauth_states WHERE state_hash=?",
                 (state_hash,),
@@ -178,8 +181,16 @@ def register_google_auth_routes(app: FastAPI) -> None:
             if row is None or row["expires_at"] < int(time.time()):
                 raise HTTPException(status_code=400, detail="Invalid or expired OAuth state")
             expected_nonce_hash = str(row["nonce_hash"] or "")
-            connection.execute("DELETE FROM oauth_states WHERE state_hash=?", (state_hash,))
+            consumed = connection.execute(
+                "DELETE FROM oauth_states WHERE state_hash=?",
+                (state_hash,),
+            )
+            if consumed.rowcount != 1:
+                raise HTTPException(status_code=400, detail="Invalid or expired OAuth state")
             connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
         finally:
             connection.close()
 
