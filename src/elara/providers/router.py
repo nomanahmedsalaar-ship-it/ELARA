@@ -1,3 +1,6 @@
+import asyncio
+from collections.abc import AsyncIterator
+
 from elara.brain import BrainProvider, BrainRequest, BrainResponse
 
 
@@ -69,11 +72,11 @@ class AIProviderRouter(BrainProvider):
     def providers(self) -> list[str]:
         return sorted(self._providers)
 
-    def generate(
+    def _select_provider(
         self,
         request: BrainRequest,
-        provider: str | None = None,
-    ) -> BrainResponse:
+        provider: str | None,
+    ) -> str:
         provider_name = (
             provider.strip().lower()
             if provider is not None
@@ -82,9 +85,16 @@ class AIProviderRouter(BrainProvider):
                 self._default_provider,
             )
         )
-
         if not provider_name:
             raise ValueError("No AI provider selected")
+        return provider_name
+
+    def generate(
+        self,
+        request: BrainRequest,
+        provider: str | None = None,
+    ) -> BrainResponse:
+        provider_name = self._select_provider(request, provider)
 
         try:
             response = self.get(provider_name).generate(request)
@@ -99,3 +109,45 @@ class AIProviderRouter(BrainProvider):
             response = self.get(fallback_name).generate(request)
 
         return response
+
+    async def generate_stream(
+        self,
+        request: BrainRequest,
+        provider: str | None = None,
+        cancel_event: asyncio.Event | None = None,
+    ) -> AsyncIterator[str]:
+        """Stream from the selected provider with safe pre-output fallback.
+
+        A fallback is attempted only when the selected provider fails before
+        emitting any content. Once a chunk has reached the caller, switching
+        providers could duplicate or corrupt the assistant response.
+        """
+        provider_name = self._select_provider(request, provider)
+        selected = self.get(provider_name)
+        fallback_name = self._fallback_providers.get(
+            request.task_type.strip().lower()
+        )
+        emitted = False
+
+        try:
+            async for chunk in selected.generate_stream(request, cancel_event):
+                if cancel_event is not None and cancel_event.is_set():
+                    raise asyncio.CancelledError
+                if not isinstance(chunk, str):
+                    raise TypeError("Provider stream chunks must be strings")
+                if chunk:
+                    emitted = True
+                    yield chunk
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            if provider is not None or fallback_name is None or emitted:
+                raise
+            fallback = self.get(fallback_name)
+            async for chunk in fallback.generate_stream(request, cancel_event):
+                if cancel_event is not None and cancel_event.is_set():
+                    raise asyncio.CancelledError
+                if not isinstance(chunk, str):
+                    raise TypeError("Provider stream chunks must be strings")
+                if chunk:
+                    yield chunk
