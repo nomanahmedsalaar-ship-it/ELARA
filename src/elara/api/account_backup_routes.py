@@ -30,7 +30,7 @@ def register_routes(app: FastAPI) -> None:
 
     @app.post("/v1/account/backup")
     def create_account_backup(request: Request, body: BackupCreateRequest) -> Response:
-        claims = get_current_user(request)
+        claims = require_member_identity(get_current_user(request))
         try:
             archive = _manager().create_backup(str(claims["sub"]), body.passphrase)
         except AccountBackupError as exc:
@@ -45,7 +45,7 @@ def register_routes(app: FastAPI) -> None:
 
     @app.post("/v1/account/backup/restore")
     async def restore_account_backup(request: Request) -> dict:
-        claims = get_current_user(request)
+        claims = require_member_identity(get_current_user(request))
         passphrase = request.headers.get("X-Backup-Passphrase", "")
         if len(passphrase) < 12 or len(passphrase) > 1024:
             raise HTTPException(status_code=422, detail="A backup passphrase of 12 to 1024 characters is required")
