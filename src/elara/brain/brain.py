@@ -1,5 +1,6 @@
+import asyncio
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, AsyncIterator
 
 if TYPE_CHECKING:
     from elara.execution.feedback import ExecutionFeedback
@@ -32,3 +33,26 @@ class BrainResponse:
 class BrainProvider:
     def generate(self, request: BrainRequest) -> BrainResponse:
         raise NotImplementedError
+
+    async def generate_stream(
+        self,
+        request: BrainRequest,
+        cancel_event: asyncio.Event | None = None,
+    ) -> AsyncIterator[str]:
+        """Compatibility stream for legacy providers.
+
+        Providers should override this method to yield native incremental
+        chunks. The default keeps existing providers and integrations working
+        by running their synchronous generate method off the event loop and
+        emitting its completed response as one chunk.
+        """
+        if cancel_event is not None and cancel_event.is_set():
+            raise asyncio.CancelledError
+
+        response = await asyncio.to_thread(self.generate, request)
+
+        if cancel_event is not None and cancel_event.is_set():
+            raise asyncio.CancelledError
+
+        if response.content:
+            yield response.content
