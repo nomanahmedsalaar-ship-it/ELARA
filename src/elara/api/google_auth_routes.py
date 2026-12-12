@@ -65,7 +65,7 @@ def _db() -> sqlite3.Connection:
     connection = auth._connect_users_db()
     connection.execute(
         """CREATE TABLE IF NOT EXISTS oauth_states (
-            state_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL
+            state_hash TEXT PRIMARY KEY, nonce_hash TEXT NOT NULL DEFAULT '', expires_at INTEGER NOT NULL
         )"""
     )
     connection.execute(
@@ -76,6 +76,9 @@ def _db() -> sqlite3.Connection:
             consumed INTEGER NOT NULL DEFAULT 0
         )"""
     )
+    columns = {row["name"] for row in connection.execute("PRAGMA table_info(oauth_states)").fetchall()}
+    if "nonce_hash" not in columns:
+        connection.execute("ALTER TABLE oauth_states ADD COLUMN nonce_hash TEXT NOT NULL DEFAULT ''")
     connection.commit()
     return connection
 
@@ -115,11 +118,16 @@ def register_google_auth_routes(app: FastAPI) -> None:
         client_id = _required_env("ELARA_GOOGLE_CLIENT_ID")
         redirect_uri = _required_env("ELARA_GOOGLE_REDIRECT_URI")
         state = secrets.token_urlsafe(32)
+        nonce = secrets.token_urlsafe(32)
         connection = _db()
         try:
             connection.execute(
-                "INSERT INTO oauth_states(state_hash, expires_at) VALUES (?, ?)",
-                (hashlib.sha256(state.encode()).hexdigest(), int(time.time()) + 600),
+                "INSERT INTO oauth_states(state_hash, nonce_hash, expires_at) VALUES (?, ?, ?)",
+                (
+                    hashlib.sha256(state.encode()).hexdigest(),
+                    hashlib.sha256(nonce.encode()).hexdigest(),
+                    int(time.time()) + 600,
+                ),
             )
             connection.commit()
         finally:
@@ -130,6 +138,7 @@ def register_google_auth_routes(app: FastAPI) -> None:
             "response_type": "code",
             "scope": "openid email profile",
             "state": state,
+            "nonce": nonce,
             "prompt": "select_account",
         })
         response = RedirectResponse(
@@ -163,11 +172,12 @@ def register_google_auth_routes(app: FastAPI) -> None:
         connection = _db()
         try:
             row = connection.execute(
-                "SELECT expires_at FROM oauth_states WHERE state_hash=?",
+                "SELECT nonce_hash, expires_at FROM oauth_states WHERE state_hash=?",
                 (state_hash,),
             ).fetchone()
             if row is None or row["expires_at"] < int(time.time()):
                 raise HTTPException(status_code=400, detail="Invalid or expired OAuth state")
+            expected_nonce_hash = str(row["nonce_hash"] or "")
             connection.execute("DELETE FROM oauth_states WHERE state_hash=?", (state_hash,))
             connection.commit()
         finally:
@@ -203,6 +213,16 @@ def register_google_auth_routes(app: FastAPI) -> None:
 
         if identity.get("aud") != client_id:
             raise HTTPException(status_code=401, detail="Google token audience mismatch")
+        returned_nonce = str(identity.get("nonce", ""))
+        if (
+            not expected_nonce_hash
+            or not returned_nonce
+            or not hmac.compare_digest(
+                expected_nonce_hash,
+                hashlib.sha256(returned_nonce.encode()).hexdigest(),
+            )
+        ):
+            raise HTTPException(status_code=401, detail="Google token nonce mismatch")
         if identity.get("iss") not in {"accounts.google.com", "https://accounts.google.com"}:
             raise HTTPException(status_code=401, detail="Invalid Google token issuer")
         try:
