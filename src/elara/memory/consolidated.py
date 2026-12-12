@@ -413,41 +413,40 @@ class LayeredMemory:
     def consolidate(self) -> dict[str, int]:
         """
         Consolidate episodic memories into semantic memory.
-        Summarizes recent task executions into semantic entries.
+        Revocation and consolidation are serialized so a completed
+        revocation cannot be followed by a late semantic write.
         """
-        if not self.check_consent(MemoryLayer.SEMANTIC) or not self.check_consent(MemoryLayer.EPISODIC):
-            return {"consolidated": 0, "skipped": 1}
+        with self._lock:
+            if not self.check_consent(MemoryLayer.SEMANTIC) or not self.check_consent(MemoryLayer.EPISODIC):
+                return {"consolidated": 0, "skipped": 1}
 
-        # Get recent completed tasks
-        episodes = self.episodic.get_events(
-            event_type="task_completed",
-            limit=50,
-        )
+            episodes = self.episodic.get_events(
+                event_type="task_completed",
+                limit=50,
+            )
 
-        consolidated = 0
-        for ep in episodes:
-            meta = ep.get("metadata", {})
-            if not meta.get("consolidated", False):
-                # Create semantic entry from task completion
-                content = f"Task completed: {ep['description']}"
-                if ep.get("metadata", {}).get("result"):
-                    content += f" Result: {ep['metadata']['result']}"
+            consolidated = 0
+            for ep in episodes:
+                meta = ep.get("metadata", {})
+                if not meta.get("consolidated", False):
+                    content = f"Task completed: {ep['description']}"
+                    if ep.get("metadata", {}).get("result"):
+                        content += f" Result: {ep['metadata']['result']}"
 
-                self.semantic.add(
-                    content=content,
-                    metadata={
-                        "source": "consolidation",
-                        "original_event_id": ep["id"],
-                        "task_id": ep.get("related_task_id"),
-                    },
-                    source_memory_id=ep.get("related_task_id"),
-                )
-                # Mark as consolidated
-                ep["metadata"]["consolidated"] = True
-                consolidated += 1
+                    self.semantic.add(
+                        content=content,
+                        metadata={
+                            "source": "consolidation",
+                            "original_event_id": ep["id"],
+                            "task_id": ep.get("related_task_id"),
+                        },
+                        source_memory_id=ep.get("related_task_id"),
+                    )
+                    ep["metadata"]["consolidated"] = True
+                    consolidated += 1
 
-        self._last_consolidation = datetime.now(timezone.utc)
-        return {"consolidated": consolidated}
+            self._last_consolidation = datetime.now(timezone.utc)
+            return {"consolidated": consolidated}
 
     def auto_consolidate_if_needed(self) -> dict[str, int]:
         """Run consolidation if interval has passed."""
