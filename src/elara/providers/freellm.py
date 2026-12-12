@@ -101,25 +101,25 @@ class FreeLLMAPIProvider(BrainProvider):
 
         if request.identity_context:
             system_sections.append(
-                "ELARA IDENTITY:\\n"
+                "ELARA IDENTITY:\n"
                 f"{request.identity_context}"
             )
 
         if request.personality_context:
             system_sections.append(
-                "ELARA PERSONALITY:\\n"
+                "ELARA PERSONALITY:\n"
                 f"{request.personality_context}"
             )
 
         if request.state_context:
             system_sections.append(
-                "ELARA STATE:\\n"
+                "ELARA STATE:\n"
                 f"{request.state_context}"
             )
 
         if request.execution_feedback is not None:
             system_sections.append(
-                "EXECUTION FEEDBACK:\\n"
+                "EXECUTION FEEDBACK:\n"
                 f"{request.execution_feedback.format()}"
             )
 
@@ -128,26 +128,26 @@ class FreeLLMAPIProvider(BrainProvider):
 
         if request.memory_context:
             system_sections.append(
-                "Relevant memory:\\n"
+                "Relevant memory:\n"
                 f"{request.memory_context}"
             )
 
         if request.tool_context:
             system_sections.append(
-                "Available tools:\\n"
+                "Available tools:\n"
                 f"{request.tool_context}"
             )
 
         system_sections.append(
-            "Response language rule:\\n"
-            "Reply in concise Roman Urdu using Latin script.\\n"
-            "Preserve code, commands, file paths and JSON exactly.\\n"
+            "Response language rule:\n"
+            "Reply in concise Roman Urdu using Latin script.\n"
+            "Preserve code, commands, file paths and JSON exactly.\n"
             "If the user explicitly requests an exact reply, output ONLY "
             "the exact requested text. Do not translate, explain, modify, "
             "or add anything."
         )
 
-        system_content = "\\n\\n".join(system_sections)
+        system_content = "\n\n".join(system_sections)
         messages.append({"role": "system", "content": system_content})
 
         if request.conversation_history:
