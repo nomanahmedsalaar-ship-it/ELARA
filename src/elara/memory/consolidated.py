@@ -154,8 +154,12 @@ class LayeredMemory:
     # ==================== WORKING MEMORY ====================
 
     def add_to_working(self, role: str, content: str, metadata: dict | None = None) -> None:
-        """Add to working memory (always allowed - in-context only)."""
-        self.working.add(role, content, metadata)
+        """Add transient context unless the user has explicitly revoked it."""
+        with self._lock:
+            consent = self._consents[MemoryLayer.WORKING]
+            if consent.status == ConsentStatus.DENIED:
+                return
+            self.working.add(role, content, metadata)
 
     def get_working_context(self) -> str:
         return self.working.to_context_string()
