@@ -20,11 +20,11 @@ class Memory:
     content: str
     memory_type: str = "long_term"
     category: str = "profile"
-    source: str = "unknown"
-    provenance: str = "legacy_or_unspecified"
     created_at: datetime = field(
         default_factory=lambda: datetime.now(timezone.utc)
     )
+    source: str = "unknown"
+    provenance: str = "legacy_or_unspecified"
 
 
 class MemoryStore:
