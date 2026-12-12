@@ -7,6 +7,7 @@ from elara.brain import (
     BrainResponse,
     ToolCallingLoop,
 )
+from elara.brain.tool_loop import ToolLoopCancelled
 from elara.tools import (
     ToolDecisionService,
     ToolDecisionRunner,
