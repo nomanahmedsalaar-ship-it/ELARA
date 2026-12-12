@@ -189,6 +189,7 @@ async def test_dev_bypass_is_localhost_only_and_requires_explicit_flag() -> None
 async def test_public_auth_allowlist_is_exact_not_a_broad_prefix() -> None:
     for path in (
         "/health",
+        "/onboarding/",
         "/v1/auth/login",
         "/v1/auth/register",
         "/v1/auth/change-password",
