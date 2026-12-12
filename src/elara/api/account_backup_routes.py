@@ -5,7 +5,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from elara.api.auth_routes import get_current_user
+from elara.api.auth_routes import get_current_user, require_member_identity
 from elara.security.account_backup import AccountBackupError, AccountBackupManager
 
 _MAX_UPLOAD_BYTES = 512 * 1024 * 1024 + 128
@@ -22,7 +22,7 @@ def _manager() -> AccountBackupManager:
 def register_routes(app: FastAPI) -> None:
     @app.get("/v1/account/backup/inventory")
     def account_backup_inventory(request: Request) -> dict:
-        claims = get_current_user(request)
+        claims = require_member_identity(get_current_user(request))
         try:
             return _manager().inventory(str(claims["sub"]))
         except (ValueError, OSError) as exc:
