@@ -9,7 +9,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, Query, Request
+from fastapi import FastAPI, Query, Request, HTTPException
 from pydantic import BaseModel
 
 from elara.api.auth_routes import get_current_user, require_member_identity
@@ -112,6 +112,11 @@ class RevokeMemoryConsentResponse(BaseModel):
     layer: str
 
 
+class GrantMemoryConsentResponse(BaseModel):
+    granted: bool
+    layer: str
+
+
 def register_routes(app: FastAPI) -> None:
     """Register authenticated memory management routes."""
 
@@ -124,6 +129,24 @@ def register_routes(app: FastAPI) -> None:
         mem = _memory_for_request(request)
         counts = mem.clear_all()
         return ClearMemoryResponse(cleared=True, counts=counts)
+
+    @app.post(
+        "/v1/memory/consent/{layer}",
+        response_model=GrantMemoryConsentResponse,
+    )
+    def grant_memory_consent(
+        request: Request,
+        layer: MemoryLayer,
+    ) -> GrantMemoryConsentResponse:
+        """Explicitly enable one account's memory layer."""
+        if layer == MemoryLayer.TASK:
+            raise HTTPException(
+                status_code=422,
+                detail="Task records are operational data, not a consent-managed memory layer",
+            )
+        mem = _memory_for_request(request)
+        mem.grant_consent(layer)
+        return GrantMemoryConsentResponse(granted=True, layer=layer.value)
 
     @app.delete(
         "/v1/memory/consent/{layer}",
