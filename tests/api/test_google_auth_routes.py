@@ -334,6 +334,7 @@ def test_google_oauth_callback_creates_session_without_email_otp(monkeypatch, tm
     monkeypatch.setattr(requests, "get", fake_identity)
 
     app = FastAPI()
+    auth.register_routes(app)
     register_google_auth_routes(app)
     client = TestClient(app, base_url="https://elara.example.test", follow_redirects=False)
 
