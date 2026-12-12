@@ -89,16 +89,32 @@ jobs:
           print("Doctor diagnostics OK on Linux")
           PY
 
-      - name: Test upgrade (idempotent installer rerun)
+      - name: Test upgrade (previous commit to current branch)
         env:
-          ELARA_INSTALL_DIR: ${{ runner.temp }}/elara-test
-          ELARA_BIN_DIR: ${{ runner.temp }}/bin
+          ELARA_UPGRADE_DIR: ${{ runner.temp }}/elara-upgrade
+          ELARA_UPGRADE_BIN_DIR: ${{ runner.temp }}/bin-upgrade
           ELARA_TEST_BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
-          bash install.sh --yes --skip-system-deps --skip-shell-rc --branch "$ELARA_TEST_BRANCH" --install-dir "$ELARA_INSTALL_DIR" --bin-dir "$ELARA_BIN_DIR"
-          source "$ELARA_INSTALL_DIR/.venv/bin/activate"
+          rm -rf "$ELARA_UPGRADE_DIR" "$ELARA_UPGRADE_BIN_DIR"
+          git clone --branch "$ELARA_TEST_BRANCH" "https://github.com/nomanahmedsalaar-ship-it/ELARA.git" "$ELARA_UPGRADE_DIR"
+          previous_sha="$(git -C "$ELARA_UPGRADE_DIR" rev-parse "origin/$ELARA_TEST_BRANCH^")"
+          if [[ -z "$previous_sha" ]]; then
+            echo "Cannot test upgrade: branch has no previous commit"
+            exit 1
+          fi
+          git -C "$ELARA_UPGRADE_DIR" branch -f "$ELARA_TEST_BRANCH" "$previous_sha"
+          git -C "$ELARA_UPGRADE_DIR" checkout "$ELARA_TEST_BRANCH"
+          test "$(git -C "$ELARA_UPGRADE_DIR" rev-parse HEAD)" = "$previous_sha"
+          bash install.sh --yes --skip-system-deps --skip-shell-rc --branch "$ELARA_TEST_BRANCH" --install-dir "$ELARA_UPGRADE_DIR" --bin-dir "$ELARA_UPGRADE_BIN_DIR"
+          installed_sha="$(git -C "$ELARA_UPGRADE_DIR" rev-parse HEAD)"
+          target_sha="$(git -C "$ELARA_UPGRADE_DIR" rev-parse "origin/$ELARA_TEST_BRANCH")"
+          if [[ "$installed_sha" != "$target_sha" || "$installed_sha" == "$previous_sha" ]]; then
+            echo "Upgrade did not advance to the current branch tip (previous=$previous_sha installed=$installed_sha target=$target_sha)"
+            exit 1
+          fi
+          source "$ELARA_UPGRADE_DIR/.venv/bin/activate"
           elara --help
-          python -c "import elara; print('Upgrade import OK')"
+          python -c "import elara; print('Version-to-version upgrade import OK')"
 
       - name: Test uninstall
         if: ${{ github.event.inputs.test_uninstall == 'true' || github.event_name != 'workflow_dispatch' }}
@@ -166,18 +182,36 @@ jobs:
           # Doctor may return 1 for non-blocking warnings; validation above accepts that.
           $global:LASTEXITCODE = 0
 
-      - name: Test upgrade (idempotent installer rerun)
+      - name: Test upgrade (previous commit to current branch)
         env:
-          ELARA_INSTALL_DIR: ${{ runner.temp }}\elara-test
-          ELARA_BIN_DIR: ${{ runner.temp }}\bin
+          ELARA_UPGRADE_DIR: ${{ runner.temp }}\elara-upgrade
+          ELARA_UPGRADE_BIN_DIR: ${{ runner.temp }}\bin-upgrade
           ELARA_TEST_BRANCH: ${{ github.head_ref || github.ref_name }}
         shell: pwsh
         run: |
-          .\install.ps1 -Yes -Branch $env:ELARA_TEST_BRANCH -InstallDir $env:ELARA_INSTALL_DIR -BinDir $env:ELARA_BIN_DIR
-          & "$env:ELARA_BIN_DIR\elara.cmd" --help
-          if ($LASTEXITCODE -ne 0) { throw "ELARA help failed after upgrade (exit code $LASTEXITCODE)" }
-          & "$env:ELARA_INSTALL_DIR\.venv\Scripts\python.exe" -c "import elara; print('Upgrade import OK')"
-          if ($LASTEXITCODE -ne 0) { throw "ELARA import failed after upgrade (exit code $LASTEXITCODE)" }
+          if (Test-Path $env:ELARA_UPGRADE_DIR) { Remove-Item -Recurse -Force $env:ELARA_UPGRADE_DIR }
+          if (Test-Path $env:ELARA_UPGRADE_BIN_DIR) { Remove-Item -Recurse -Force $env:ELARA_UPGRADE_BIN_DIR }
+          git clone --branch $env:ELARA_TEST_BRANCH "https://github.com/nomanahmedsalaar-ship-it/ELARA.git" $env:ELARA_UPGRADE_DIR
+          if ($LASTEXITCODE -ne 0) { throw "Could not prepare previous-version checkout." }
+          $previousSha = (git -C $env:ELARA_UPGRADE_DIR rev-parse "origin/$env:ELARA_TEST_BRANCH^").Trim()
+          if ($LASTEXITCODE -ne 0 -or -not $previousSha) { throw "Cannot test upgrade: branch has no previous commit." }
+          git -C $env:ELARA_UPGRADE_DIR branch -f $env:ELARA_TEST_BRANCH $previousSha
+          if ($LASTEXITCODE -ne 0) { throw "Could not move checkout to previous commit." }
+          git -C $env:ELARA_UPGRADE_DIR checkout $env:ELARA_TEST_BRANCH
+          if ($LASTEXITCODE -ne 0) { throw "Could not checkout upgrade test branch." }
+          $startingSha = (git -C $env:ELARA_UPGRADE_DIR rev-parse HEAD).Trim()
+          if ($startingSha -ne $previousSha) { throw "Upgrade fixture is not on the previous commit." }
+          .\install.ps1 -Yes -Branch $env:ELARA_TEST_BRANCH -InstallDir $env:ELARA_UPGRADE_DIR -BinDir $env:ELARA_UPGRADE_BIN_DIR
+          if ($LASTEXITCODE -ne 0) { throw "Installer failed during version-to-version upgrade." }
+          $installedSha = (git -C $env:ELARA_UPGRADE_DIR rev-parse HEAD).Trim()
+          $targetSha = (git -C $env:ELARA_UPGRADE_DIR rev-parse "origin/$env:ELARA_TEST_BRANCH").Trim()
+          if ($installedSha -ne $targetSha -or $installedSha -eq $previousSha) {
+            throw "Upgrade did not advance to current branch tip (previous=$previousSha installed=$installedSha target=$targetSha)."
+          }
+          & "$env:ELARA_UPGRADE_DIR\.venv\Scripts\elara.exe" --help
+          if ($LASTEXITCODE -ne 0) { throw "ELARA help failed after upgrade." }
+          & "$env:ELARA_UPGRADE_DIR\.venv\Scripts\python.exe" -c "import elara; print('Version-to-version upgrade import OK')"
+          if ($LASTEXITCODE -ne 0) { throw "ELARA import failed after upgrade." }
 
       - name: Test uninstall
         if: ${{ github.event.inputs.test_uninstall == 'true' || github.event_name != 'workflow_dispatch' }}
