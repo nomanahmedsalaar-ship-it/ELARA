@@ -162,7 +162,10 @@ class LayeredMemory:
             self.working.add(role, content, metadata)
 
     def get_working_context(self) -> str:
-        return self.working.to_context_string()
+        with self._lock:
+            if not self.check_consent(MemoryLayer.WORKING):
+                return ""
+            return self.working.to_context_string()
 
     def clear_working(self) -> None:
         self.working.clear()
@@ -196,12 +199,15 @@ class LayeredMemory:
         agent_name: str | None = None,
         limit: int = 100,
     ) -> list[dict]:
-        return self.episodic.get_events(
-            event_type=event_type,
-            related_task_id=related_task_id,
-            agent_name=agent_name,
-            limit=limit,
-        )
+        with self._lock:
+            if not self.check_consent(MemoryLayer.EPISODIC):
+                return []
+            return self.episodic.get_events(
+                event_type=event_type,
+                related_task_id=related_task_id,
+                agent_name=agent_name,
+                limit=limit,
+            )
 
     # ==================== SEMANTIC MEMORY ====================
 
@@ -231,7 +237,10 @@ class LayeredMemory:
         threshold: float = 0.0,
         filter_metadata: dict | None = None,
     ) -> list[dict]:
-        return self.semantic.search(query, top_k, threshold, filter_metadata)
+        with self._lock:
+            if not self.check_consent(MemoryLayer.SEMANTIC):
+                return []
+            return self.semantic.search(query, top_k, threshold, filter_metadata)
 
     # ==================== TASK MEMORY ====================
 
@@ -334,57 +343,59 @@ class LayeredMemory:
         layers: list[MemoryLayer] | None = None,
         top_k: int = 10,
     ) -> dict[MemoryLayer, list[dict]]:
-        """Search across all memory layers."""
-        if layers is None:
-            layers = [
-                MemoryLayer.WORKING,
-                MemoryLayer.EPISODIC,
-                MemoryLayer.SEMANTIC,
-                MemoryLayer.TASK,
-                MemoryLayer.USER_APPROVED,
-            ]
+        with self._lock:
 
-        results = {}
+            """Search across all memory layers."""
+            if layers is None:
+                layers = [
+                    MemoryLayer.WORKING,
+                    MemoryLayer.EPISODIC,
+                    MemoryLayer.SEMANTIC,
+                    MemoryLayer.TASK,
+                    MemoryLayer.USER_APPROVED,
+                ]
 
-        if MemoryLayer.WORKING in layers and self.check_consent(MemoryLayer.WORKING):
-            # Search working memory (simple text match)
-            entries = self.working.get_entries()
-            matches = [
-                {"content": e.content, "role": e.role, "timestamp": e.timestamp.isoformat()}
-                for e in entries
-                if query.lower() in e.content.lower()
-            ]
-            results[MemoryLayer.WORKING] = matches[:5]
+            results = {}
 
-        if MemoryLayer.EPISODIC in layers and self.check_consent(MemoryLayer.EPISODIC):
-            episodes = self.episodic.get_events(limit=5)
-            results[MemoryLayer.EPISODIC] = episodes
+            if MemoryLayer.WORKING in layers and self.check_consent(MemoryLayer.WORKING):
+                # Search working memory (simple text match)
+                entries = self.working.get_entries()
+                matches = [
+                    {"content": e.content, "role": e.role, "timestamp": e.timestamp.isoformat()}
+                    for e in entries
+                    if query.lower() in e.content.lower()
+                ]
+                results[MemoryLayer.WORKING] = matches[:5]
 
-        if MemoryLayer.SEMANTIC in layers and self.check_consent(MemoryLayer.SEMANTIC):
-            semantic_results = self.semantic.search(query, top_k=5)
-            results[MemoryLayer.SEMANTIC] = semantic_results
+            if MemoryLayer.EPISODIC in layers and self.check_consent(MemoryLayer.EPISODIC):
+                episodes = self.episodic.get_events(limit=5)
+                results[MemoryLayer.EPISODIC] = episodes
 
-        if MemoryLayer.TASK in layers and self.task_store is not None:
-            # Search task goals
-            tasks = self.task_store.list(limit=20)
-            matches = [
-                {"id": t.id, "goal": t.goal, "status": t.status.value}
-                for t in tasks
-                if query.lower() in t.goal.lower()
-            ]
-            results[MemoryLayer.TASK] = matches[:5]
+            if MemoryLayer.SEMANTIC in layers and self.check_consent(MemoryLayer.SEMANTIC):
+                semantic_results = self.semantic.search(query, top_k=5)
+                results[MemoryLayer.SEMANTIC] = semantic_results
 
-        if MemoryLayer.USER_APPROVED in layers and self.check_consent(MemoryLayer.USER_APPROVED):
-            # Search user-approved memory
-            memories = self.store.all()
-            matches = [
-                {"content": m.content, "category": m.category}
-                for m in memories
-                if query.lower() in m.content.lower()
-            ]
-            results[MemoryLayer.USER_APPROVED] = matches[:5]
+            if MemoryLayer.TASK in layers and self.task_store is not None:
+                # Search task goals
+                tasks = self.task_store.list(limit=20)
+                matches = [
+                    {"id": t.id, "goal": t.goal, "status": t.status.value}
+                    for t in tasks
+                    if query.lower() in t.goal.lower()
+                ]
+                results[MemoryLayer.TASK] = matches[:5]
 
-        return results
+            if MemoryLayer.USER_APPROVED in layers and self.check_consent(MemoryLayer.USER_APPROVED):
+                # Search user-approved memory
+                memories = self.store.all()
+                matches = [
+                    {"content": m.content, "category": m.category}
+                    for m in memories
+                    if query.lower() in m.content.lower()
+                ]
+                results[MemoryLayer.USER_APPROVED] = matches[:5]
+
+            return results
 
     def clear_all(self) -> dict[str, int]:
         """Clear all personal memory layers without deleting tasks or consent."""
@@ -457,30 +468,32 @@ class LayeredMemory:
     # ==================== CONTEXT BUILDING ====================
 
     def build_context(self, query: str | None = None) -> str:
-        """Build full context string for LLM."""
-        parts = []
+        with self._lock:
 
-        # Working memory
-        if self.check_consent(MemoryLayer.WORKING):
-            working_ctx = self.get_working_context()
-            if working_ctx:
-                parts.append(f"=== WORKING MEMORY ===\n{working_ctx}")
+            """Build full context string for LLM."""
+            parts = []
 
-        # Semantic memory (relevant to query)
-        if query and self.check_consent(MemoryLayer.SEMANTIC):
-            semantic_results = self.search_semantic(query, top_k=3)
-            if semantic_results:
-                parts.append("=== RELEVANT SEMANTIC MEMORY ===")
-                for r in semantic_results:
-                    parts.append(f"- {r['content'][:200]}")
+            # Working memory
+            if self.check_consent(MemoryLayer.WORKING):
+                working_ctx = self.get_working_context()
+                if working_ctx:
+                    parts.append(f"=== WORKING MEMORY ===\n{working_ctx}")
 
-        # User-approved profile
-        if self.check_consent(MemoryLayer.USER_APPROVED):
-            profile = self.profile_service.recall()
-            if profile and profile != "I don't have any stored information about you.":
-                parts.append(f"=== USER PROFILE ===\n{profile}")
+            # Semantic memory (relevant to query)
+            if query and self.check_consent(MemoryLayer.SEMANTIC):
+                semantic_results = self.search_semantic(query, top_k=3)
+                if semantic_results:
+                    parts.append("=== RELEVANT SEMANTIC MEMORY ===")
+                    for r in semantic_results:
+                        parts.append(f"- {r['content'][:200]}")
 
-        return "\n\n".join(parts)
+            # User-approved profile
+            if self.check_consent(MemoryLayer.USER_APPROVED):
+                profile = self.profile_service.recall()
+                if profile and profile != "I don't have any stored information about you.":
+                    parts.append(f"=== USER PROFILE ===\n{profile}")
+
+            return "\n\n".join(parts)
 
     def get_stats(self) -> dict:
         """Get memory system statistics."""
