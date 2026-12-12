@@ -281,16 +281,32 @@ jobs:
           print("Doctor diagnostics OK on macOS")
           PY
 
-      - name: Test upgrade (idempotent installer rerun)
+      - name: Test upgrade (previous commit to current branch)
         env:
-          ELARA_INSTALL_DIR: ${{ runner.temp }}/elara-test
-          ELARA_BIN_DIR: ${{ runner.temp }}/bin
+          ELARA_UPGRADE_DIR: ${{ runner.temp }}/elara-upgrade
+          ELARA_UPGRADE_BIN_DIR: ${{ runner.temp }}/bin-upgrade
           ELARA_TEST_BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
-          bash install.sh --yes --skip-system-deps --skip-shell-rc --branch "$ELARA_TEST_BRANCH" --install-dir "$ELARA_INSTALL_DIR" --bin-dir "$ELARA_BIN_DIR"
-          source "$ELARA_INSTALL_DIR/.venv/bin/activate"
+          rm -rf "$ELARA_UPGRADE_DIR" "$ELARA_UPGRADE_BIN_DIR"
+          git clone --branch "$ELARA_TEST_BRANCH" "https://github.com/nomanahmedsalaar-ship-it/ELARA.git" "$ELARA_UPGRADE_DIR"
+          previous_sha="$(git -C "$ELARA_UPGRADE_DIR" rev-parse "origin/$ELARA_TEST_BRANCH^")"
+          if [[ -z "$previous_sha" ]]; then
+            echo "Cannot test upgrade: branch has no previous commit"
+            exit 1
+          fi
+          git -C "$ELARA_UPGRADE_DIR" branch -f "$ELARA_TEST_BRANCH" "$previous_sha"
+          git -C "$ELARA_UPGRADE_DIR" checkout "$ELARA_TEST_BRANCH"
+          test "$(git -C "$ELARA_UPGRADE_DIR" rev-parse HEAD)" = "$previous_sha"
+          bash install.sh --yes --skip-system-deps --skip-shell-rc --branch "$ELARA_TEST_BRANCH" --install-dir "$ELARA_UPGRADE_DIR" --bin-dir "$ELARA_UPGRADE_BIN_DIR"
+          installed_sha="$(git -C "$ELARA_UPGRADE_DIR" rev-parse HEAD)"
+          target_sha="$(git -C "$ELARA_UPGRADE_DIR" rev-parse "origin/$ELARA_TEST_BRANCH")"
+          if [[ "$installed_sha" != "$target_sha" || "$installed_sha" == "$previous_sha" ]]; then
+            echo "Upgrade did not advance to the current branch tip (previous=$previous_sha installed=$installed_sha target=$target_sha)"
+            exit 1
+          fi
+          source "$ELARA_UPGRADE_DIR/.venv/bin/activate"
           elara --help
-          python -c "import elara; print('Upgrade import OK')"
+          python -c "import elara; print('Version-to-version upgrade import OK')"
 
       - name: Test uninstall
         if: ${{ github.event.inputs.test_uninstall == 'true' || github.event_name != 'workflow_dispatch' }}
