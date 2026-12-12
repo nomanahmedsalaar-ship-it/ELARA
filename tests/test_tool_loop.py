@@ -359,6 +359,7 @@ def test_async_cancellation_stops_loop_before_next_operation():
     )
     started = threading.Event()
     release = threading.Event()
+    cancel_event = threading.Event()
     executed = []
 
     def blocking_generate(request):
@@ -372,10 +373,15 @@ def test_async_cancellation_stops_loop_before_next_operation():
     loop.decision_service.run_decision = lambda *args, **kwargs: executed.append(True)
 
     async def scenario():
-        task = asyncio.create_task(loop.run_async(BrainRequest(message="Calculate 25 * 4")))
+        task = asyncio.create_task(
+            loop.run_async(
+                BrainRequest(message="Calculate 25 * 4"),
+                cancel_event=cancel_event,
+            )
+        )
         assert await asyncio.to_thread(started.wait, 2)
         task.cancel()
-        await asyncio.sleep(0)
+        assert await asyncio.to_thread(cancel_event.wait, 2)
         release.set()
         try:
             await task
