@@ -375,6 +375,66 @@ class TestRevocationAndSearch:
         assert "dark mode" in ctx
 
 
+    def test_direct_reads_are_blocked_after_revocation(self) -> None:
+        lm = self._lm()
+        _grant_all(lm)
+        lm.add_to_working("user", "working-secret")
+        lm.record_episode("t", "episodic-secret")
+        assert lm.add_semantic("semantic-secret") is not None
+
+        lm.revoke_consent(MemoryLayer.WORKING)
+        lm.revoke_consent(MemoryLayer.EPISODIC)
+        lm.revoke_consent(MemoryLayer.SEMANTIC)
+
+        assert lm.get_working_context() == ""
+        assert lm.get_episodes() == []
+        assert lm.search_semantic("secret") == []
+        results = lm.search_all("secret")
+        assert MemoryLayer.WORKING not in results
+        assert MemoryLayer.EPISODIC not in results
+        assert MemoryLayer.SEMANTIC not in results
+        assert "working-secret" not in lm.build_context(query="secret")
+        assert "semantic-secret" not in lm.build_context(query="secret")
+
+    def test_semantic_read_and_revocation_are_serialized(self) -> None:
+        lm = self._lm()
+        _grant_all(lm)
+        assert lm.add_semantic("protected-read") is not None
+
+        read_started = threading.Event()
+        release_read = threading.Event()
+        revoke_done = threading.Event()
+        original_search = lm.semantic.search
+
+        def blocked_search(*args, **kwargs):
+            read_started.set()
+            assert release_read.wait(timeout=5)
+            return original_search(*args, **kwargs)
+
+        lm.semantic.search = blocked_search
+        reader = threading.Thread(target=lambda: lm.search_semantic("protected"))
+        reader.start()
+        assert read_started.wait(timeout=5)
+
+        def revoke():
+            lm.revoke_consent(MemoryLayer.SEMANTIC)
+            revoke_done.set()
+
+        revoker = threading.Thread(target=revoke)
+        revoker.start()
+        # The active read owns the shared lock; revocation cannot complete
+        # until that read has finished and released it.
+        assert revoke_done.wait(timeout=0.05) is False
+        release_read.set()
+        reader.join(timeout=5)
+        revoker.join(timeout=5)
+
+        assert not reader.is_alive()
+        assert not revoker.is_alive()
+        assert revoke_done.is_set()
+        assert lm.search_semantic("protected") == []
+
+
 # ---------------------------------------------------------------------------
 # Test 5 — persistent MemoryStore: revocation + persistence (sequential)
 # ---------------------------------------------------------------------------
