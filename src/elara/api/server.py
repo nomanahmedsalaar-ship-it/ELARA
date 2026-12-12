@@ -224,6 +224,7 @@ def _is_public_endpoint(path: str) -> bool:
         # per-account high-entropy X-Verify-Token in the handler.
         "/whatsapp/webhook",
         "/onboarding",
+        "/onboarding/",
     )
     public_prefixes = ("/api/help/",)
     return path in public_exact or any(path.startswith(prefix) for prefix in public_prefixes)
