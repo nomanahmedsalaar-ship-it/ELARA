@@ -364,6 +364,21 @@ class LayeredMemory:
 
         return results
 
+    def clear_all(self) -> dict[str, int]:
+        """Clear all personal memory layers without deleting tasks or consent."""
+        with self._lock:
+            counts = {
+                "working": len(self.working),
+                "episodic": len(self.episodic),
+                "semantic": len(self.semantic),
+                "user_approved": len(self.store.all()),
+            }
+            self.working.clear()
+            self.episodic.clear()
+            self.semantic.clear()
+            self.store.clear()
+            return counts
+
     # ==================== CONSOLIDATION ====================
 
     def should_consolidate(self) -> bool:
