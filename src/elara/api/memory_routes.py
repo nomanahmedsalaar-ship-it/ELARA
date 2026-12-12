@@ -102,8 +102,23 @@ class ConsolidateResponse(BaseModel):
     skipped: int
 
 
+class ClearMemoryResponse(BaseModel):
+    cleared: bool
+    counts: dict[str, int]
+
+
 def register_routes(app: FastAPI) -> None:
     """Register authenticated memory management routes."""
+
+    @app.delete("/v1/memory", response_model=ClearMemoryResponse)
+    def clear_account_memory(request: Request) -> ClearMemoryResponse:
+        """Clear all personal memory for the authenticated account only.
+
+        Tasks and memory-consent preferences are intentionally preserved.
+        """
+        mem = _memory_for_request(request)
+        counts = mem.clear_all()
+        return ClearMemoryResponse(cleared=True, counts=counts)
 
     @app.get("/v1/memory/layers", response_model=MemoryLayersResponse)
     def list_memory_layers(request: Request) -> MemoryLayersResponse:
