@@ -689,6 +689,8 @@ def validate_active_user_claims(claims: dict[str, Any]) -> dict[str, Any]:
             if int(claims.get("ver", 0)) != int(guest["token_version"]):
                 raise HTTPException(status_code=401, detail="This ELARA guest session has been revoked")
             if identity_type == "guest":
+                if guest["linked_google_email"]:
+                    raise HTTPException(status_code=401, detail="This guest session has been linked to a Google account")
                 return {**claims, "sub": subject, "role": "reader", "identity_type": "guest"}
             email = str(claims.get("email", "")).strip().lower()
             if not email or email != str(guest["linked_google_email"] or "").lower():
