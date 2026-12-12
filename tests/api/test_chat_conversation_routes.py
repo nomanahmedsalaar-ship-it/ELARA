@@ -79,3 +79,18 @@ def test_conversation_api_rejects_missing_subject(tmp_path, monkeypatch):
     chat_routes.register_routes(app)
     response = TestClient(app).get("/v1/conversations")
     assert response.status_code == 401
+
+
+def test_unlinked_guest_cannot_access_private_conversations(tmp_path, monkeypatch):
+    from fastapi import HTTPException
+
+    app = FastAPI()
+    monkeypatch.setattr(chat_routes, "_store", ConversationStore(tmp_path / "guest.db"))
+    monkeypatch.setattr(
+        chat_routes,
+        "get_current_user",
+        lambda _request: {"sub": "guest-123", "role": "reader", "identity_type": "guest"},
+    )
+    chat_routes.register_routes(app)
+    response = TestClient(app).get("/v1/conversations")
+    assert response.status_code == 403
