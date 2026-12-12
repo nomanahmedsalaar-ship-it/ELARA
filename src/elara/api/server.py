@@ -561,11 +561,22 @@ def get_user_core(user_id: str) -> ElaraCore:
     """Return one isolated Core per authenticated user, using central provider config."""
     if not user_id or not user_id.strip():
         raise ValueError("Authenticated user identity is required")
-    return _central_provider_store.create_user_core(
+    core = _central_provider_store.create_user_core(
         user_id,
         ElaraSettings.from_environment(),
         event_bus=_account_event_buses.for_owner(user_id),
     )
+    # The core's JSON MemoryStore and the consent API share this account's
+    # hashed workspace. Never allow API memory reads/writes without explicit
+    # USER_APPROVED consent; the callback resolves the verified JWT subject.
+    from elara.api.memory_routes import get_memory
+    from elara.memory import MemoryLayer
+
+    core.require_memory_consent = True
+    core.memory_consent_checker = lambda: get_memory(user_id).check_consent(
+        MemoryLayer.USER_APPROVED
+    )
+    return core
 
 
 @app.post("/chat", response_model=ChatResponse)
