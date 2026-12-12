@@ -235,6 +235,7 @@ jobs:
           export PATH="$ELARA_BIN_DIR:$PATH"
           python - <<'PY'
           import json
+          import os
           import subprocess
           result = subprocess.run([os.path.join(os.environ["ELARA_BIN_DIR"], "elara"), "doctor", "--json"], capture_output=True, text=True)
           if result.returncode not in (0, 1):
