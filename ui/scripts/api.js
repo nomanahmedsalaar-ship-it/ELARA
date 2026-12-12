@@ -176,18 +176,6 @@
       this.authHeader = null;
       sessionStorage.removeItem("elara_access_token");
     }
-    googleVerifyOTP(challenge_id, code) {
-      return fetch("/v1/auth/google/verify-otp", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ challenge_id, code }),
-      }).then(async response => {
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.detail || "OTP verification failed");
-        return data;
-      });
-    }
     setPassword(password) { return this.post("/v1/auth/change-password", { body: { password } }); }
     verifyPassword(password) { return this.get("/v1/auth/me"); }
 
