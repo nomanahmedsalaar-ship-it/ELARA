@@ -1,4 +1,6 @@
+import asyncio
 import json
+from typing import AsyncIterator
 from urllib.request import Request, urlopen
 
 from elara.brain import BrainProvider, BrainRequest, BrainResponse
@@ -11,7 +13,7 @@ class FreeLLMAPIProvider(BrainProvider):
     def __init__(self, settings: ElaraSettings) -> None:
         self.settings = settings
 
-    def generate(self, request: BrainRequest) -> BrainResponse:
+    def _build_http_request(self, request: BrainRequest, *, stream: bool) -> tuple[Request, int]:
         base_url = self.settings.freellm_base_url
         if not base_url:
             raise ValueError("FreeLLMAPI base URL not configured")
@@ -20,74 +22,104 @@ class FreeLLMAPIProvider(BrainProvider):
         if not model:
             raise ValueError("FreeLLMAPI model not configured")
 
-        prompt_messages = self._build_messages(request)
-
         payload_data = {
             "model": model,
-            "messages": prompt_messages,
-            "stream": False,
+            "messages": self._build_messages(request),
+            "stream": stream,
         }
-
-        # Request JSON format for execution_planning tasks
         if request.task_type == "execution_planning":
             payload_data["response_format"] = {"type": "json_object"}
-
-        payload = json.dumps(payload_data).encode("utf-8")
 
         headers = {"Content-Type": "application/json"}
         if self.settings.freellm_api_key:
             headers["Authorization"] = f"Bearer {self.settings.freellm_api_key}"
 
-        endpoint = f"{base_url}/chat/completions"
-        timeout = self.settings.freellm_timeout or 180
-
         http_request = Request(
-            endpoint,
-            data=payload,
+            f"{base_url}/chat/completions",
+            data=json.dumps(payload_data).encode("utf-8"),
             headers=headers,
             method="POST",
         )
+        return http_request, self.settings.freellm_timeout or 180
 
+    def generate(self, request: BrainRequest) -> BrainResponse:
+        http_request, timeout = self._build_http_request(request, stream=False)
         with urlopen(http_request, timeout=timeout) as response:
             data = json.loads(response.read().decode("utf-8"))
 
-        # Extract content from OpenAI chat completions response format
         content = data["choices"][0]["message"]["content"]
+        return BrainResponse(content=content, provider="freellm")
 
-        return BrainResponse(
-            content=content,
-            provider="freellm",
-        )
+    async def generate_stream(
+        self,
+        request: BrainRequest,
+        cancel_event: asyncio.Event | None = None,
+    ) -> AsyncIterator[str]:
+        """Yield OpenAI-compatible SSE content deltas as they arrive."""
+        if cancel_event is not None and cancel_event.is_set():
+            raise asyncio.CancelledError
+
+        http_request, timeout = self._build_http_request(request, stream=True)
+        response = await asyncio.to_thread(urlopen, http_request, timeout=timeout)
+        try:
+            while True:
+                if cancel_event is not None and cancel_event.is_set():
+                    raise asyncio.CancelledError
+
+                line = await asyncio.to_thread(response.readline)
+                if not line:
+                    break
+
+                line = line.decode("utf-8").strip()
+                if not line or not line.startswith("data:"):
+                    continue
+
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+
+                try:
+                    event = json.loads(data)
+                except json.JSONDecodeError:
+                    continue
+
+                choices = event.get("choices") or []
+                if not choices:
+                    continue
+                delta = choices[0].get("delta") or {}
+                content = delta.get("content")
+                if isinstance(content, str) and content:
+                    yield content
+        finally:
+            await asyncio.to_thread(response.close)
 
     @staticmethod
     def _build_messages(request: BrainRequest) -> list[dict]:
         """Build OpenAI chat messages array from BrainRequest."""
         messages = []
-
-        # Build system message from identity, personality, state, feedback, protocol, memory, tools
         system_sections: list[str] = []
 
         if request.identity_context:
             system_sections.append(
-                "ELARA IDENTITY:\n"
+                "ELARA IDENTITY:\\n"
                 f"{request.identity_context}"
             )
 
         if request.personality_context:
             system_sections.append(
-                "ELARA PERSONALITY:\n"
+                "ELARA PERSONALITY:\\n"
                 f"{request.personality_context}"
             )
 
         if request.state_context:
             system_sections.append(
-                "ELARA STATE:\n"
+                "ELARA STATE:\\n"
                 f"{request.state_context}"
             )
 
         if request.execution_feedback is not None:
             system_sections.append(
-                "EXECUTION FEEDBACK:\n"
+                "EXECUTION FEEDBACK:\\n"
                 f"{request.execution_feedback.format()}"
             )
 
@@ -96,34 +128,31 @@ class FreeLLMAPIProvider(BrainProvider):
 
         if request.memory_context:
             system_sections.append(
-                "Relevant memory:\n"
+                "Relevant memory:\\n"
                 f"{request.memory_context}"
             )
 
         if request.tool_context:
             system_sections.append(
-                "Available tools:\n"
+                "Available tools:\\n"
                 f"{request.tool_context}"
             )
 
         system_sections.append(
-            "Response language rule:\n"
-            "Reply in concise Roman Urdu using Latin script.\n"
-            "Preserve code, commands, file paths and JSON exactly.\n"
+            "Response language rule:\\n"
+            "Reply in concise Roman Urdu using Latin script.\\n"
+            "Preserve code, commands, file paths and JSON exactly.\\n"
             "If the user explicitly requests an exact reply, output ONLY "
             "the exact requested text. Do not translate, explain, modify, "
             "or add anything."
         )
 
-        system_content = "\n\n".join(system_sections)
+        system_content = "\\n\\n".join(system_sections)
         messages.append({"role": "system", "content": system_content})
 
-        # Inject conversation history
         if request.conversation_history:
             for role, content in request.conversation_history:
                 messages.append({"role": role, "content": content})
 
-        # User message
         messages.append({"role": "user", "content": request.message})
-
         return messages
