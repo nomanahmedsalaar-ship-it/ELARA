@@ -413,7 +413,11 @@ def test_google_callback_rejects_nonce_mismatch_and_consumes_state_once(monkeypa
         }),
     )
 
-    client = _client()
+    app = FastAPI()
+    register_google_auth_routes(app)
+    # The configured HTTPS redirect URI causes the state cookie to be Secure;
+    # use an HTTPS test origin so the browser client sends it on callback.
+    client = TestClient(app, base_url="https://elara.example.test", follow_redirects=False)
     start = client.get("/v1/auth/google/start")
     oauth_query = parse_qs(urlparse(start.headers["location"]).query)
     state = oauth_query["state"][0]
