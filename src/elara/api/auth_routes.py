@@ -742,7 +742,13 @@ def validate_active_user_claims(claims: dict[str, Any]) -> dict[str, Any]:
     return active_claims
 
 
-def set_browser_session_cookie(response: Response, request: Request, token: str) -> None:
+def set_browser_session_cookie(
+    response: Response,
+    request: Request,
+    token: str,
+    *,
+    samesite: str = "strict",
+) -> None:
     """Set a same-origin browser session cookie; bearer tokens remain available to API clients."""
     response.set_cookie(
         key="elara_access_token",
@@ -750,7 +756,7 @@ def set_browser_session_cookie(response: Response, request: Request, token: str)
         max_age=7 * 24 * 60 * 60,
         httponly=True,
         secure=request.url.scheme == "https",
-        samesite="strict",
+        samesite=samesite,
         path="/",
     )
 
