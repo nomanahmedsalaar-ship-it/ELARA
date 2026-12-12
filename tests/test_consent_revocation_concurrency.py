@@ -3,7 +3,7 @@
 These tests prove that revoking consent:
   1. Is immediately visible to other threads (no race on the consent flag).
   2. Blocks ALL NEW writes that occur after the revocation is applied.
-  3. Preserves data written BEFORE revocation (no roll-back of in-flight ops).
+  3. Erases previously stored data in the revoked layer and blocks later writes.
   4. Does not deadlock or corrupt the consolidation pipeline.
 
 They intentionally do NOT modify production code. They exercise the public
@@ -79,10 +79,10 @@ class TestSequentialRevocationBlocksWrites:
         assert lm.write_user_approved("post-revoke-user") is False
         assert lm.add_semantic("post-revoke-semantic2") is None
 
-        # Pre-revoke data is preserved intact (no roll-back).
-        assert len(lm.semantic) == 3
-        assert lm.get_stats()["episodic_events"] == 3
-        assert lm.get_stats()["user_approved_memories"] == 3
+        # Revocation is retroactive: all data in each revoked layer is erased.
+        assert len(lm.semantic) == 0
+        assert lm.get_stats()["episodic_events"] == 0
+        assert lm.get_stats()["user_approved_memories"] == 0
 
     def test_revoke_multiple_layers(self) -> None:
         lm = self._lm()
@@ -273,9 +273,9 @@ class TestConcurrentWritersAndRevocation:
 
         assert semantic_ok["n"] == num_writers * phase1
 
-        # Pre-revocation data is present and consistent.
+        # Revocation erases all pre-revocation semantic data as well.
         stored = {e.content for e in lm.semantic._entries.values()}
-        assert len(stored) == num_writers * phase1
+        assert stored == set()
 
     def test_revocation_then_fresh_write_blocked(self) -> None:
         """After the concurrent revoker applied its revoke, a fresh writer
@@ -400,7 +400,8 @@ class TestPersistentStoreConcurrency:
         for i in range(5):
             lm.write_user_approved(f"post-{i}", category="preference")
             lm.record_episode("t", f"post-{i}")
-        assert lm.get_stats()["user_approved_memories"] == 5
+        # Revoking this layer erases earlier records and blocks new ones.
+        assert lm.get_stats()["user_approved_memories"] == 0
 
         import tempfile
         from pathlib import Path
@@ -460,9 +461,9 @@ class TestConsolidationUnderRevocation:
 
         # No crash: consolidate returned a dict with a non-negative count.
         assert consolidated["n"] >= 0
-        # The consolidator already wrote a semantic entry before the revoke
-        # took effect, so semantic state must be consistent (not partial).
-        assert lm.get_stats()["semantic_entries"] == 1
+        # Consolidation and revocation share a lock: once revocation returns,
+        # no semantic entries from before or after it remain.
+        assert lm.get_stats()["semantic_entries"] == 0
         # Re-consolidation is a no-op (event marked consolidated).
         out2 = lm.consolidate()
         assert out2["consolidated"] == 0
