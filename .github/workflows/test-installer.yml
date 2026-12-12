@@ -79,7 +79,7 @@ jobs:
           import json
           import os
           import subprocess
-          result = subprocess.run([os.path.join(os.environ["ELARA_BIN_DIR"], "elara"), "doctor", "--json"], capture_output=True, text=True)
+          result = subprocess.run([os.path.join(os.environ["ELARA_INSTALL_DIR"], ".venv", "bin", "elara"), "doctor", "--json"], capture_output=True, text=True)
           if result.returncode not in (0, 1):
               raise SystemExit(f"doctor failed unexpectedly: {result.returncode}\\n{result.stdout}\\n{result.stderr}")
           checks = json.loads(result.stdout)
