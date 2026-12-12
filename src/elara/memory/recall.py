@@ -23,6 +23,8 @@ class MemoryRecallIntentDetector:
         ("mera naam kya hai", "name"),
         ("my name kya hai", "name"),
         ("mera naam yaad hai", "name"),
+        ("what is my favorite programming language", "favorite programming language"),
+        ("what's my favorite programming language", "favorite programming language"),
         ("aapka naam kya hai", "identity"),
         ("what is your name", "identity"),
         ("apka naam kya hai", "identity"),
