@@ -81,16 +81,40 @@ def test_conversation_api_rejects_missing_subject(tmp_path, monkeypatch):
     assert response.status_code == 401
 
 
-def test_unlinked_guest_cannot_access_private_conversations(tmp_path, monkeypatch):
-    from fastapi import HTTPException
-
+def test_guest_can_access_only_its_own_persistent_conversations(tmp_path, monkeypatch):
     app = FastAPI()
     monkeypatch.setattr(chat_routes, "_store", ConversationStore(tmp_path / "guest.db"))
-    monkeypatch.setattr(
-        chat_routes,
-        "get_current_user",
-        lambda _request: {"sub": "guest-123", "role": "reader", "identity_type": "guest"},
-    )
+
+    def fake_current_user(request):
+        token = request.headers.get("Authorization", "")
+        if token == "Bearer guest-a":
+            return {"sub": "guest-a-id", "role": "reader", "identity_type": "guest"}
+        if token == "Bearer guest-b":
+            return {"sub": "guest-b-id", "role": "reader", "identity_type": "guest"}
+        from fastapi import HTTPException
+        raise HTTPException(status_code=401)
+
+    monkeypatch.setattr(chat_routes, "get_current_user", fake_current_user)
     chat_routes.register_routes(app)
-    response = TestClient(app).get("/v1/conversations")
-    assert response.status_code == 403
+    client = TestClient(app)
+
+    created = client.post(
+        "/v1/conversations",
+        headers={"Authorization": "Bearer guest-a"},
+        json={"title": "Guest's saved chat"},
+    )
+    assert created.status_code == 201
+    conversation_id = created.json()["conversation"]["id"]
+
+    assert client.get(
+        "/v1/conversations",
+        headers={"Authorization": "Bearer guest-a"},
+    ).json()["conversations"][0]["id"] == conversation_id
+    assert client.get(
+        "/v1/conversations",
+        headers={"Authorization": "Bearer guest-b"},
+    ).json()["conversations"] == []
+    assert client.get(
+        f"/v1/conversations/{conversation_id}/messages",
+        headers={"Authorization": "Bearer guest-b"},
+    ).status_code == 404
