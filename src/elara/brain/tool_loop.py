@@ -1,3 +1,4 @@
+import asyncio
 from dataclasses import dataclass
 from typing import Any
 
@@ -211,3 +212,13 @@ class ToolCallingLoop:
                 response=response,
                 tool_calls=tool_calls,
             )
+    async def run_async(self, request: BrainRequest) -> ToolLoopResult:
+        """Run the existing safety-checked tool loop without blocking an async server.
+
+        The synchronous loop remains the single source of truth for parsing,
+        context resolution, authenticated ownership, and Guardian fail-closed
+        handling. Cancelling the awaiting coroutine does not stop a worker
+        thread or an already-running tool; callers must not treat transport
+        cancellation as cancellation of an in-flight operation.
+        """
+        return await asyncio.to_thread(self.run, request)
