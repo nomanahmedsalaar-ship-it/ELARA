@@ -128,7 +128,7 @@ def test_authenticated_core_does_not_recall_saved_memory_without_consent(tmp_pat
     elara.memory_consent_checker = lambda: False
 
     response = elara.process(
-        "What do you remember about my favorite programming language?",
+        "What is my favorite programming language?",
         authenticated_user_id="alice@example.test",
     )
 
