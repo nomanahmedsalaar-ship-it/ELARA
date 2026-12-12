@@ -36,7 +36,7 @@ The root data directory is selected by `get_data_dir()`:
 - macOS: `~/Library/Application Support/ELARA`.
 - Linux: `$XDG_DATA_HOME/elara`, or `~/.local/share/elara` when unset.
 
-The core `ElaraSettings.memory_path` defaults to `<ELARA_DATA_DIR>/memories.json`. Set `ELARA_MEMORY_PATH` to override that core memory-store path. This override does not change the per-account workspace paths used by the authenticated memory API.
+Authenticated user cores and the memory-management API share the same account-scoped store at `users/<sha256-of-normalized-account-id>/data/memories.json`. This ensures memories saved by the assistant are the same records users can inspect and manage through the authenticated memory API. Standalone, non-account `ElaraCore` instances use the configured `ElaraSettings.memory_path` (which may be overridden with `ELARA_MEMORY_PATH`).
 
 ## Consent
 
