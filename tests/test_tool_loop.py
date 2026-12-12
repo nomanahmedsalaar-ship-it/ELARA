@@ -1,4 +1,5 @@
 import asyncio
+import threading
 
 from elara.brain import (
     BrainProvider,
@@ -289,3 +290,100 @@ def test_async_loop_entry_point_preserves_tool_loop_behavior():
     assert len(brain.requests) == 2
     assert "Tool result:" in brain.requests[1].message
     assert "100" in brain.requests[1].message
+
+
+
+def test_tool_loop_stops_before_start_when_cancelled():
+    loop, brain = make_loop([])
+    cancel_event = threading.Event()
+    cancel_event.set()
+
+    try:
+        loop.run(BrainRequest(message="Do not run"), cancel_event=cancel_event)
+    except ToolLoopCancelled:
+        pass
+    else:
+        raise AssertionError("Expected cooperative cancellation")
+
+    assert brain.requests == []
+
+
+def test_tool_loop_checks_cancellation_before_executing_a_tool():
+    loop, brain = make_loop(
+        [
+            BrainResponse(
+                content=(
+                    '{"action":"tool",'
+                    '"tool":"calculator",'
+                    '"arguments":{"expression":"25 * 4"}}'
+                ),
+                provider="test",
+            )
+        ]
+    )
+    cancel_event = threading.Event()
+    executed = []
+
+    def cancel_after_provider_returns(request):
+        brain.requests.append(request)
+        cancel_event.set()
+        return brain.responses.pop(0)
+
+    brain.generate = cancel_after_provider_returns
+    loop.decision_service.run_decision = lambda *args, **kwargs: executed.append(True)
+
+    try:
+        loop.run(BrainRequest(message="Calculate 25 * 4"), cancel_event=cancel_event)
+    except ToolLoopCancelled:
+        pass
+    else:
+        raise AssertionError("Expected cancellation before tool execution")
+
+    assert len(brain.requests) == 1
+    assert executed == []
+
+
+def test_async_cancellation_stops_loop_before_next_operation():
+    loop, brain = make_loop(
+        [
+            BrainResponse(
+                content=(
+                    '{"action":"tool",'
+                    '"tool":"calculator",'
+                    '"arguments":{"expression":"25 * 4"}}'
+                ),
+                provider="test",
+            )
+        ]
+    )
+    started = threading.Event()
+    release = threading.Event()
+    executed = []
+
+    def blocking_generate(request):
+        brain.requests.append(request)
+        started.set()
+        if not release.wait(timeout=5):
+            raise AssertionError("Test did not release the provider call")
+        return brain.responses.pop(0)
+
+    brain.generate = blocking_generate
+    loop.decision_service.run_decision = lambda *args, **kwargs: executed.append(True)
+
+    async def scenario():
+        task = asyncio.create_task(loop.run_async(BrainRequest(message="Calculate 25 * 4")))
+        assert await asyncio.to_thread(started.wait, 2)
+        task.cancel()
+        await asyncio.sleep(0)
+        release.set()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        else:
+            raise AssertionError("Expected task cancellation")
+
+    asyncio.run(scenario())
+
+    assert len(brain.requests) == 1
+    assert executed == []
