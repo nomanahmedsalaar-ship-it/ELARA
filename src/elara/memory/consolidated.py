@@ -292,7 +292,8 @@ class LayeredMemory:
             data = {layer.value: {
                 "status": consent.status.value,
                 "scope": consent.scope,
-                "granted_at": consent.granted_at.isoformat() if consent.granted_at else None
+                "granted_at": consent.granted_at.isoformat() if consent.granted_at else None,
+                "denied_at": consent.denied_at.isoformat() if consent.denied_at else None
             } for layer, consent in self._consents.items()}
         except Exception:
             # Ensure no failure if storing
@@ -315,6 +316,8 @@ class LayeredMemory:
                     cons.scope = props.get("scope", "all")
                     granted_str = props.get("granted_at")
                     cons.granted_at = datetime.fromisoformat(granted_str) if granted_str else None
+                    denied_str = props.get("denied_at")
+                    cons.denied_at = datetime.fromisoformat(denied_str) if denied_str else None
         except Exception:
             # If load fails silently, use defaults
             pass
