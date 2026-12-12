@@ -178,6 +178,8 @@ def test_clear_memory_api_only_clears_authenticated_account(tmp_path, monkeypatc
         },
     }
     assert len(alice.working) == 0
+    alice.add_to_working("user", "must not be retained after revocation")
+    assert len(alice.working) == 0
     assert len(alice.episodic) == 0
     assert len(alice.semantic) == 0
     assert alice.store.all() == []
