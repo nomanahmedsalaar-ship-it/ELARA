@@ -371,7 +371,7 @@ class CentralProviderConfigStore:
             user_dir.chmod(0o700)
         except OSError:
             pass
-        return replace(shared, memory_path=str(user_dir / "memories.json"))
+        return replace(shared, memory_path=str(user_dir / "data" / "memories.json"))
 
     def create_user_core(
         self,
