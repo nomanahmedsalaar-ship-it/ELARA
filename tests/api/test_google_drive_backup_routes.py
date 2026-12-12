@@ -42,15 +42,16 @@ def test_drive_oauth_start_requests_incremental_offline_drive_file_scope(monkeyp
     assert response.headers["set-cookie"].startswith("elara_drive_oauth_state=")
 
 
-def test_unapproved_google_account_cannot_connect_drive(monkeypatch, tmp_path):
+def test_auto_approved_google_member_can_access_own_drive_backup_status(monkeypatch, tmp_path):
     client, _ = _setup(monkeypatch, tmp_path)
     auth_routes._get_or_create_google_user("pending@example.com", "Pending")
-    pending_token = auth_routes._create_access_token("pending@example.com", "reader")
+    member_token = auth_routes._create_access_token("pending@example.com", "reader")
     response = client.get(
         "/v1/account/backup/google/status",
-        headers={"Authorization": f"Bearer {pending_token}"},
+        headers={"Authorization": f"Bearer {member_token}"},
     )
-    assert response.status_code == 403
+    assert response.status_code == 200
+    assert response.json() == {"connected": False, "google_email": None}
 
 
 def test_drive_callback_binds_google_identity_and_stores_refresh_token_encrypted(
