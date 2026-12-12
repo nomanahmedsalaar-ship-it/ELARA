@@ -374,6 +374,69 @@ def test_google_oauth_callback_creates_session_without_email_otp(monkeypatch, tm
     assert second_session.json()["role"] == "reader"
 
 
+def test_google_callback_rejects_nonce_mismatch_and_consumes_state_once(monkeypatch, tmp_path):
+    import requests
+    from urllib.parse import parse_qs, urlparse
+
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_GOOGLE_CLIENT_ID", "elara-test-client")
+    monkeypatch.setenv("ELARA_GOOGLE_CLIENT_SECRET", "elara-test-secret")
+    monkeypatch.setenv("ELARA_GOOGLE_REDIRECT_URI", "https://elara.example.test/v1/auth/google/callback")
+
+    class FakeResponse:
+        def __init__(self, payload):
+            self._payload = payload
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self._payload
+
+    identity = {"nonce": "deliberately-wrong-nonce"}
+
+    monkeypatch.setattr(
+        requests,
+        "post",
+        lambda *args, **kwargs: FakeResponse({"id_token": "verified-google-id-token"}),
+    )
+    monkeypatch.setattr(
+        requests,
+        "get",
+        lambda *args, **kwargs: FakeResponse({
+            "aud": "elara-test-client",
+            "iss": "https://accounts.google.com",
+            "exp": str(int(__import__("time").time()) + 600),
+            "email": "attacker@example.com",
+            "email_verified": "true",
+            "nonce": identity["nonce"],
+        }),
+    )
+
+    client = _client()
+    start = client.get("/v1/auth/google/start")
+    oauth_query = parse_qs(urlparse(start.headers["location"]).query)
+    state = oauth_query["state"][0]
+    expected_nonce = oauth_query["nonce"][0]
+
+    rejected = client.get(
+        "/v1/auth/google/callback",
+        params={"code": "fake-code", "state": state},
+    )
+    assert rejected.status_code == 401
+    assert rejected.json()["detail"] == "Google token nonce mismatch"
+    assert "elara_access_token=" not in rejected.headers.get("set-cookie", "")
+
+    # Even a later callback with the correct nonce cannot reuse consumed state.
+    identity["nonce"] = expected_nonce
+    replay = client.get(
+        "/v1/auth/google/callback",
+        params={"code": "fake-code", "state": state},
+    )
+    assert replay.status_code == 400
+    assert replay.json()["detail"] == "Invalid or expired OAuth state"
+
+
 def test_previously_pending_google_user_is_approved_on_verified_signin(monkeypatch, tmp_path):
     from elara.api import auth_routes as auth
 
