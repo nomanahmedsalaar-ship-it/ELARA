@@ -1,4 +1,5 @@
 from elara.memory import Memory, MemoryStore
+from elara.memory.writer import MemoryWriter
 from elara.memory.working import WorkingMemory
 
 
@@ -139,3 +140,42 @@ def test_working_memory_merges_updates_from_stale_instances(tmp_path):
         "Saved by process one",
         "Saved by process two",
     ]
+
+
+
+def test_memory_writer_persists_source_and_provenance(tmp_path):
+    path = tmp_path / "memories.json"
+    writer = MemoryWriter(MemoryStore(path))
+    writer.save(
+        "User prefers concise answers",
+        category="preferences",
+        source="conversation",
+        provenance="explicit_user_request",
+    )
+
+    restored = MemoryStore(path).all()
+    assert len(restored) == 1
+    assert restored[0].source == "conversation"
+    assert restored[0].provenance == "explicit_user_request"
+
+
+def test_memory_store_migrates_legacy_entries_without_provenance(tmp_path):
+    import json
+
+    path = tmp_path / "legacy.json"
+    path.write_text(
+        json.dumps(
+            [{
+                "content": "Legacy memory",
+                "memory_type": "long_term",
+                "category": "profile",
+                "created_at": "2026-01-01T00:00:00+00:00",
+            }]
+        ),
+        encoding="utf-8",
+    )
+
+    memory = MemoryStore(path).all()[0]
+    assert memory.content == "Legacy memory"
+    assert memory.source == "legacy_unknown"
+    assert memory.provenance == "legacy_unattributed"
