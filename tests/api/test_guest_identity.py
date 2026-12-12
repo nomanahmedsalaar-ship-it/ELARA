@@ -27,6 +27,10 @@ def test_guest_can_start_without_google_and_identity_survives_request_restart(tm
     assert body["identity_type"] == "guest"
     assert body["role"] == "reader"
     assert client.cookies.get("elara_access_token")
+    cookie_header = started.headers.get("set-cookie", "").lower()
+    assert "httponly" in cookie_header
+    assert "samesite=strict" in cookie_header
+    assert "max-age=2592000" in cookie_header  # 30 days; matches guest JWT expiry
 
     current = client.get("/v1/auth/me")
     assert current.status_code == 200
