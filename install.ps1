@@ -33,7 +33,23 @@ $Repo = "ELARA"
 function Refresh-ProcessPath {
     $machinePath = [Environment]::GetEnvironmentVariable("Path", "Machine")
     $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
-    $env:Path = @($machinePath, $userPath) -join ";"
+
+    # WinGet can finish installing tools before the current PowerShell process
+    # receives their PATH entries. Add the standard per-machine and per-user
+    # install locations explicitly so users do not need to reopen the terminal.
+    $knownToolPaths = @(
+        (Join-Path $env:ProgramFiles "Git\\cmd"),
+        (Join-Path $env:ProgramFiles "Git\\bin"),
+        (Join-Path $env:LOCALAPPDATA "Programs\\Git\\cmd"),
+        (Join-Path $env:LOCALAPPDATA "Programs\\Python\\Python314"),
+        (Join-Path $env:LOCALAPPDATA "Programs\\Python\\Python314\\Scripts"),
+        (Join-Path $env:ProgramFiles "Python314"),
+        (Join-Path $env:ProgramFiles "Python314\\Scripts")
+    ) | Where-Object { $_ -and (Test-Path $_) }
+
+    $pathEntries = @($knownToolPaths) + @($machinePath -split ";") + @($userPath -split ";")
+    $uniqueEntries = @($pathEntries | Where-Object { $_ } | Select-Object -Unique)
+    $env:Path = $uniqueEntries -join ";"
 }
 
 function Ensure-WindowsDependency {
