@@ -767,7 +767,7 @@ class ElaraCore:
                         import re
                         for fact in facts:
                             match = re.search(
-                                r"favorite programming language is\\s+([^.!?\\n]+)",
+                                r"favorite programming language is\s+([^.!?\n]+)",
                                 fact,
                                 re.I,
                             )
