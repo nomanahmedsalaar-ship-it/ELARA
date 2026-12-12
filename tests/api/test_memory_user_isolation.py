@@ -248,6 +248,49 @@ def test_revoke_memory_consent_erases_only_that_accounts_layer_and_persists(
         assert restored_alice._consents[layer].denied_at is not None
 
 
+
+def test_memory_consent_requires_authentication_and_can_be_granted_per_account(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_JWT_SECRET", "memory-grant-test-secret")
+    memory_routes._layered_memories.clear()
+    monkeypatch.setattr(auth_routes, "_users_loaded", False)
+    monkeypatch.setattr(auth_routes, "_users", {})
+    _activate_test_user("alice@example.test", "reader")
+
+    client = TestClient(app)
+    unauthenticated = client.post("/v1/memory/consent/user_approved")
+    assert unauthenticated.status_code == 401
+
+    token = _create_access_token("alice@example.test", "reader")
+    response = client.post(
+        "/v1/memory/consent/user_approved",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 200
+    assert response.json() == {"granted": True, "layer": "user_approved"}
+    assert memory_routes.get_memory("alice@example.test").check_consent(
+        memory_routes.MemoryLayer.USER_APPROVED
+    )
+
+
+def test_task_records_cannot_be_granted_as_memory_consent(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_JWT_SECRET", "memory-task-grant-test-secret")
+    memory_routes._layered_memories.clear()
+    monkeypatch.setattr(auth_routes, "_users_loaded", False)
+    monkeypatch.setattr(auth_routes, "_users", {})
+    _activate_test_user("alice@example.test", "reader")
+    token = _create_access_token("alice@example.test", "reader")
+
+    response = TestClient(app).post(
+        "/v1/memory/consent/task",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 422
+
+
 def test_unlinked_guest_cannot_access_private_memory(tmp_path, monkeypatch):
     monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("ELARA_JWT_SECRET", "guest-memory-isolation-test-secret")
