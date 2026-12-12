@@ -24,10 +24,7 @@
       '<input id="elara-guest-recovery-code" autocomplete="off" required minlength="32" maxlength="128" placeholder="Paste your recovery code" style="box-sizing:border-box;width:100%;padding:12px;border:1px solid #405064;border-radius:8px;background:#0b1119;color:white">' +
       '<button type="submit" style="width:100%;padding:12px;margin-top:10px;border:0;border-radius:9px;background:#68d3c5;color:#071512;font-weight:700;cursor:pointer">Restore guest profile</button></form>' +
       '<p style="font-size:12px;color:#8292a5;line-height:1.5;margin:12px 0 0">New here? Sign up. Already have an ELARA account? Continue with Google. ELARA securely checks your Google account and creates or opens the matching account.</p>' +
-      '<form id="elara-otp-form" hidden style="margin-top:18px">' +
-      '<label for="elara-otp-code" style="display:block;margin-bottom:8px">6-digit email verification code</label>' +
-      '<input id="elara-otp-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required placeholder="000000" style="box-sizing:border-box;width:100%;padding:13px;border:1px solid #405064;border-radius:8px;background:#0b1119;color:white;font-size:20px;letter-spacing:8px">' +
-      '<button type="submit" style="width:100%;padding:13px;margin-top:12px;border:0;border-radius:9px;background:#68d3c5;color:#071512;font-weight:700;cursor:pointer">Verify and open ELARA</button></form>' +
+
       '<p id="elara-auth-error" role="alert" style="color:#ff9d9d;min-height:22px;margin-bottom:0"></p></section>';
     document.body.appendChild(gate);
     const error = gate.querySelector("#elara-auth-error");
@@ -60,13 +57,6 @@
 
   async function init() {
     const gate = showGate();
-    const params = new URLSearchParams(window.location.search);
-    const challenge = params.get("otp_challenge");
-    const email = params.get("otp_email");
-    const form = gate.querySelector("#elara-otp-form");
-    const button = gate.querySelector("#elara-google-signin");
-    const signupButton = gate.querySelector("#elara-google-signup");
-    const description = gate.querySelector("#elara-auth-description");
     const error = gate.querySelector("#elara-auth-error");
     const recoverToggle = gate.querySelector("#elara-guest-recover-toggle");
     const recoverForm = gate.querySelector("#elara-guest-recover-form");
@@ -88,30 +78,6 @@
       }
     });
 
-    if (challenge) {
-      button.hidden = true;
-      signupButton.hidden = true;
-      gate.querySelector("#elara-guest-start").hidden = true;
-      gate.querySelector("#elara-guest-recover-toggle").hidden = true;
-      gate.querySelector("#elara-guest-recover-form").hidden = true;
-      form.hidden = false;
-      description.textContent = "Enter the verification code sent to " + (email || "your verified email") + ". The code expires in 10 minutes.";
-      form.addEventListener("submit", async event => {
-        event.preventDefault();
-        error.textContent = "";
-        try {
-          const result = await api.googleVerifyOTP(challenge, gate.querySelector("#elara-otp-code").value.trim());
-          api.setAccessToken(result.access_token);
-          history.replaceState({}, document.title, location.pathname);
-          gate.remove();
-          const app = document.querySelector(".app");
-          if (app) app.hidden = false;
-          resolveReady(true);
-        } catch (err) { error.textContent = err.message || "Verification failed. Try again."; }
-      });
-      return;
-    }
-
     try {
       await api.authCheck();
       gate.remove();
@@ -122,7 +88,7 @@
     } catch (_) {
       api.setAccessToken(null);
     }
-    // Keep the dashboard locked until Google + OTP verification succeeds.
+    // Keep the dashboard locked until Google OAuth or guest authentication succeeds.
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init, { once: true });
