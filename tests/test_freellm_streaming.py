@@ -26,12 +26,6 @@ class FakeStreamingResponse:
         self.closed = True
 
 
-def _settings() -> ElaraSettings:
-    return ElaraSettings(
-        freelmm_base_url="https://example.test/v1",
-    )
-
-
 def _settings_with_supported_fields() -> ElaraSettings:
     # Build from the project's real settings factory to avoid depending on
     # unrelated required constructor fields.
@@ -44,11 +38,11 @@ async def test_freellm_stream_yields_incremental_sse_content(monkeypatch) -> Non
     object.__setattr__(settings, "freellm_base_url", "https://example.test/v1")
     object.__setattr__(settings, "freellm_model", "test-model")
     response = FakeStreamingResponse([
-        b'data: {"choices":[{"delta":{"content":"Hello"}}]}\\n',
-        b"\\n",
-        b'data: {"choices":[{"delta":{"content":" world"}}]}\\n',
-        b"\\n",
-        b"data: [DONE]\\n",
+        b'data: {"choices":[{"delta":{"content":"Hello"}}]}\n',
+        b"\n",
+        b'data: {"choices":[{"delta":{"content":" world"}}]}\n',
+        b"\n",
+        b"data: [DONE]\n",
     ])
     captured = {}
 
@@ -75,10 +69,10 @@ async def test_freellm_stream_ignores_role_and_empty_deltas(monkeypatch) -> None
     object.__setattr__(settings, "freellm_base_url", "https://example.test/v1")
     object.__setattr__(settings, "freellm_model", "test-model")
     response = FakeStreamingResponse([
-        b'data: {"choices":[{"delta":{"role":"assistant"}}]}\\n',
-        b"data: {bad json}\\n",
-        b'data: {"choices":[{"delta":{"content":"ok"}}]}\\n',
-        b"data: [DONE]\\n",
+        b'data: {"choices":[{"delta":{"role":"assistant"}}]}\n',
+        b"data: {bad json}\n",
+        b'data: {"choices":[{"delta":{"content":"ok"}}]}\n',
+        b"data: [DONE]\n",
     ])
     monkeypatch.setattr(freellm, "urlopen", lambda *_args, **_kwargs: response)
     provider = freellm.FreeLLMAPIProvider(settings)
@@ -96,8 +90,8 @@ async def test_freellm_stream_cancellation_closes_response(monkeypatch) -> None:
     object.__setattr__(settings, "freellm_base_url", "https://example.test/v1")
     object.__setattr__(settings, "freellm_model", "test-model")
     response = FakeStreamingResponse([
-        b'data: {"choices":[{"delta":{"content":"first"}}]}\\n',
-        b'data: {"choices":[{"delta":{"content":"second"}}]}\\n',
+        b'data: {"choices":[{"delta":{"content":"first"}}]}\n',
+        b'data: {"choices":[{"delta":{"content":"second"}}]}\n',
     ])
     monkeypatch.setattr(freellm, "urlopen", lambda *_args, **_kwargs: response)
     provider = freellm.FreeLLMAPIProvider(settings)
