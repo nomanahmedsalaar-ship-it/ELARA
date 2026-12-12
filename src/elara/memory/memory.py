@@ -20,6 +20,8 @@ class Memory:
     content: str
     memory_type: str = "long_term"
     category: str = "profile"
+    source: str = "unknown"
+    provenance: str = "legacy_or_unspecified"
     created_at: datetime = field(
         default_factory=lambda: datetime.now(timezone.utc)
     )
@@ -134,6 +136,8 @@ class MemoryStore:
                     content=item["content"],
                     memory_type=item.get("memory_type", "long_term"),
                     category=item.get("category", "profile"),
+                    source=item.get("source", "legacy_unknown"),
+                    provenance=item.get("provenance", "legacy_unattributed"),
                     created_at=datetime.fromisoformat(item["created_at"]),
                 )
             )
@@ -154,6 +158,8 @@ class MemoryStore:
                 "content": memory.content,
                 "memory_type": memory.memory_type,
                 "category": memory.category,
+                "source": memory.source,
+                "provenance": memory.provenance,
                 "created_at": memory.created_at.isoformat(),
             }
             for memory in self._memories
