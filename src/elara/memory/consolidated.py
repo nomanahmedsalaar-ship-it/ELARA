@@ -131,10 +131,25 @@ class LayeredMemory:
         return consent is not None and consent.status == ConsentStatus.GRANTED
 
     def revoke_consent(self, layer: MemoryLayer) -> None:
-        """Revoke user consent for a layer."""
-        consent = self._consents[layer]
-        consent.status = ConsentStatus.DENIED
-        consent.denied_at = datetime.now(timezone.utc)
+        """Revoke consent, erase that layer's existing data, and persist denial."""
+        with self._lock:
+            consent = self._consents[layer]
+            consent.status = ConsentStatus.DENIED
+            consent.denied_at = datetime.now(timezone.utc)
+
+            # Revocation is retroactive: data collected under the consent is
+            # removed from that layer. Task records are operational records,
+            # not memory, and are deliberately preserved.
+            if layer == MemoryLayer.WORKING:
+                self.working.clear()
+            elif layer == MemoryLayer.EPISODIC:
+                self.episodic.clear()
+            elif layer == MemoryLayer.SEMANTIC:
+                self.semantic.clear()
+            elif layer == MemoryLayer.USER_APPROVED:
+                self.store.clear()
+
+            self._persist_consent()
 
     # ==================== WORKING MEMORY ====================
 
