@@ -315,7 +315,7 @@ def test_google_oauth_callback_creates_session_without_email_otp(monkeypatch, tm
         def json(self):
             return self._payload
 
-    identity = {"email": "first@example.com"}
+    identity = {"email": "first@example.com", "nonce": ""}
 
     def fake_identity(*args, **kwargs):
         return FakeResponse({
@@ -324,6 +324,7 @@ def test_google_oauth_callback_creates_session_without_email_otp(monkeypatch, tm
             "exp": str(int(__import__("time").time()) + 600),
             "email": identity["email"],
             "email_verified": "true",
+            "nonce": identity["nonce"],
         })
 
     monkeypatch.setattr(
@@ -345,6 +346,8 @@ def test_google_oauth_callback_creates_session_without_email_otp(monkeypatch, tm
         oauth_query = parse_qs(urlparse(start.headers["location"]).query)
         assert oauth_query["client_id"] == ["elara-test-client"]
         state = oauth_query["state"][0]
+        assert oauth_query.get("nonce")
+        identity["nonce"] = oauth_query["nonce"][0]
         return client.get(
             "/v1/auth/google/callback",
             params={"code": code, "state": state},
