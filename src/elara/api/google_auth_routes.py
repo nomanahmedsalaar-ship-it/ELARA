@@ -275,10 +275,13 @@ def register_google_auth_routes(app: FastAPI) -> None:
                     if linked_email and linked_email != email:
                         raise HTTPException(status_code=409, detail="This guest identity is already linked to another Google account")
                     try:
-                        link_connection.execute(
-                            "UPDATE guest_identities SET linked_google_email=? WHERE guest_id=? AND linked_google_email IS NULL",
-                            (email, guest_id),
+                        linked = link_connection.execute(
+                            "UPDATE guest_identities SET linked_google_email=?, token_version=token_version+1 "
+                            "WHERE guest_id=? AND (linked_google_email IS NULL OR linked_google_email=?)",
+                            (email, guest_id, email),
                         )
+                        if linked.rowcount != 1:
+                            raise HTTPException(status_code=409, detail="This guest identity could not be linked")
                     except sqlite3.IntegrityError as exc:
                         raise HTTPException(status_code=409, detail="This Google account is already linked to another ELARA identity") from exc
                     link_connection.commit()
@@ -573,10 +576,13 @@ def register_google_auth_routes(app: FastAPI) -> None:
                     if linked_email and linked_email != email:
                         raise HTTPException(status_code=409, detail="This guest identity is already linked to another Google account")
                     try:
-                        link_connection.execute(
-                            "UPDATE guest_identities SET linked_google_email=? WHERE guest_id=? AND linked_google_email IS NULL",
-                            (email, guest_id),
+                        linked = link_connection.execute(
+                            "UPDATE guest_identities SET linked_google_email=?, token_version=token_version+1 "
+                            "WHERE guest_id=? AND (linked_google_email IS NULL OR linked_google_email=?)",
+                            (email, guest_id, email),
                         )
+                        if linked.rowcount != 1:
+                            raise HTTPException(status_code=409, detail="This guest identity could not be linked")
                     except sqlite3.IntegrityError as exc:
                         raise HTTPException(status_code=409, detail="This Google account is already linked to another ELARA identity") from exc
                     link_connection.commit()
