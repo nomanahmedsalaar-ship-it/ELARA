@@ -187,3 +187,60 @@ def test_clear_memory_api_only_clears_authenticated_account(tmp_path, monkeypatc
     assert len(bob.episodic) == 1
     assert len(bob.semantic) == 1
     assert [item.content for item in bob.store.all()] == ["private approved note"]
+
+
+def test_revoke_memory_consent_erases_only_that_accounts_layer_and_persists(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_JWT_SECRET", "memory-revoke-test-secret")
+    memory_routes._layered_memories.clear()
+    monkeypatch.setattr(auth_routes, "_users_loaded", False)
+    monkeypatch.setattr(auth_routes, "_users", {})
+    _activate_test_user("alice@example.test", "reader")
+    _activate_test_user("bob@example.test", "reader")
+
+    alice = memory_routes.get_memory("alice@example.test")
+    bob = memory_routes.get_memory("bob@example.test")
+    layers = (
+        memory_routes.MemoryLayer.WORKING,
+        memory_routes.MemoryLayer.EPISODIC,
+        memory_routes.MemoryLayer.SEMANTIC,
+        memory_routes.MemoryLayer.USER_APPROVED,
+    )
+
+    for memory in (alice, bob):
+        for layer in layers:
+            memory.grant_consent(layer)
+        memory.add_to_working("user", "private working note")
+        memory.record_episode("custom", "private episode")
+        memory.add_semantic("private semantic note")
+        memory.write_user_approved("private approved note")
+
+    token = _create_access_token("alice@example.test", "reader")
+    client = TestClient(app)
+    for layer in layers:
+        response = client.delete(
+            f"/v1/memory/consent/{layer.value}",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 200
+        assert response.json() == {"revoked": True, "layer": layer.value}
+        assert not alice.check_consent(layer)
+
+    assert len(alice.working) == 0
+    assert len(alice.episodic) == 0
+    assert len(alice.semantic) == 0
+    assert alice.store.all() == []
+
+    assert len(bob.working) == 1
+    assert len(bob.episodic) == 1
+    assert len(bob.semantic) == 1
+    assert [item.content for item in bob.store.all()] == ["private approved note"]
+
+    # Denials survive process restart and cannot silently become consent again.
+    memory_routes._layered_memories.clear()
+    restored_alice = memory_routes.get_memory("alice@example.test")
+    for layer in layers:
+        assert not restored_alice.check_consent(layer)
+        assert restored_alice._consents[layer].denied_at is not None
