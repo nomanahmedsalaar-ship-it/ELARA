@@ -755,7 +755,7 @@ def set_browser_session_cookie(
     response.set_cookie(
         key="elara_access_token",
         value=token,
-        max_age=7 * 24 * 60 * 60,
+        max_age=30 * 24 * 60 * 60,
         httponly=True,
         secure=request.url.scheme == "https",
         samesite=samesite,
