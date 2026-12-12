@@ -6,12 +6,12 @@ from fastapi.testclient import TestClient
 from elara.api import account_backup_routes
 
 
-def _client(tmp_path, monkeypatch, identity="alice@example.com"):
+def _client(tmp_path, monkeypatch, identity="alice@example.com", identity_type="google"):
     monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(
         account_backup_routes,
         "get_current_user",
-        lambda request: {"sub": identity, "role": "reader"},
+        lambda request: {"sub": identity, "role": "reader", "identity_type": identity_type},
     )
     app = FastAPI()
     account_backup_routes.register_routes(app)
@@ -132,3 +132,22 @@ def test_backup_api_round_trips_provider_credentials_portably(tmp_path, monkeypa
     assert target_store.get_provider(owner, "gemini") == {
         "api_key": "api-portable-secret",
     }
+
+
+def test_unlinked_guest_cannot_inventory_create_or_restore_account_backup(tmp_path, monkeypatch):
+    client = _client(
+        tmp_path,
+        monkeypatch,
+        identity="guest-123",
+        identity_type="guest",
+    )
+    assert client.get("/v1/account/backup/inventory").status_code == 403
+    assert client.post(
+        "/v1/account/backup",
+        json={"passphrase": "correct horse battery"},
+    ).status_code == 403
+    assert client.post(
+        "/v1/account/backup/restore",
+        content=b"not-a-backup",
+        headers={"X-Backup-Passphrase": "correct horse battery"},
+    ).status_code == 403
