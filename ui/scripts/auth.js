@@ -88,7 +88,18 @@
     } catch (_) {
       api.setAccessToken(null);
     }
-    // Keep the dashboard locked until Google OAuth or guest authentication succeeds.
+    // A fresh browser automatically receives its own persistent guest identity.
+    // Existing guest/member cookies are reused by authCheck above.
+    try {
+      await api.createGuestIdentity();
+      gate.remove();
+      const app = document.querySelector(".app");
+      if (app) app.hidden = false;
+      resolveReady(true);
+      return;
+    } catch (guestError) {
+      error.textContent = guestError.message || "Could not start a guest session. You can retry below or sign in with Google.";
+    }
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init, { once: true });
