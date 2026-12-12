@@ -111,3 +111,27 @@ def test_user_approved_memory_and_consent_persist_per_account(tmp_path, monkeypa
         "Bob's private saved memory"
     ]
 
+
+
+def test_assistant_and_memory_api_share_the_same_account_store(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from elara.config import ElaraSettings
+    from elara.providers.account_config import CentralProviderConfigStore
+
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    memory_routes._layered_memories.clear()
+
+    central = CentralProviderConfigStore()
+    central.set_provider("ollama", {
+        "url": "http://127.0.0.1:11434",
+        "model": "test-model",
+    })
+    settings = central.build_user_settings(
+        "alice@example.test",
+        ElaraSettings(),
+    )
+    managed_memory = memory_routes.get_memory("alice@example.test")
+
+    assert Path(settings.memory_path) == managed_memory.store.path
+    assert settings.memory_path.endswith("data/memories.json")
