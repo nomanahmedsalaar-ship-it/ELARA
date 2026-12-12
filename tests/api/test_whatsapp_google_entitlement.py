@@ -30,12 +30,13 @@ def test_google_verified_flag_defaults_off_and_is_persisted(tmp_path, monkeypatc
     assert auth_routes.is_google_verified_user("guest@example.test") is True
 
 
-def test_google_verified_flag_is_not_granted_to_unapproved_accounts(tmp_path, monkeypatch):
+def test_new_google_member_gets_verified_entitlement_immediately(tmp_path, monkeypatch):
     monkeypatch.setattr(auth_routes, "_users_db_path", lambda: tmp_path / "users.db")
     auth_routes._get_or_create_google_user("first-admin@example.test", "Admin")
     user = auth_routes._get_or_create_google_user("pending@example.test", "Pending")
     assert user["google_verified"] == 1
-    assert auth_routes.is_google_verified_user("pending@example.test") is False
+    assert user["account_status"] == "approved"
+    assert auth_routes.is_google_verified_user("pending@example.test") is True
 
 
 def test_per_account_whatsapp_owner_rejects_non_google_user(monkeypatch):
