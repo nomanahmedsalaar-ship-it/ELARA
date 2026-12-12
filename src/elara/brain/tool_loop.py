@@ -1,4 +1,5 @@
 import asyncio
+import threading
 from dataclasses import dataclass
 from typing import Any
 
@@ -6,6 +7,10 @@ from elara.brain import BrainProvider, BrainRequest, BrainResponse
 from elara.execution.context import ExecutionContext
 from elara.log import get_logger
 from elara.tools.decision_service import ToolDecisionService
+
+
+class ToolLoopCancelled(RuntimeError):
+    """Raised when a tool loop is stopped at a safe operation boundary."""
 
 
 @dataclass(frozen=True)
@@ -49,7 +54,17 @@ class ToolCallingLoop:
             ),
         )
 
-    def run(self, request: BrainRequest) -> ToolLoopResult:
+    @staticmethod
+    def _raise_if_cancelled(cancel_event: threading.Event | None) -> None:
+        if cancel_event is not None and cancel_event.is_set():
+            raise ToolLoopCancelled("Tool loop cancelled before the next operation")
+
+    def run(
+        self,
+        request: BrainRequest,
+        cancel_event: threading.Event | None = None,
+    ) -> ToolLoopResult:
+            self._raise_if_cancelled(cancel_event)
             self.logger.info("ToolCallingLoop.run started")
             response = self.brain.generate(request)
             self.logger.info("Initial brain response: %s", response.content[:200])
@@ -61,6 +76,7 @@ class ToolCallingLoop:
             protected_action_blocked = False
 
             while tool_calls < self.max_tool_calls:
+                self._raise_if_cancelled(cancel_event)
                 try:
                     decision = self.decision_service.adapter.parse(response)
                     self.logger.info("Parsed decision: action=%s tool=%s", decision.action, decision.tool_name)
@@ -113,6 +129,7 @@ class ToolCallingLoop:
                         tool_calls=tool_calls,
                     )
 
+                self._raise_if_cancelled(cancel_event)
                 if request.authenticated_user_id is None:
                     result = self.decision_service.run_decision(resolved_decision)
                 else:
@@ -157,6 +174,7 @@ class ToolCallingLoop:
                             tool_calls=tool_calls,
                         )
 
+                self._raise_if_cancelled(cancel_event)
                 recovery_instruction = ""
                 if not result.success:
                     recovery_instruction = (
@@ -213,12 +231,16 @@ class ToolCallingLoop:
                 tool_calls=tool_calls,
             )
     async def run_async(self, request: BrainRequest) -> ToolLoopResult:
-        """Run the existing safety-checked tool loop without blocking an async server.
+        """Run the safety-checked loop off the event loop with cooperative cancellation.
 
-        The synchronous loop remains the single source of truth for parsing,
-        context resolution, authenticated ownership, and Guardian fail-closed
-        handling. Cancelling the awaiting coroutine does not stop a worker
-        thread or an already-running tool; callers must not treat transport
-        cancellation as cancellation of an in-flight operation.
+        Cancellation is observed between provider/tool operations. It cannot
+        forcibly stop a synchronous provider request or tool already running,
+        but it prevents the loop from starting its next operation.
         """
-        return await asyncio.to_thread(self.run, request)
+        cancel_event = threading.Event()
+        worker = asyncio.create_task(asyncio.to_thread(self.run, request, cancel_event))
+        try:
+            return await worker
+        except asyncio.CancelledError:
+            cancel_event.set()
+            raise
