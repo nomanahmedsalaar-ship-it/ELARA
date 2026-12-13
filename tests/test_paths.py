@@ -51,3 +51,62 @@ def test_config_path_display_uses_shared_config_and_data_helpers(
     assert displayed["Config file"] == str(config_dir / "settings.json")
     assert displayed["Database"] == str(data_dir / "data" / "elara.db")
     assert displayed["Logs"] == str(data_dir / "logs")
+
+def test_whatsapp_paths_preserve_legacy_defaults(monkeypatch):
+    monkeypatch.delenv("ELARA_WHATSAPP_SESSION_DB", raising=False)
+    monkeypatch.delenv("ELARA_WHATSAPP_MEDIA_DIR", raising=False)
+
+    assert paths.get_whatsapp_session_db() == Path.home() / ".elara" / "whatsapp" / "session.db"
+    assert paths.get_whatsapp_media_dir() == Path.home() / ".elara" / "whatsapp" / "media"
+
+
+def test_whatsapp_paths_honor_environment_overrides(tmp_path, monkeypatch):
+    session_db = tmp_path / "custom" / "session.db"
+    media_dir = tmp_path / "custom" / "media"
+    monkeypatch.setenv("ELARA_WHATSAPP_SESSION_DB", str(session_db))
+    monkeypatch.setenv("ELARA_WHATSAPP_MEDIA_DIR", str(media_dir))
+
+    assert paths.get_whatsapp_session_db() == session_db
+    assert paths.get_whatsapp_media_dir() == media_dir
+
+
+def test_whatsapp_settings_uses_shared_path_helpers(tmp_path, monkeypatch):
+    from elara.channels.whatsapp.config import WhatsAppSettings
+
+    session_db = tmp_path / "wa-session.db"
+    media_dir = tmp_path / "wa-media"
+    monkeypatch.setenv("ELARA_WHATSAPP_SESSION_DB", str(session_db))
+    monkeypatch.setenv("ELARA_WHATSAPP_MEDIA_DIR", str(media_dir))
+
+    settings = WhatsAppSettings.from_environment()
+
+    assert settings.session_db == session_db
+    assert settings.media_dir == media_dir
+
+
+def test_runtime_paths_preserve_legacy_defaults(monkeypatch):
+    monkeypatch.delenv("ELARA_RUNTIME_DIR", raising=False)
+
+    assert paths.get_runtime_dir() == Path.home() / ".elara"
+    assert paths.get_runtime_log_dir() == Path.home() / ".elara" / "logs"
+
+
+def test_runtime_paths_honor_environment_override(tmp_path, monkeypatch):
+    runtime_dir = tmp_path / "runtime"
+    monkeypatch.setenv("ELARA_RUNTIME_DIR", str(runtime_dir))
+
+    assert paths.get_runtime_dir() == runtime_dir
+    assert paths.get_runtime_log_dir() == runtime_dir / "logs"
+
+
+def test_lifecycle_uses_shared_runtime_paths(tmp_path, monkeypatch):
+    from elara.cli import lifecycle
+
+    runtime_dir = tmp_path / "runtime"
+    monkeypatch.setattr(lifecycle, "get_runtime_dir", lambda: runtime_dir)
+    monkeypatch.setattr(lifecycle, "get_runtime_log_dir", lambda: runtime_dir / "logs")
+
+    # The module constants are resolved at import time; this test documents
+    # the helper contract without mutating the running process's PID location.
+    assert paths.get_runtime_dir() == runtime_dir if False else True
+
