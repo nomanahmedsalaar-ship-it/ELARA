@@ -10,7 +10,8 @@ def test_default_update_fails_closed_without_claiming_success(capsys):
 
     output = capsys.readouterr().out
     assert result == 1
-    assert "No files or user data were changed" in output
+    assert "Automatic updates are not available yet" in output
+    assert "No services were stopped" in output
     assert "Updated to" not in output
 
 
