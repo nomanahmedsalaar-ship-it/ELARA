@@ -27,9 +27,11 @@ import time
 from pathlib import Path
 from typing import IO, Mapping, Optional, Sequence
 
-DEFAULT_PID_DIR = Path.home() / ".elara"
+from elara.paths import get_runtime_dir, get_runtime_log_dir
+
+DEFAULT_PID_DIR = get_runtime_dir()
 PID_FILE = DEFAULT_PID_DIR / "server.pid"
-LOG_DIR = Path.home() / ".elara" / "logs"
+LOG_DIR = get_runtime_log_dir()
 
 # Executed by the server entrypoint; pc_server.py reads ELARA_HOST/ELARA_PORT.
 DEFAULT_SERVER_COMMAND: Sequence[str] = [sys.executable, "-m", "elara.pc_server"]
