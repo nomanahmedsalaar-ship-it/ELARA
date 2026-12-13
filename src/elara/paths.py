@@ -7,6 +7,17 @@ import sys
 from pathlib import Path
 
 
+def get_config_dir() -> Path:
+    """Return the existing per-user configuration directory.
+
+    This deliberately preserves ELARA's current on-disk location. Moving
+    legacy configuration is a separate, manifest-backed migration task.
+    """
+    configured = os.environ.get("XDG_CONFIG_HOME", "").strip()
+    root = Path(configured).expanduser() if configured else Path.home() / ".config"
+    return root / "elara"
+
+
 def get_data_dir() -> Path:
     """Return ELARA's stable per-user data directory.
 
