@@ -4,29 +4,18 @@ Provides platform-specific directory paths for ELARA data, config, and runtime s
 Handles Linux, macOS, Windows, and Termux environments.
 """
 
-import os
 import pathlib
 from elara.adapters.platform import CURRENT_PLATFORM, IS_TERMUX, IS_LINUX, IS_MACOS, IS_WINDOWS, PLATFORM_DISPLAY
+from elara.paths import get_adapter_base_dir, get_adapter_whatsapp_data_dir
 
 # Base directory determination
 def _get_base_dir() -> pathlib.Path:
-    """Get the platform-appropriate base data directory."""
-    if IS_TERMUX:
-        # Termux: use app's internal storage home
-        return pathlib.Path("/data/data/com.termux/files/home/.elara")
-    elif IS_WINDOWS:
-        # Windows: AppData Roaming
-        appdata = os.getenv("APPDATA")
-        if appdata:
-            return pathlib.Path(appdata) / ".elara"
-        return pathlib.Path.home() / "AppData" / "Roaming" / ".elara"
-    elif IS_MACOS:
-        # macOS: Application Support
-        return pathlib.Path.home() / "Library" / "Application Support" / ".elara"
-    else:
-        # Linux (including Termux-fallback)
-        return pathlib.Path.home() / ".elara"
-
+    """Get the legacy adapter root through the shared path service."""
+    return get_adapter_base_dir(
+        is_termux=IS_TERMUX,
+        is_windows=IS_WINDOWS,
+        is_macos=IS_MACOS,
+    )
 
 # Config file path
 CONFIG_PATH = pathlib.Path(__file__).parent.parent.parent.parent / ".env"
@@ -48,13 +37,13 @@ CACHE_DIR = BASE_DIR / "cache"
 TEMP_DIR = BASE_DIR / "temp"
 
 # WhatsApp-specific paths (Termux adaptive)
-if IS_TERMUX:
-    WHATSAPP_DATA_DIR = pathlib.Path("/data/data/com.termux/files/whatsapp")
-    WHATSAPP_SESSION_DB = WHATSAPP_DATA_DIR / "session.db"
-    WHATSAPP_MEDIA_DIR = WHATSAPP_DATA_DIR / "media"
-else:
-    WHATSAPP_SESSION_DB = WHATSAPP_DIR / "session.db"
-    WHATSAPP_MEDIA_DIR = WHATSAPP_DIR / "media"
+WHATSAPP_DATA_DIR = get_adapter_whatsapp_data_dir(is_termux=IS_TERMUX)
+WHATSAPP_SESSION_DB = (
+    WHATSAPP_DATA_DIR / "session.db" if IS_TERMUX else WHATSAPP_DIR / "session.db"
+)
+WHATSAPP_MEDIA_DIR = (
+    WHATSAPP_DATA_DIR / "media" if IS_TERMUX else WHATSAPP_DIR / "media"
+)
 
 # Log file
 LOG_FILE = LOGS_DIR / "elara.log"
