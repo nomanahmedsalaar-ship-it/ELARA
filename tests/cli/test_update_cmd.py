@@ -1,5 +1,4 @@
 from argparse import Namespace
-from importlib import metadata
 
 import requests
 
