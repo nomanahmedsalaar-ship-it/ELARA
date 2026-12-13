@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
+from elara.paths import get_whatsapp_media_dir, get_whatsapp_session_db
+
 
 @dataclass(frozen=True)
 class WhatsAppSettings:
@@ -24,8 +26,8 @@ class WhatsAppSettings:
     access_token: str = ""      # For worker API calls (FastAPI ↔ worker)
     
     # Session & media storage
-    session_db: Path = Path("~/.elara/whatsapp/session.db").expanduser()
-    media_dir: Path = Path("~/.elara/whatsapp/media").expanduser()
+    session_db: Path = field(default_factory=get_whatsapp_session_db)
+    media_dir: Path = field(default_factory=get_whatsapp_media_dir)
     
     # Sender verification
     allowed_jids: list[str] = field(default_factory=list)  # Empty = allow all self-chat
@@ -60,8 +62,8 @@ class WhatsAppSettings:
             return [x.strip() for x in value.split(",") if x.strip()]
         
         # Expand paths
-        session_db = Path(os.getenv("ELARA_WHATSAPP_SESSION_DB", "~/.elara/whatsapp/session.db")).expanduser()
-        media_dir = Path(os.getenv("ELARA_WHATSAPP_MEDIA_DIR", "~/.elara/whatsapp/media")).expanduser()
+        session_db = get_whatsapp_session_db()
+        media_dir = get_whatsapp_media_dir()
         
         return cls(
             enabled=parse_bool(os.getenv("ELARA_WHATSAPP_ENABLED", "false")),
