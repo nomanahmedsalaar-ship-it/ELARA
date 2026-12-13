@@ -92,6 +92,17 @@
     // Existing guest/member cookies are reused by authCheck above.
     try {
       await api.createGuestIdentity();
+      // A fresh browser must receive a one-time recovery credential immediately;
+      // otherwise losing this browser cookie would permanently orphan its guest data.
+      try {
+        const recovery = await api.createGuestRecoveryCode();
+        window.prompt(
+          "Save this ELARA guest recovery code somewhere safe. It is shown only once:",
+          recovery.recovery_code
+        );
+      } catch (recoveryError) {
+        error.textContent = "Guest profile started, but a recovery code could not be created. Protect this browser session.";
+      }
       gate.remove();
       const app = document.querySelector(".app");
       if (app) app.hidden = false;
