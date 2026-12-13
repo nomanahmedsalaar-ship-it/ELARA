@@ -106,3 +106,29 @@ def test_lifecycle_constants_use_legacy_runtime_locations():
     assert lifecycle.PID_FILE == Path.home() / ".elara" / "server.pid"
     assert lifecycle.LOG_DIR == Path.home() / ".elara" / "logs"
 
+def test_legacy_adapter_base_paths_preserve_platform_locations(tmp_path, monkeypatch):
+    monkeypatch.setenv("APPDATA", str(tmp_path / "roaming"))
+
+    assert paths.get_adapter_base_dir(is_windows=True) == tmp_path / "roaming" / ".elara"
+    assert paths.get_adapter_base_dir(is_macos=True) == (
+        Path.home() / "Library" / "Application Support" / ".elara"
+    )
+    assert paths.get_adapter_base_dir() == Path.home() / ".elara"
+    assert paths.get_adapter_base_dir(is_termux=True) == Path(
+        "/data/data/com.termux/files/home/.elara"
+    )
+
+
+def test_legacy_adapter_windows_fallback_when_appdata_missing(monkeypatch):
+    monkeypatch.delenv("APPDATA", raising=False)
+
+    assert paths.get_adapter_base_dir(is_windows=True) == (
+        Path.home() / "AppData" / "Roaming" / ".elara"
+    )
+
+
+def test_legacy_adapter_whatsapp_paths_preserve_termux_layout():
+    assert paths.get_adapter_whatsapp_data_dir(is_termux=True) == Path(
+        "/data/data/com.termux/files/whatsapp"
+    )
+    assert paths.get_adapter_whatsapp_data_dir() == Path.home() / ".elara" / "whatsapp"
