@@ -486,6 +486,8 @@ def test_dashboard_google_login_has_no_email_otp_step():
 
 
 def test_google_oauth_links_existing_guest_and_preserves_guest_data_owner(tmp_path, monkeypatch):
+    import pytest
+    from fastapi import HTTPException
     import requests
     from urllib.parse import parse_qs, urlparse
     from elara.api import auth_routes as auth
