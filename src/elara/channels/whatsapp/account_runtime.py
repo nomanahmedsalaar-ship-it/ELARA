@@ -200,6 +200,39 @@ class WhatsAppAccountOptInStore:
         return [str(row[0]) for row in rows]
 
 
+def discover_whatsapp_opt_in_databases(*, cwd=None, environ=None):
+    """Return existing opt-in DB candidates without opening or modifying them.
+
+    The current store uses ELARA_DATA_DIR when set, otherwise the process-
+    relative data directory. When the environment override is set, also
+    report the old CWD-relative location so operators can inspect legacy data
+    before any separately planned migration. This function never creates dirs,
+    opens SQLite, merges records, or changes the active store path.
+    """
+    import os
+    from pathlib import Path
+
+    env = os.environ if environ is None else environ
+    working_dir = Path.cwd() if cwd is None else Path(cwd)
+    roots = []
+    configured_root = str(env.get("ELARA_DATA_DIR", "") or "").strip()
+    if configured_root:
+        roots.append(Path(configured_root).expanduser())
+        roots.append(working_dir / "data")
+    else:
+        roots.append(working_dir / "data")
+
+    found = []
+    seen = set()
+    for root in roots:
+        candidate = (root / "whatsapp_opt_ins.sqlite3").resolve()
+        key = str(candidate)
+        if key not in seen and candidate.is_file():
+            seen.add(key)
+            found.append(candidate)
+    return found
+
+
 class WhatsAppAccountService:
     """Provision and tear down a worker and isolated runtime as one account unit.
 
