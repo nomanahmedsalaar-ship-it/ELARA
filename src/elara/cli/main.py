@@ -173,11 +173,7 @@ COMMAND_REGISTRY: dict[str, dict[str, Any]] = {
             "elara uninstall --keep-data",
             "elara uninstall --keep-config",
         ],
-        "arguments": [
-            "--force: Non-interactive, remove everything",
-            "--keep-data: Preserve user data",
-            "--keep-config: Preserve user config",
-        ],
+        "arguments": [],
     },
     "admin": {
         "module": admin_cmd,
