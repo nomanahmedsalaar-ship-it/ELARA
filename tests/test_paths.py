@@ -99,14 +99,10 @@ def test_runtime_paths_honor_environment_override(tmp_path, monkeypatch):
     assert paths.get_runtime_log_dir() == runtime_dir / "logs"
 
 
-def test_lifecycle_uses_shared_runtime_paths(tmp_path, monkeypatch):
+def test_lifecycle_constants_use_legacy_runtime_locations():
     from elara.cli import lifecycle
 
-    runtime_dir = tmp_path / "runtime"
-    monkeypatch.setattr(lifecycle, "get_runtime_dir", lambda: runtime_dir)
-    monkeypatch.setattr(lifecycle, "get_runtime_log_dir", lambda: runtime_dir / "logs")
-
-    # The module constants are resolved at import time; this test documents
-    # the helper contract without mutating the running process's PID location.
-    assert paths.get_runtime_dir() == runtime_dir if False else True
+    assert lifecycle.DEFAULT_PID_DIR == Path.home() / ".elara"
+    assert lifecycle.PID_FILE == Path.home() / ".elara" / "server.pid"
+    assert lifecycle.LOG_DIR == Path.home() / ".elara" / "logs"
 
