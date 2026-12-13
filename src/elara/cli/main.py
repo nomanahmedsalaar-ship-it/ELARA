@@ -129,11 +129,7 @@ COMMAND_REGISTRY: dict[str, dict[str, Any]] = {
             "elara update --channel beta",
             "elara update --version 0.2.0",
         ],
-        "arguments": [
-            "--check: Check only, don't install",
-            "--channel: Switch update channel (stable, beta)",
-            "--version: Install specific version",
-        ],
+        "arguments": [],
     },
     "rollback": {
         "module": rollback_cmd,
