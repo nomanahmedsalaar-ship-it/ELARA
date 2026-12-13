@@ -936,3 +936,63 @@ async def test_account_service_stop_disables_persistent_auto_start(tmp_path):
     assert opt_ins.list_enabled() == ["member-stop"]
     assert await service.stop_for_user("member-stop") is True
     assert opt_ins.list_enabled() == []
+
+@pytest.mark.asyncio
+async def test_restore_opted_in_accounts_removes_deleted_or_unverified_owners(tmp_path):
+    from elara.channels.whatsapp.account_runtime import (
+        WhatsAppAccountOptInStore,
+        WhatsAppAccountService,
+    )
+    from elara.channels.whatsapp.config import WhatsAppSettings
+
+    opt_ins = WhatsAppAccountOptInStore(tmp_path / "opt-ins")
+    opt_ins.enable("verified-member")
+    opt_ins.enable("deleted-member")
+    manager = _FakeWorkerManager()
+    service = WhatsAppAccountService(
+        WhatsAppSettings(session_db=tmp_path / "session.db"),
+        lambda _owner: _Core(),
+        worker_manager=manager,
+        opt_in_store=opt_ins,
+    )
+
+    result = await service.restore_opted_in_accounts(
+        owner_validator=lambda owner: owner == "verified-member",
+    )
+
+    assert result == {"restored": 1, "failed": 0}
+    assert manager.started == {"verified-member"}
+    assert opt_ins.list_enabled() == ["verified-member"]
+    assert service.runtime_for_user("deleted-member") is None
+
+
+@pytest.mark.asyncio
+async def test_restore_opted_in_accounts_counts_start_failures_without_enabling_new_owners(tmp_path):
+    from elara.channels.whatsapp.account_runtime import (
+        WhatsAppAccountOptInStore,
+        WhatsAppAccountService,
+    )
+    from elara.channels.whatsapp.config import WhatsAppSettings
+
+    class _FailingWorkerManager(_FakeWorkerManager):
+        async def start_for_user(self, owner_id):
+            self.started.add(owner_id)
+            return False
+
+    opt_ins = WhatsAppAccountOptInStore(tmp_path / "opt-ins")
+    opt_ins.enable("existing-member")
+    manager = _FailingWorkerManager()
+    service = WhatsAppAccountService(
+        WhatsAppSettings(session_db=tmp_path / "session.db"),
+        lambda _owner: _Core(),
+        worker_manager=manager,
+        opt_in_store=opt_ins,
+    )
+
+    result = await service.restore_opted_in_accounts(
+        owner_validator=lambda _owner: True,
+    )
+
+    assert result == {"restored": 0, "failed": 1}
+    assert opt_ins.list_enabled() == ["existing-member"]
+    assert service.runtime_for_user("existing-member") is None
