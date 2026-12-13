@@ -4,6 +4,65 @@
   let resolveReady;
   window.ELARA_AUTH_READY = new Promise(resolve => { resolveReady = resolve; });
 
+
+  function finishAuth(gate) {
+    gate.remove();
+    const app = document.querySelector(".app");
+    if (app) app.hidden = false;
+    resolveReady(true);
+  }
+
+  function showGuestRecovery(gate, recoveryCode) {
+    const section = gate.querySelector("section");
+    section.innerHTML = '<div style="font-size:13px;letter-spacing:4px;color:#72d6e8;margin-bottom:12px">◈ ELARA</div>' +
+      '<h1 style="font-size:26px;margin:0 0 8px">Save your guest recovery code</h1>' +
+      '<p style="color:#a8b5c5;line-height:1.5">This code is shown only once. Save it somewhere safe so you can recover this guest profile if you lose this browser session.</p>' +
+      '<label for="elara-guest-recovery-display" style="display:block;margin:18px 0 8px">Your recovery code</label>' +
+      '<textarea id="elara-guest-recovery-display" readonly rows="3" spellcheck="false" style="box-sizing:border-box;width:100%;padding:12px;border:1px solid #405064;border-radius:8px;background:#0b1119;color:white;resize:vertical"></textarea>' +
+      '<button id="elara-guest-recovery-copy" type="button" style="width:100%;padding:12px;margin-top:10px;border:1px solid #526276;border-radius:9px;background:#e9f0f7;color:#111923;font-weight:700;cursor:pointer">Copy recovery code</button>' +
+      '<p id="elara-guest-recovery-status" role="status" style="min-height:22px;color:#a8b5c5"></p>' +
+      '<label style="display:flex;gap:10px;align-items:center;margin:12px 0;color:#e8edf5"><input id="elara-guest-recovery-saved" type="checkbox"> I have saved this recovery code</label>' +
+      '<button id="elara-guest-recovery-continue" type="button" disabled style="width:100%;padding:13px;border:0;border-radius:9px;background:#68d3c5;color:#071512;font-weight:700;cursor:pointer;opacity:.5">Continue to ELARA</button>';
+    const display = section.querySelector("#elara-guest-recovery-display");
+    const status = section.querySelector("#elara-guest-recovery-status");
+    const saved = section.querySelector("#elara-guest-recovery-saved");
+    const proceed = section.querySelector("#elara-guest-recovery-continue");
+    display.value = recoveryCode;
+    section.querySelector("#elara-guest-recovery-copy").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(recoveryCode);
+        status.textContent = "Recovery code copied.";
+      } catch (_) {
+        display.focus();
+        display.select();
+        status.textContent = "Automatic copy unavailable. Code selected; copy it manually.";
+      }
+    });
+    saved.addEventListener("change", () => {
+      proceed.disabled = !saved.checked;
+      proceed.style.opacity = saved.checked ? "1" : ".5";
+    });
+    proceed.addEventListener("click", () => {
+      if (saved.checked) finishAuth(gate);
+    });
+  }
+
+  async function createAndShowRecovery(gate) {
+    const section = gate.querySelector("section");
+    try {
+      const recovery = await api.createGuestRecoveryCode();
+      showGuestRecovery(gate, recovery.recovery_code);
+    } catch (err) {
+      section.innerHTML = '<div style="font-size:13px;letter-spacing:4px;color:#72d6e8;margin-bottom:12px">◈ ELARA</div>' +
+        '<h1 style="font-size:26px;margin:0 0 8px">Secure your guest profile</h1>' +
+        '<p style="color:#a8b5c5;line-height:1.5">ELARA could not create your recovery code. Retry before continuing so you can recover this profile if the browser session is lost.</p>' +
+        '<p id="elara-recovery-error" role="alert" style="color:#ff9d9d"></p>' +
+        '<button id="elara-recovery-retry" type="button" style="width:100%;padding:13px;border:0;border-radius:9px;background:#68d3c5;color:#071512;font-weight:700;cursor:pointer">Retry recovery code</button>';
+      section.querySelector("#elara-recovery-error").textContent = err.message || "Recovery code creation failed.";
+      section.querySelector("#elara-recovery-retry").addEventListener("click", () => createAndShowRecovery(gate));
+    }
+  }
+
   function showGate() {
     const app = document.querySelector(".app");
     if (app) app.hidden = true;
@@ -37,16 +96,7 @@
       error.textContent = "";
       try {
         await api.createGuestIdentity();
-        try {
-          const recovery = await api.createGuestRecoveryCode();
-          window.prompt("Save this ELARA guest recovery code somewhere safe. It is shown only once:", recovery.recovery_code);
-        } catch (recoveryError) {
-          error.textContent = "Guest profile started, but a recovery code could not be created. You can continue; protect this browser session.";
-        }
-        gate.remove();
-        const app = document.querySelector(".app");
-        if (app) app.hidden = false;
-        resolveReady(true);
+        await createAndShowRecovery(gate);
       } catch (err) {
         error.textContent = err.message || "Could not start a local guest session.";
         guestButton.disabled = false;
@@ -69,10 +119,7 @@
       const recoveryCode = gate.querySelector("#elara-guest-recovery-code").value.trim();
       try {
         await api.recoverGuest(recoveryCode);
-        gate.remove();
-        const app = document.querySelector(".app");
-        if (app) app.hidden = false;
-        resolveReady(true);
+        finishAuth(gate);
       } catch (err) {
         error.textContent = err.message || "Guest recovery failed. Check the code and try again.";
       }
@@ -92,21 +139,8 @@
     // Existing guest/member cookies are reused by authCheck above.
     try {
       await api.createGuestIdentity();
-      // A fresh browser must receive a one-time recovery credential immediately;
-      // otherwise losing this browser cookie would permanently orphan its guest data.
-      try {
-        const recovery = await api.createGuestRecoveryCode();
-        window.prompt(
-          "Save this ELARA guest recovery code somewhere safe. It is shown only once:",
-          recovery.recovery_code
-        );
-      } catch (recoveryError) {
-        error.textContent = "Guest profile started, but a recovery code could not be created. Protect this browser session.";
-      }
-      gate.remove();
-      const app = document.querySelector(".app");
-      if (app) app.hidden = false;
-      resolveReady(true);
+      // Require the user to save the one-time recovery code before entering.
+      await createAndShowRecovery(gate);
       return;
     } catch (guestError) {
       error.textContent = guestError.message || "Could not start a guest session. You can retry below or sign in with Google.";
