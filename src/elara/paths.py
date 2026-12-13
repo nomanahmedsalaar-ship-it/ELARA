@@ -41,3 +41,32 @@ def get_data_dir() -> Path:
     if xdg_root:
         return Path(xdg_root).expanduser() / "elara"
     return Path.home() / ".local" / "share" / "elara"
+
+def get_whatsapp_session_db() -> Path:
+    """Return the current WhatsApp session DB path without relocating it."""
+    configured = os.environ.get("ELARA_WHATSAPP_SESSION_DB", "").strip()
+    if configured:
+        return Path(configured).expanduser()
+    return Path.home() / ".elara" / "whatsapp" / "session.db"
+
+
+def get_whatsapp_media_dir() -> Path:
+    """Return the current WhatsApp media path without relocating it."""
+    configured = os.environ.get("ELARA_WHATSAPP_MEDIA_DIR", "").strip()
+    if configured:
+        return Path(configured).expanduser()
+    return Path.home() / ".elara" / "whatsapp" / "media"
+
+
+def get_runtime_dir() -> Path:
+    """Return the legacy runtime root; changing it requires PID migration."""
+    configured = os.environ.get("ELARA_RUNTIME_DIR", "").strip()
+    if configured:
+        return Path(configured).expanduser()
+    return Path.home() / ".elara"
+
+
+def get_runtime_log_dir() -> Path:
+    """Return the current runtime log directory."""
+    return get_runtime_dir() / "logs"
+
