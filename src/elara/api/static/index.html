@@ -172,6 +172,15 @@
 
       <!-- Memory page -->
       <section class="page" id="page-memory">
+        <div class="card memory-consent-card" id="memoryConsentCard" hidden>
+          <h2>User-approved memory</h2>
+          <p class="muted">Allow ELARA to save and recall personal facts for this account. Turning this off revokes consent and erases this layer's saved data.</p>
+          <label class="memory-consent-control" for="memoryConsentToggle">
+            <input id="memoryConsentToggle" type="checkbox" />
+            <span>Enable personal memory</span>
+          </label>
+          <p class="muted" id="memoryConsentStatus" role="status" aria-live="polite"></p>
+        </div>
         <div class="cards" id="memoryLayers"></div>
         <div class="grid-2">
           <div class="card">

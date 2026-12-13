@@ -318,3 +318,10 @@ canvas { max-width: 100%; }
 .btn.small { padding: 4px 8px; font-size: 12px; }
 .mt-1 { margin-top: 8px; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); border: 0; }
+
+
+/* Account-scoped memory consent */
+.memory-consent-card { margin-bottom: 16px; }
+.memory-consent-control { display: inline-flex; align-items: center; gap: 10px; margin-top: 8px; cursor: pointer; }
+.memory-consent-control input { width: 18px; height: 18px; accent-color: var(--accent); }
+#memoryConsentStatus { min-height: 16px; margin-top: 8px; }

@@ -68,6 +68,12 @@
     return r.json();
   }
 
+  async function del(path) {
+    const r = await fetch(api(path), { method: 'DELETE', headers: headers() });
+    if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
+    return r.json();
+  }
+
   // ─── Navigation ─────────────────────────────────────────────────────────
   function wireNav() {
     $$('.nav-item').forEach((item) => {
@@ -187,6 +193,35 @@
       post('/v1/tasks/templates', { name, goal_template: goal, priority: 'medium' })
         .then(() => loadTemplates())
         .catch((e) => alert(e.message));
+    });
+
+    const consentToggle = $('#memoryConsentToggle');
+    consentToggle.addEventListener('change', async () => {
+      const previous = !consentToggle.checked;
+      const enabling = consentToggle.checked;
+      const status = $('#memoryConsentStatus');
+      consentToggle.disabled = true;
+      status.textContent = enabling ? 'Saving consent…' : 'Revoking consent…';
+      if (!enabling && !window.confirm('Turn off personal memory and erase all data in this layer?')) {
+        consentToggle.checked = previous;
+        consentToggle.disabled = false;
+        status.textContent = 'No changes made.';
+        return;
+      }
+      try {
+        if (enabling) {
+          await post('/v1/memory/consent/user_approved', {});
+        } else {
+          await del('/v1/memory/consent/user_approved');
+        }
+        status.textContent = enabling ? 'Personal memory enabled.' : 'Personal memory disabled; saved data erased.';
+        await loadMemory();
+      } catch (e) {
+        consentToggle.checked = previous;
+        status.textContent = 'Could not update consent: ' + e.message;
+      } finally {
+        consentToggle.disabled = false;
+      }
     });
 
     $('#btnSemanticSearch').addEventListener('click', () => {
@@ -448,12 +483,26 @@
 
   // ─── Memory ─────────────────────────────────────────────────────────────
   async function loadMemory() {
+    const consentCard = $('#memoryConsentCard');
+    const consentToggle = $('#memoryConsentToggle');
+    if (!state.jwtToken) {
+      consentCard.hidden = true;
+      $('#memoryLayers').innerHTML = '';
+      $('#workingMemoryList').innerHTML = '<p class="muted">Sign in to view account memory.</p>';
+      return;
+    }
+    consentCard.hidden = false;
     try {
       const [layers, working, stats] = await Promise.all([
         get('/v1/memory/layers'),
         get('/v1/memory/working'),
         get('/v1/memory/stats').catch(() => null),
       ]);
+      const approvedLayer = layers.layers.find((layer) => layer.layer === 'user_approved');
+      consentToggle.checked = Boolean(approvedLayer && approvedLayer.enabled);
+      $('#memoryConsentStatus').textContent = consentToggle.checked
+        ? 'Personal memory is enabled.'
+        : 'Personal memory is disabled.';
       $('#memoryLayers').innerHTML = layers.layers.map((l) => `
         <div class="card">
           <h3>${l.layer}</h3>
@@ -515,6 +564,7 @@
         updateRoleBadge(data.role);
         $('#authStatus').textContent = `Logged in as ${data.email}`;
         populateUserSwitcher(data.access_token, data.email, data.role);
+        if (state.currentPage === 'memory') loadMemory();
       })
       .catch((e) => { $('#authStatus').textContent = e.message; });
   }
@@ -532,6 +582,7 @@
         $('#settingJwt').value = data.access_token;
         updateRoleBadge(data.role);
         $('#authStatus').textContent = `Registered ${email}`;
+        if (state.currentPage === 'memory') loadMemory();
       })
       .catch((e) => { $('#authStatus').textContent = e.message; });
   }
@@ -544,6 +595,7 @@
     $('#settingJwt').value = '';
     updateRoleBadge('viewer');
     $('#authStatus').textContent = 'Logged out';
+    if (state.currentPage === 'memory') loadMemory();
   }
 
   function updateRoleBadge(role) {
