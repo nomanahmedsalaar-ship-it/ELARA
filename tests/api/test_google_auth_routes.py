@@ -78,6 +78,17 @@ def test_dashboard_offers_google_signup_and_continue_actions():
     assert "elara-otp-form" not in source
 
 
+def test_guest_recovery_code_is_shown_in_app_and_requires_user_confirmation():
+    auth_script = Path(__file__).resolve().parents[2] / "ui" / "scripts" / "auth.js"
+    source = auth_script.read_text(encoding="utf-8")
+    assert "window.prompt" not in source
+    assert 'id="elara-guest-recovery-display"' in source
+    assert 'navigator.clipboard.writeText(recoveryCode)' in source
+    assert 'id="elara-guest-recovery-saved"' in source
+    assert 'if (saved.checked) finishAuth(gate)' in source
+    assert "Retry recovery code" in source
+
+
 
 def test_new_google_accounts_are_auto_approved_members_after_first_admin(monkeypatch, tmp_path):
     from elara.api import auth_routes as auth
