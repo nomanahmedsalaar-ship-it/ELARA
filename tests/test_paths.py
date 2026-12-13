@@ -132,3 +132,13 @@ def test_legacy_adapter_whatsapp_paths_preserve_termux_layout():
         "/data/data/com.termux/files/whatsapp"
     )
     assert paths.get_adapter_whatsapp_data_dir() == Path.home() / ".elara" / "whatsapp"
+
+def test_legacy_adapter_whatsapp_roots_follow_platform(tmp_path, monkeypatch):
+    monkeypatch.setenv("APPDATA", str(tmp_path / "roaming"))
+
+    assert paths.get_adapter_whatsapp_data_dir(is_windows=True) == (
+        tmp_path / "roaming" / ".elara" / "whatsapp"
+    )
+    assert paths.get_adapter_whatsapp_data_dir(is_macos=True) == (
+        Path.home() / "Library" / "Application Support" / ".elara" / "whatsapp"
+    )
