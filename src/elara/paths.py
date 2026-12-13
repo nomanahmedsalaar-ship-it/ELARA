@@ -93,8 +93,16 @@ def get_adapter_base_dir(
     return Path.home() / ".elara"
 
 
-def get_adapter_whatsapp_data_dir(*, is_termux: bool = False) -> Path:
+def get_adapter_whatsapp_data_dir(
+    *,
+    is_termux: bool = False,
+    is_windows: bool = False,
+    is_macos: bool = False,
+) -> Path:
     """Return the legacy adapter WhatsApp root, including Termux's special path."""
     if is_termux:
         return Path("/data/data/com.termux/files/whatsapp")
-    return get_adapter_base_dir() / "whatsapp"
+    return get_adapter_base_dir(
+        is_windows=is_windows,
+        is_macos=is_macos,
+    ) / "whatsapp"
