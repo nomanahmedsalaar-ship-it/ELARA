@@ -37,7 +37,11 @@ CACHE_DIR = BASE_DIR / "cache"
 TEMP_DIR = BASE_DIR / "temp"
 
 # WhatsApp-specific paths (Termux adaptive)
-WHATSAPP_DATA_DIR = get_adapter_whatsapp_data_dir(is_termux=IS_TERMUX)
+WHATSAPP_DATA_DIR = get_adapter_whatsapp_data_dir(
+    is_termux=IS_TERMUX,
+    is_windows=IS_WINDOWS,
+    is_macos=IS_MACOS,
+)
 WHATSAPP_SESSION_DB = (
     WHATSAPP_DATA_DIR / "session.db" if IS_TERMUX else WHATSAPP_DIR / "session.db"
 )
