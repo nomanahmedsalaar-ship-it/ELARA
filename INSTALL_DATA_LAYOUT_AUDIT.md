@@ -89,3 +89,22 @@ A follow-up inspection of the actual channel modules confirms these additional c
 - Verify an unlinked WhatsApp JID cannot access an authenticated account merely because its phone number matches a stored display/user identifier.
 - Verify lifecycle PID discovery remains compatible before, during, and after a path migration.
 
+## Account-scoped WhatsApp storage audit (2026-12-13)
+
+The account runtime and worker manager provide useful isolation boundaries, but the durable root selection still needs a controlled migration:
+
+| Component | Current behavior | Migration/security implication |
+|---|---|---|
+| `WhatsAppWorkerManager` | Derives an opaque account directory as `<session_db.parent>/users/<sha256(owner_id)>`, then stores that account's `session.db` and `media` there. | Per-account separation is implemented at the worker layer. Preserve the exact authenticated owner identifier and hash derivation during any path migration; never use a WhatsApp phone number as the owner key. |
+| Worker credentials | Generates fresh access and verification tokens for each worker supervisor; verification tokens map to opaque owner keys in memory. | Tokens are intentionally ephemeral. Do not copy them into backups or migration manifests. |
+| `WhatsAppAccountRuntimeRegistry` | Requires a non-empty authenticated owner ID and creates a separate runtime/session map for each registered owner. | Registry separation is present in-process; still require API authorization and cross-account negative tests for every route. |
+| `SessionMap` | Maps chat JIDs to in-memory session IDs and derives its display `user_id` from the sender JID phone-number portion. | This field is not an authenticated account identity and must not be used for account ownership or authorization. |
+| `WhatsAppAccountOptInStore` | Defaults to `ELARA_DATA_DIR` or the relative path `data`; stores owner IDs in `whatsapp_opt_ins.sqlite3`. | Unlike the shared path service, its default can vary with the process working directory. Existing databases may therefore be scattered across launch directories. Inventory before changing the default; do not silently relocate or merge them. |
+
+### Required follow-up checks
+
+- Add tests proving worker session and media directories remain distinct for two authenticated owners and remain stable across restarts.
+- Verify all account WhatsApp API routes derive the owner from the verified API session, never from request-body owner IDs or WhatsApp JIDs.
+- Add negative cross-account tests for QR, status, start/stop, webhook delivery, media, and session access.
+- Add a read-only preflight that reports all candidate opt-in DB locations without moving, merging, or deleting them.
+- Before changing the opt-in store default, define a deterministic discovery and migration procedure with backups, collision handling, integrity checks, and rollback.
