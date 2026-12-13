@@ -70,3 +70,31 @@ def get_runtime_log_dir() -> Path:
     """Return the current runtime log directory."""
     return get_runtime_dir() / "logs"
 
+def get_adapter_base_dir(
+    *,
+    is_termux: bool = False,
+    is_windows: bool = False,
+    is_macos: bool = False,
+) -> Path:
+    """Return the legacy adapter root without changing its on-disk location.
+
+    Platform flags are supplied by the adapter's existing detector so this
+    helper remains consistent with its Termux and platform compatibility.
+    """
+    if is_termux:
+        return Path("/data/data/com.termux/files/home/.elara")
+    if is_windows:
+        appdata = os.environ.get("APPDATA")
+        if appdata:
+            return Path(appdata) / ".elara"
+        return Path.home() / "AppData" / "Roaming" / ".elara"
+    if is_macos:
+        return Path.home() / "Library" / "Application Support" / ".elara"
+    return Path.home() / ".elara"
+
+
+def get_adapter_whatsapp_data_dir(*, is_termux: bool = False) -> Path:
+    """Return the legacy adapter WhatsApp root, including Termux's special path."""
+    if is_termux:
+        return Path("/data/data/com.termux/files/whatsapp")
+    return get_adapter_base_dir() / "whatsapp"
