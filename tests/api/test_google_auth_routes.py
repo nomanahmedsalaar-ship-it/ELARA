@@ -483,3 +483,89 @@ def test_dashboard_google_login_has_no_email_otp_step():
     assert "elara-otp-form" not in auth_source
     assert "googleVerifyOTP" not in api_source
     assert 'window.location.assign("/v1/auth/google/start")' in auth_source
+
+
+def test_google_oauth_links_existing_guest_and_preserves_guest_data_owner(tmp_path, monkeypatch):
+    import requests
+    from urllib.parse import parse_qs, urlparse
+    from elara.api import auth_routes as auth
+
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_JWT_SECRET", "oauth-guest-link-secret-long-enough")
+    monkeypatch.setenv("ELARA_GOOGLE_CLIENT_ID", "elara-test-client")
+    monkeypatch.setenv("ELARA_GOOGLE_CLIENT_SECRET", "elara-test-secret")
+    monkeypatch.setenv(
+        "ELARA_GOOGLE_REDIRECT_URI",
+        "https://elara.example.test/v1/auth/google/callback",
+    )
+    monkeypatch.setattr(auth, "_users_loaded", False)
+    monkeypatch.setattr(auth, "_users", {})
+
+    class FakeResponse:
+        def __init__(self, payload):
+            self._payload = payload
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self._payload
+
+    identity = {"nonce": ""}
+
+    monkeypatch.setattr(
+        requests,
+        "post",
+        lambda *args, **kwargs: FakeResponse({"id_token": "verified-google-id-token"}),
+    )
+    monkeypatch.setattr(
+        requests,
+        "get",
+        lambda *args, **kwargs: FakeResponse({
+            "aud": "elara-test-client",
+            "iss": "https://accounts.google.com",
+            "exp": str(int(__import__("time").time()) + 600),
+            "email": "guest-owner@example.com",
+            "email_verified": "true",
+            "nonce": identity["nonce"],
+        }),
+    )
+
+    app = FastAPI()
+    auth.register_routes(app)
+    register_google_auth_routes(app)
+    client = TestClient(app, base_url="https://elara.example.test", follow_redirects=False)
+
+    guest = client.post("/v1/auth/guest")
+    assert guest.status_code == 201
+    guest_id = guest.json()["user_id"]
+    old_guest_token = client.cookies.get("elara_access_token")
+
+    start = client.get("/v1/auth/google/start")
+    oauth_query = parse_qs(urlparse(start.headers["location"]).query)
+    state = oauth_query["state"][0]
+    identity["nonce"] = oauth_query["nonce"][0]
+
+    callback = client.get(
+        "/v1/auth/google/callback",
+        params={"code": "oauth-code", "state": state},
+    )
+    assert callback.status_code == 303
+    assert callback.headers["location"] == "/ui/"
+
+    linked_token = client.cookies.get("elara_access_token")
+    linked_claims = auth.validate_active_user_claims(
+        auth._decode_access_token(linked_token)
+    )
+    assert linked_claims["identity_type"] == "guest_linked"
+    assert linked_claims["sub"] == guest_id
+    assert linked_claims["email"] == "guest-owner@example.com"
+
+    with pytest.raises(HTTPException) as revoked:
+        auth.validate_active_user_claims(auth._decode_access_token(old_guest_token))
+    assert revoked.value.status_code == 401
+
+    current = client.get("/v1/auth/me")
+    assert current.status_code == 200
+    assert current.json()["identity_type"] == "guest_linked"
+    assert current.json()["email"] == "guest-owner@example.com"
