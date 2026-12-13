@@ -996,3 +996,55 @@ async def test_restore_opted_in_accounts_counts_start_failures_without_enabling_
     assert result == {"restored": 0, "failed": 1}
     assert opt_ins.list_enabled() == ["existing-member"]
     assert service.runtime_for_user("existing-member") is None
+
+
+
+def test_opt_in_database_discovery_finds_existing_cwd_database_without_mutation(tmp_path):
+    from elara.channels.whatsapp.account_runtime import discover_whatsapp_opt_in_databases
+
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    database = data_dir / "whatsapp_opt_ins.sqlite3"
+    database.write_bytes(b"existing-db-placeholder")
+
+    found = discover_whatsapp_opt_in_databases(cwd=tmp_path, environ={})
+
+    assert found == [database.resolve()]
+    assert database.read_bytes() == b"existing-db-placeholder"
+    assert list(data_dir.iterdir()) == [database]
+
+
+def test_opt_in_database_discovery_reports_configured_and_legacy_locations(tmp_path):
+    from elara.channels.whatsapp.account_runtime import discover_whatsapp_opt_in_databases
+
+    configured = tmp_path / "configured"
+    legacy = tmp_path / "data"
+    configured.mkdir()
+    legacy.mkdir()
+    configured_db = configured / "whatsapp_opt_ins.sqlite3"
+    legacy_db = legacy / "whatsapp_opt_ins.sqlite3"
+    configured_db.write_bytes(b"configured")
+    legacy_db.write_bytes(b"legacy")
+
+    found = discover_whatsapp_opt_in_databases(
+        cwd=tmp_path,
+        environ={"ELARA_DATA_DIR": str(configured)},
+    )
+
+    assert found == [configured_db.resolve(), legacy_db.resolve()]
+    assert configured_db.read_bytes() == b"configured"
+    assert legacy_db.read_bytes() == b"legacy"
+
+
+def test_opt_in_database_discovery_does_not_create_missing_paths(tmp_path):
+    from elara.channels.whatsapp.account_runtime import discover_whatsapp_opt_in_databases
+
+    missing_root = tmp_path / "not-created"
+    found = discover_whatsapp_opt_in_databases(
+        cwd=tmp_path,
+        environ={"ELARA_DATA_DIR": str(missing_root)},
+    )
+
+    assert found == []
+    assert not missing_root.exists()
+    assert not (tmp_path / "data").exists()
