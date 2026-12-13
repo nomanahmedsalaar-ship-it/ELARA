@@ -68,3 +68,24 @@ Do not declare Beta Install Ready until Windows install/uninstall/update tests p
 ## Current action
 
 The updater now fails closed instead of claiming an update succeeded when no update was performed. Automatic installation, channel switching, and selected-version installation remain disabled until transactional backup, integrity verification, and rollback exist.
+
+
+## Additional WhatsApp and runtime findings (2026-12-13)
+
+A follow-up inspection of the actual channel modules confirms these additional compatibility constraints:
+
+| Component | Confirmed behavior | Migration implication |
+|---|---|---|
+| `channels/whatsapp/config.py` | `WhatsAppSettings` defaults both the session database and media directory to `~/.elara/whatsapp`; environment overrides are `ELARA_WHATSAPP_SESSION_DB` and `ELARA_WHATSAPP_MEDIA_DIR`. | These paths are independent of `get_data_dir()` and the adapter's `WHATSAPP_DIR`. Preserve both explicit overrides and the existing default during a staged migration. |
+| `adapters/storage/__init__.py` | The adapter uses `%APPDATA%\\.elara` on Windows, `~/Library/Application Support/.elara` on macOS, and `~/.elara` on Linux. It creates the base and child directories at module import time. | Importing this module can create legacy directories before migration discovery runs. A future path-service integration must avoid import-time destructive or surprising filesystem changes. |
+| `cli/lifecycle.py` | PID file and log roots are fixed to `~/.elara` and `~/.elara/logs`, respectively. | Keep the legacy PID lookup compatible during any move; otherwise an existing server may appear stopped and a second server may be launched. |
+| `channels/whatsapp/session_map.py` | Chat-to-session mappings are held only in process memory. A new mapping derives `user_id` from the sender JID's phone-number portion. | This mapping is not a durable migration source and is not proof of an authenticated ELARA account identity. Do not treat the phone-derived identifier as Google-account ownership. If persistence is introduced, require an explicit verified account-linking step and tenant-isolation tests. |
+
+### Additional tests required before WhatsApp path migration
+
+- Verify environment overrides for both WhatsApp paths on Windows, Linux, and macOS without changing existing defaults.
+- Verify the effective WhatsApp path selected by channel configuration agrees with the path inventory shown by the migration preflight.
+- Verify legacy session files and media are inventoried without being moved, overwritten, or reassigned to another account.
+- Verify an unlinked WhatsApp JID cannot access an authenticated account merely because its phone number matches a stored display/user identifier.
+- Verify lifecycle PID discovery remains compatible before, during, and after a path migration.
+
