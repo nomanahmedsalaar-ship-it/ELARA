@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 from pathlib import Path
 from typing import Any
 
 from elara.cli.formatters import print_json, print_key_value_pairs, print_success, print_error, print_warning, print_info, confirm
+from elara.paths import get_config_dir, get_data_dir
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -35,7 +35,7 @@ def run(args: argparse.Namespace) -> int:
 
 def _get_config_path() -> Path:
     """Get the config file path."""
-    config_dir = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "elara"
+    config_dir = get_config_dir()
     config_dir.mkdir(parents=True, exist_ok=True)
     return config_dir / "settings.json"
 
@@ -216,8 +216,8 @@ def _run_providers(args: argparse.Namespace) -> int:
 
 def _run_path(args: argparse.Namespace) -> int:
     """Show config and data directories."""
-    config_dir = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "elara"
-    data_dir = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "elara"
+    config_dir = get_config_dir()
+    data_dir = get_data_dir()
     print_key_value_pairs({
         "Config directory": str(config_dir),
         "Data directory": str(data_dir),
