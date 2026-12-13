@@ -8,6 +8,8 @@ import shutil
 import sys
 from pathlib import Path
 
+from elara.paths import get_data_dir
+
 from elara.cli.formatters import (
     print_error, print_info, print_success, print_warning, confirm,
 )
@@ -39,8 +41,18 @@ def run(args: argparse.Namespace) -> int:
         local = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local"))
         roaming = Path(os.environ.get("APPDATA", Path.home() / "AppData/Roaming"))
         bin_dir = local / "Programs" / "ELARA" / "bin"
-        data_dir = local / "ELARA"
+        data_dir = get_data_dir()
         config_dir = roaming / "ELARA"
+
+        # The current default Windows data path overlaps the installer root.
+        # Never claim to preserve data and then delete that same directory.
+        if args.keep_data and data_dir.resolve() == root.resolve():
+            print_error(
+                "Cannot safely preserve user data because it shares the installation "
+                "directory. No files were removed. Configure ELARA_DATA_DIR to a "
+                "separate directory and migrate data before retrying."
+            )
+            return 1
 
         print_warning("This will remove the ELARA installation from this computer.")
         print_info(f"Installation: {root}")
@@ -57,13 +69,21 @@ def run(args: argparse.Namespace) -> int:
         # Stop only processes whose command line explicitly points into this install.
         try:
             import subprocess
+            root_literal = str(root).replace("'", "''")
+            bin_literal = str(bin_dir).replace("'", "''")
+            command = (
+                f"$root = '{root_literal}'; $bin = '{bin_literal}'; "
+                "Get-CimInstance Win32_Process | "
+                "Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.Contains($root) } | "
+                "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop }; "
+                "$userPath = [Environment]::GetEnvironmentVariable('Path', 'User'); "
+                "if ($userPath) { "
+                "$entries = @($userPath -split ';' | Where-Object { $_.TrimEnd('\\') -ine $bin.TrimEnd('\\') }); "
+                "[Environment]::SetEnvironmentVariable('Path', ($entries -join ';'), 'User') "
+                "}"
+            )
             result = subprocess.run(
-                ["powershell", "-NoProfile", "-NonInteractive", "-Command",
-                 "$root = [regex]::Escape($args[0]); "
-                 "Get-CimInstance Win32_Process | "
-                 "Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match $root } | "
-                 "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop }",
-                 str(root)],
+                ["powershell", "-NoProfile", "-NonInteractive", "-Command", command],
                 capture_output=True, text=True, timeout=20,
             )
             if result.returncode != 0:
