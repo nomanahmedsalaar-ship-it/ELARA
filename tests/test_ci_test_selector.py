@@ -36,3 +36,15 @@ def test_installer_change_is_delegated_to_installer_workflow():
     plan = select_tests(["install.ps1"])
     assert plan["mode"] == "targeted"
     assert plan["tests"] == []
+
+
+def test_selector_implementation_change_runs_its_own_tests():
+    plan = select_tests(["src/elara/ci_test_selector.py"])
+    assert plan["mode"] == "targeted"
+    assert plan["tests"] == ["tests/test_ci_test_selector.py"]
+
+
+def test_smart_ci_workflow_change_runs_selector_tests():
+    plan = select_tests([".github/workflows/smart-ci.yml"])
+    assert plan["mode"] == "targeted"
+    assert plan["tests"] == ["tests/test_ci_test_selector.py"]
