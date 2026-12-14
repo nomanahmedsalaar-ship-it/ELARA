@@ -62,6 +62,8 @@ def select_tests(paths: Iterable[str]) -> dict[str, object]:
                 full = True
         elif path.startswith("src/elara/channels/whatsapp/"):
             selected.update(WHATSAPP_TESTS)
+        elif path == "src/elara/data_migration.py":
+            selected.add("tests/security/test_data_migration.py")
         elif path.startswith(("src/elara/api/", "src/elara/security/", "src/elara/tasks/")):
             selected.update(API_TESTS)
             selected.update(SECURITY_TESTS)
