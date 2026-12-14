@@ -288,3 +288,39 @@ def test_restore_rolls_back_staged_files_when_provider_import_fails(tmp_path, mo
 
     assert not target.account_path(owner).exists()
     assert not list(target.users_root.glob(".elara-restore-*"))
+
+
+def test_restore_never_replaces_destination_created_during_publication(tmp_path, monkeypatch):
+    import elara.security.account_backup as backup_module
+    source = AccountBackupManager(tmp_path / "source")
+    source_dir = source.account_path("alice@example.com")
+    source_dir.mkdir(parents=True)
+    (source_dir / "backup.txt").write_text("from archive", encoding="utf-8")
+    archive = source.create_backup("alice@example.com", "correct horse battery")
+    target = AccountBackupManager(tmp_path / "target")
+    destination = target.account_path("alice@example.com")
+    original_publish = backup_module._publish_stage_no_replace
+    def create_competing_destination(stage, dest):
+        dest.mkdir()
+        (dest / "concurrent.txt").write_text("must survive", encoding="utf-8")
+        return original_publish(stage, dest)
+    monkeypatch.setattr(backup_module, "_publish_stage_no_replace", create_competing_destination)
+    with pytest.raises(AccountBackupError, match="will not overwrite"):
+        target.restore_backup("alice@example.com", "correct horse battery", archive)
+    assert (destination / "concurrent.txt").read_text(encoding="utf-8") == "must survive"
+    assert not (destination / "backup.txt").exists()
+    assert not list(target.users_root.glob(".elara-restore-*"))
+
+
+def test_exclusive_publish_refuses_preexisting_empty_destination(tmp_path):
+    import elara.security.account_backup as backup_module
+    stage = tmp_path / "stage"
+    destination = tmp_path / "destination"
+    stage.mkdir()
+    destination.mkdir()
+    (stage / "payload.txt").write_text("staged", encoding="utf-8")
+    with pytest.raises(FileExistsError):
+        backup_module._publish_stage_no_replace(stage, destination)
+    assert destination.is_dir()
+    assert not (destination / "payload.txt").exists()
+    assert (stage / "payload.txt").read_text(encoding="utf-8") == "staged"
