@@ -14,6 +14,9 @@ import json
 import os
 import shutil
 import stat
+import sys
+import ctypes
+import errno
 import tempfile
 import zipfile
 from datetime import datetime, timezone
@@ -45,6 +48,37 @@ def account_directory_key(account_id: str) -> str:
 class AccountBackupError(ValueError):
     """Raised when a backup is invalid, unsafe, or belongs to another account."""
 
+def _publish_stage_no_replace(stage: Path, destination: Path) -> None:
+    """Atomically publish a staged directory without replacing a destination."""
+    if stage.parent != destination.parent:
+        raise AccountBackupError("Restore staging and destination must share a parent")
+    if sys.platform == "win32":
+        os.rename(stage, destination)
+        return
+    libc = ctypes.CDLL(None, use_errno=True)
+    source_bytes = os.fsencode(stage)
+    destination_bytes = os.fsencode(destination)
+    if sys.platform.startswith("linux"):
+        rename_fn = getattr(libc, "renameat2", None)
+        if rename_fn is None:
+            raise AccountBackupError("Atomic no-overwrite directory publication is unavailable")
+        rename_fn.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+        rename_fn.restype = ctypes.c_int
+        result = rename_fn(-100, source_bytes, -100, destination_bytes, 1)
+    elif sys.platform == "darwin":
+        rename_fn = getattr(libc, "renamex_np", None)
+        if rename_fn is None:
+            raise AccountBackupError("Atomic no-overwrite directory publication is unavailable")
+        rename_fn.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
+        rename_fn.restype = ctypes.c_int
+        result = rename_fn(source_bytes, destination_bytes, 0x00000004)
+    else:
+        raise AccountBackupError("Atomic no-overwrite directory publication is unsupported on this platform")
+    if result != 0:
+        error = ctypes.get_errno()
+        if error in (errno.EEXIST, errno.ENOTEMPTY):
+            raise FileExistsError(error, os.strerror(error), str(destination))
+        raise OSError(error, os.strerror(error), str(destination))
 
 class AccountBackupManager:
     """Create and restore encrypted per-account backups without cross-user writes."""
@@ -252,8 +286,7 @@ class AccountBackupManager:
         if destination.is_symlink():
             raise AccountBackupError("Account data directory cannot be a symlink")
         if destination.exists():
-            if not destination.is_dir() or any(destination.iterdir()):
-                raise AccountBackupError("Account data already exists; restore will not overwrite it")
+            raise AccountBackupError("Account data already exists; restore will not overwrite it")
         stage = Path(tempfile.mkdtemp(prefix=".elara-restore-", dir=destination.parent))
         try:
             with zipfile.ZipFile(io.BytesIO(plaintext), "r") as archive:
@@ -356,11 +389,12 @@ class AccountBackupManager:
                 pass
             if destination.is_symlink():
                 raise AccountBackupError("Account data directory cannot be a symlink")
-            if destination.exists():
-                if not destination.is_dir() or any(destination.iterdir()):
-                    raise AccountBackupError("Account data already exists; restore will not overwrite it")
-                destination.rmdir()
-            stage.rename(destination)
+            try:
+                _publish_stage_no_replace(stage, destination)
+            except FileExistsError as exc:
+                raise AccountBackupError(
+                    "Account data already exists; restore will not overwrite it"
+                ) from exc
             return {
                 "restored": True,
                 "files": extracted,
