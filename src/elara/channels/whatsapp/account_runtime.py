@@ -217,7 +217,10 @@ def discover_whatsapp_opt_in_databases(*, cwd=None, environ=None):
     roots = []
     configured_root = str(env.get("ELARA_DATA_DIR", "") or "").strip()
     if configured_root:
-        roots.append(Path(configured_root).expanduser())
+        configured_path = Path(configured_root).expanduser()
+        if not configured_path.is_absolute():
+            configured_path = working_dir / configured_path
+        roots.append(configured_path)
         roots.append(working_dir / "data")
     else:
         roots.append(working_dir / "data")
