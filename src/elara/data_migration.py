@@ -103,8 +103,10 @@ def migrate_legacy_database_candidates(
 ) -> Path:
     """Import the first existing legacy SQLite file into an absent destination."""
     destination = Path(destination_path).expanduser()
-    for candidate in dict.fromkeys(Path(path).expanduser().resolve() for path in legacy_paths):
-        if candidate == destination.resolve():
+    # Keep the caller's original path so migrate_legacy_sqlite_database can
+    # reject a symlink instead of silently resolving it to its target.
+    for candidate in dict.fromkeys(Path(path).expanduser() for path in legacy_paths):
+        if candidate.resolve() == destination.resolve():
             continue
         if not candidate.is_file():
             continue
