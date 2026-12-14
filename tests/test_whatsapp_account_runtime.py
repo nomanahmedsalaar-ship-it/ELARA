@@ -1048,3 +1048,20 @@ def test_opt_in_database_discovery_does_not_create_missing_paths(tmp_path):
     assert found == []
     assert not missing_root.exists()
     assert not (tmp_path / "data").exists()
+
+
+
+def test_opt_in_database_discovery_resolves_relative_data_override_from_cwd(tmp_path):
+    from elara.channels.whatsapp.account_runtime import discover_whatsapp_opt_in_databases
+
+    data_dir = tmp_path / "relative-data"
+    data_dir.mkdir()
+    database = data_dir / "whatsapp_opt_ins.sqlite3"
+    database.write_bytes(b"relative-override")
+
+    found = discover_whatsapp_opt_in_databases(
+        cwd=tmp_path,
+        environ={"ELARA_DATA_DIR": "relative-data"},
+    )
+
+    assert found == [database.resolve()]
