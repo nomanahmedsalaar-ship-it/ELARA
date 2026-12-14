@@ -27,10 +27,23 @@ def migrate_legacy_sqlite_database(
     source_path = Path(legacy_path).expanduser()
     destination = Path(destination_path).expanduser()
 
+    # Do not silently follow a legacy-source symlink: migration must copy the
+    # explicitly selected file, not an arbitrary target outside the legacy root.
+    if source_path.is_symlink():
+        raise DataMigrationError("Legacy database source must not be a symlink")
     if not source_path.is_file():
         return False
-    destination.parent.mkdir(parents=True, exist_ok=True)
 
+    # Refuse a symlinked destination directory before and after mkdir. This
+    # prevents an existing redirected parent from receiving migrated data.
+    if destination.parent.is_symlink():
+        raise DataMigrationError("Migration destination parent must not be a symlink")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if destination.parent.is_symlink():
+        raise DataMigrationError("Migration destination parent must not be a symlink")
+
+    if destination.is_symlink():
+        raise DataMigrationError("Migration destination must not be a symlink")
     if destination.exists():
         return False
     if source_path.resolve() == destination.resolve():
