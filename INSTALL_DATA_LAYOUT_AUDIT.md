@@ -108,3 +108,39 @@ The account runtime and worker manager provide useful isolation boundaries, but 
 - Add negative cross-account tests for QR, status, start/stop, webhook delivery, media, and session access.
 - Add a read-only preflight that reports all candidate opt-in DB locations without moving, merging, or deleting them.
 - Before changing the opt-in store default, define a deterministic discovery and migration procedure with backups, collision handling, integrity checks, and rollback.
+
+
+
+## WhatsApp opt-in database preflight (2026-12-15)
+
+A read-only helper, `discover_whatsapp_opt_in_databases(cwd=..., environ=...)`,
+now reports existing `whatsapp_opt_ins.sqlite3` candidates in the effective
+`ELARA_DATA_DIR` and, when that override is configured, the legacy CWD-relative
+`data/` location. With no override, it checks only the current working
+directory's `data/` location, matching the store's current default.
+
+The helper checks only these explicitly derived paths. It does not recursively
+scan the machine, open SQLite databases, create directories, change the active
+store path, merge records, or move/delete files. Its output is an inventory of
+candidate paths, not proof that a database is valid or that its owner records
+are safe to import.
+
+### Migration gate — still not implemented
+
+Before changing the store's default path or importing any candidate:
+
+- Open each candidate read-only and validate the expected schema and SQLite
+  integrity; report corrupt, locked, or unsupported databases without mutation.
+- Create a verified SQLite backup before any write or merge; preserve original
+  files and permissions.
+- Compare owner records without silently combining conflicting or duplicate
+  identities. Never infer account ownership from a WhatsApp phone number.
+- Define deterministic precedence when multiple candidate databases exist.
+- Make migration restartable and idempotent, with a manifest and rollback path.
+- Test interruption, disk-full, permission errors, corrupt databases, path
+  collisions, symlinks/junctions, and concurrent server startup.
+- Keep the existing store path and behavior unchanged until all migration
+  gates and cross-platform tests pass.
+
+The current helper is diagnostic only; it does not make the opt-in database
+migration-ready.
