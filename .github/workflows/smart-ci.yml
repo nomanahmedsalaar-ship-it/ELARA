@@ -75,8 +75,6 @@ jobs:
           print("mode=" + plan["mode"])
           print("tests=" + json.dumps(plan["tests"]))
           print("reason=" + plan["reason"])
-          print("Selected mode:", plan["mode"], "-", plan["reason"])
-          print("Selected tests:", json.dumps(plan["tests"]))
           PY
       - name: Run selected pytest suite
         if: steps.selection.outputs.mode != 'docs' && steps.selection.outputs.tests != '[]'
