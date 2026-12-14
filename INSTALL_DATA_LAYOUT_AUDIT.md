@@ -144,3 +144,50 @@ Before changing the store's default path or importing any candidate:
 
 The current helper is diagnostic only; it does not make the opt-in database
 migration-ready.
+
+
+
+## Update command safety audit (2026-12-15)
+
+The current `elara update` implementation is intentionally fail-closed:
+
+- `elara update --check` reads the installed package version and queries the
+  GitHub Releases API; it does not install files.
+- Applying an update, changing channels, and selecting a version return an
+  error and explicitly report that no services, settings, or files were changed.
+- The updater currently has no transactional installer, durable backup
+  manifest, migration runner, health verification, or automatic rollback.
+  It must not be advertised as an operational updater.
+
+### Required design before enabling update installation
+
+1. Define supported install modes (managed virtual environment, package
+   installation, source checkout) and reject unknown or externally managed
+   layouts rather than guessing.
+2. Resolve the active installation and data/config roots without importing
+   modules that create directories or mutate state.
+3. Acquire an exclusive update lock; reject concurrent updates and unsafe
+   process states.
+4. Verify the release artifact identity, version, hashes/signature policy,
+   compatibility constraints, and disk space before stopping the server.
+5. Create a versioned, integrity-checked backup of code/environment metadata
+   and all required mutable state. Never back up ephemeral access tokens.
+6. Preserve account ownership, encryption key continuity, permissions, and
+   SQLite consistency; use SQLite's backup API for live databases.
+7. Stage the new version separately, install dependencies into an isolated
+   target, and run preflight checks before switching the active version.
+8. Stop only the ELARA process proven to belong to this installation; do not
+   kill an arbitrary Python process or trust a stale PID file.
+9. Apply migrations as explicit, restartable steps with schema-version checks.
+10. Switch atomically where the platform supports it, run health checks, and
+    restore the previous version and data from verified backups on any failure.
+11. Record a durable transaction journal so interrupted updates can recover
+    safely after power loss or process termination.
+12. Test Windows, Linux, and macOS, including locked files, antivirus/file
+    scanners, permission failures, disk-full, corrupted backups, failed
+    dependency installation, failed migrations, health-check failure,
+    interrupted transactions, rollback failure, and repeated update attempts.
+
+Do not implement an in-place pip upgrade or Git pull as a substitute for this
+transaction. Keep automatic update application disabled until all gates above
+have tests and platform CI coverage.
