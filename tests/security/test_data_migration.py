@@ -111,7 +111,6 @@ def test_default_session_store_imports_legacy_sessions_database(tmp_path, monkey
     assert legacy.exists()
 
 
-
 def test_symlinked_legacy_source_is_rejected_without_touching_target(tmp_path):
     target = tmp_path / "real.db"
     legacy_link = tmp_path / "legacy.db"
@@ -122,7 +121,7 @@ def test_symlinked_legacy_source_is_rejected_without_touching_target(tmp_path):
     except (OSError, NotImplementedError) as exc:
         pytest.skip(f"symlink creation is unavailable: {exc}")
 
-    with pytest.raises(DataMigrationError, match="source must not be a symlink"):
+    with pytest.raises(DataMigrationError, match="source path must not contain"):
         migrate_legacy_sqlite_database(legacy_link, destination)
 
     assert target.exists()
@@ -140,12 +139,11 @@ def test_symlinked_destination_parent_is_rejected(tmp_path):
     except (OSError, NotImplementedError) as exc:
         pytest.skip(f"directory symlink creation is unavailable: {exc}")
 
-    with pytest.raises(DataMigrationError, match="destination parent must not be a symlink"):
+    with pytest.raises(DataMigrationError, match="destination parent path must not contain"):
         migrate_legacy_sqlite_database(legacy, redirected_parent / "new.db")
 
     assert legacy.exists()
     assert not (real_parent / "new.db").exists()
-
 
 
 def test_symlinked_ancestor_of_legacy_source_is_rejected(tmp_path):
@@ -157,7 +155,7 @@ def test_symlinked_ancestor_of_legacy_source_is_rejected(tmp_path):
     try:
         linked_parent.symlink_to(real_parent, target_is_directory=True)
     except (OSError, NotImplementedError) as exc:
-        pytest.skip(f"directory symlink creation is unavailable: {exc}")
+        pytest.skip(f"symlink creation is unavailable: {exc}")
 
     with pytest.raises(DataMigrationError, match="source path must not contain"):
         migrate_legacy_sqlite_database(linked_parent / "legacy.db", destination)
@@ -175,7 +173,7 @@ def test_symlinked_ancestor_of_destination_parent_is_rejected(tmp_path):
     try:
         linked_parent.symlink_to(real_parent, target_is_directory=True)
     except (OSError, NotImplementedError) as exc:
-        pytest.skip(f"directory symlink creation is unavailable: {exc}")
+        pytest.skip(f"symlink creation is unavailable: {exc}")
 
     with pytest.raises(DataMigrationError, match="destination parent path must not contain"):
         migrate_legacy_sqlite_database(legacy, linked_parent / "nested" / "new.db")
