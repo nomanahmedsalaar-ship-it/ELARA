@@ -12,6 +12,17 @@ class DataMigrationError(RuntimeError):
     """Raised when legacy data cannot be migrated without risking data loss."""
 
 
+def _has_link_component(path: Path) -> bool:
+    """Return True if any existing component is a symlink or Windows junction."""
+    current = Path(path.anchor)
+    is_junction = getattr(Path, "is_junction", lambda self: False)
+    for part in path.parts[1:]:
+        current = current / part
+        if current.is_symlink() or is_junction(current):
+            return True
+    return False
+
+
 def migrate_legacy_sqlite_database(
     legacy_path: str | Path,
     destination_path: str | Path,
@@ -29,21 +40,21 @@ def migrate_legacy_sqlite_database(
 
     # Do not silently follow a legacy-source symlink: migration must copy the
     # explicitly selected file, not an arbitrary target outside the legacy root.
-    if source_path.is_symlink():
-        raise DataMigrationError("Legacy database source must not be a symlink")
+    if _has_link_component(source_path):
+        raise DataMigrationError("Legacy database source path must not contain symlinks or junctions")
     if not source_path.is_file():
         return False
 
     # Refuse a symlinked destination directory before and after mkdir. This
     # prevents an existing redirected parent from receiving migrated data.
-    if destination.parent.is_symlink():
-        raise DataMigrationError("Migration destination parent must not be a symlink")
+    if _has_link_component(destination.parent):
+        raise DataMigrationError("Migration destination parent path must not contain symlinks or junctions")
     destination.parent.mkdir(parents=True, exist_ok=True)
-    if destination.parent.is_symlink():
-        raise DataMigrationError("Migration destination parent must not be a symlink")
+    if _has_link_component(destination.parent):
+        raise DataMigrationError("Migration destination parent path must not contain symlinks or junctions")
 
-    if destination.is_symlink():
-        raise DataMigrationError("Migration destination must not be a symlink")
+    if _has_link_component(destination):
+        raise DataMigrationError("Migration destination path must not contain symlinks or junctions")
     if destination.exists():
         return False
     if source_path.resolve() == destination.resolve():
