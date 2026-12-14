@@ -98,3 +98,18 @@ Central provider store must not be reachable through these member backup methods
 ## Release wording
 
 Until these tests and the real second-machine acceptance pass, describe the current feature only as an encrypted account-data archive. Do not claim portable provider credentials, full household backup, or complete machine migration.
+
+
+## Implementation review — 2026-12-15
+
+A source review of `src/elara/security/account_backup.py` and its current tests confirms that the account archive is encrypted with AES-GCM, bound to the authenticated account key, stages extracted files on the destination filesystem, rejects existing non-empty account directories, and removes the temporary stage on ordinary exceptions. Provider credentials are exported as portable configuration and re-encrypted by the destination provider store; raw provider vaults, live WhatsApp state, and the machine-bound Google Drive vault are excluded.
+
+### Blocking restore-publication gap
+
+The current restore path still uses a check-then-publish sequence: it checks whether the destination exists/is empty, later removes an empty destination with `rmdir()`, and then calls `stage.rename(destination)`. This is not a portable atomic no-overwrite directory publication primitive. Another process can create or replace the destination between those operations; POSIX rename semantics may replace an empty destination directory. The existing test proves that a pre-existing non-empty destination is preserved, but it does not exercise a concurrent destination-creation race.
+
+**Status: unresolved; do not call restore publication race-safe or the backup feature release-complete.** Before changing this code, select and implement a supported no-replace publication strategy for Windows, Linux, and macOS (including behavior when the platform/filesystem lacks the required primitive). Add deterministic race/failure-injection tests proving a concurrent destination is never replaced, and prove interrupted publication leaves either the original destination or a recoverable staged state. Do not silently fall back to ordinary POSIX `rename()` semantics.
+
+### Verification boundary
+
+The Smart CI run on 2026-12-14 completed successfully, but its pytest step was skipped because the changed paths were workflow-only and delegated to dedicated workflows. It did not execute `tests/security/test_account_backup.py` or prove this restore path. A full test run and cross-platform publication tests remain required.
