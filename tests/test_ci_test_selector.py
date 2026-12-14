@@ -48,3 +48,10 @@ def test_smart_ci_workflow_change_runs_selector_tests():
     plan = select_tests([".github/workflows/smart-ci.yml"])
     assert plan["mode"] == "targeted"
     assert plan["tests"] == ["tests/test_ci_test_selector.py"]
+
+
+
+def test_data_migration_change_selects_its_security_regressions():
+    plan = select_tests(["src/elara/data_migration.py"])
+    assert plan["mode"] == "targeted"
+    assert plan["tests"] == ["tests/security/test_data_migration.py"]
