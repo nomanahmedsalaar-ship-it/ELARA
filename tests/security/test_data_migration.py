@@ -109,3 +109,39 @@ def test_default_session_store_imports_legacy_sessions_database(tmp_path, monkey
             "legacy-session-db",
         )
     assert legacy.exists()
+
+
+
+def test_symlinked_legacy_source_is_rejected_without_touching_target(tmp_path):
+    target = tmp_path / "real.db"
+    legacy_link = tmp_path / "legacy.db"
+    destination = tmp_path / "new.db"
+    _make_database(target, "keep-me")
+    try:
+        legacy_link.symlink_to(target)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"symlink creation is unavailable: {exc}")
+
+    with pytest.raises(DataMigrationError, match="source must not be a symlink"):
+        migrate_legacy_sqlite_database(legacy_link, destination)
+
+    assert target.exists()
+    assert not destination.exists()
+
+
+def test_symlinked_destination_parent_is_rejected(tmp_path):
+    legacy = tmp_path / "legacy.db"
+    real_parent = tmp_path / "real-destination"
+    redirected_parent = tmp_path / "redirected-destination"
+    _make_database(legacy, "legacy")
+    real_parent.mkdir()
+    try:
+        redirected_parent.symlink_to(real_parent, target_is_directory=True)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"directory symlink creation is unavailable: {exc}")
+
+    with pytest.raises(DataMigrationError, match="destination parent must not be a symlink"):
+        migrate_legacy_sqlite_database(legacy, redirected_parent / "new.db")
+
+    assert legacy.exists()
+    assert not (real_parent / "new.db").exists()
