@@ -53,7 +53,9 @@ def select_tests(paths: Iterable[str]) -> dict[str, object]:
     selected: set[str] = set()
     full = False
     for path in changed:
-        if path.startswith("tests/"):
+        if path in {"src/elara/ci_test_selector.py", ".github/workflows/smart-ci.yml"}:
+            selected.add("tests/test_ci_test_selector.py")
+        elif path.startswith("tests/"):
             if path.endswith(".py") and not any(c in path for c in "*?[]"):
                 selected.add(path)
             else:
