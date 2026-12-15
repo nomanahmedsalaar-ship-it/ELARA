@@ -89,6 +89,33 @@ jobs:
           print("Doctor diagnostics OK on Linux")
           PY
 
+      - name: Verify Windows uninstall protects persistent data
+        shell: pwsh
+        run: |
+          $guardRoot = Join-Path $env:RUNNER_TEMP "elara-uninstall-guard"
+          $installRoot = Join-Path $guardRoot "overlapping-install"
+          $dataRoot = Join-Path $installRoot "user-data"
+          New-Item -ItemType Directory -Force -Path $dataRoot | Out-Null
+          $marker = Join-Path $dataRoot "keep.txt"
+          Set-Content -Path $marker -Value "must survive"
+          $env:ELARA_DATA_DIR = $dataRoot
+          try {
+            .\install.ps1 -Yes -Uninstall -InstallDir $installRoot -BinDir (Join-Path $guardRoot "bin")
+            throw "Uninstall unexpectedly accepted overlapping data path."
+          } catch {
+            if ($_.Exception.Message -notmatch "Uninstall stopped to protect ELARA data") { throw }
+          }
+          if (-not (Test-Path $marker)) { throw "Persistent data was deleted by uninstall guard." }
+          Remove-Item Env:ELARA_DATA_DIR
+          $safeInstall = Join-Path $guardRoot "safe-install"
+          $safeData = Join-Path $guardRoot "safe-data"
+          New-Item -ItemType Directory -Force -Path $safeInstall,$safeData | Out-Null
+          $safeMarker = Join-Path $safeData "keep.txt"
+          Set-Content -Path $safeMarker -Value "must survive"
+          .\install.ps1 -Yes -Uninstall -InstallDir $safeInstall -BinDir (Join-Path $guardRoot "safe-bin")
+          if (Test-Path $safeInstall) { throw "Non-overlapping application directory was not removed." }
+          if (-not (Test-Path $safeMarker)) { throw "Data outside install directory was deleted." }
+
       - name: Test upgrade (previous commit to current branch)
         env:
           ELARA_UPGRADE_DIR: ${{ runner.temp }}/elara-upgrade
