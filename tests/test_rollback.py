@@ -39,3 +39,12 @@ def test_general_rollback_is_blocked_without_checkout():
         result = rollback_cmd._run_rollback(args)
     assert result == 1
     run.assert_not_called()
+
+
+def test_cli_to_subcommand_is_also_blocked():
+    args = MagicMock()
+    args.rollback_command = "to"
+    with patch("subprocess.run") as run:
+        result = rollback_cmd.run(args)
+    assert result == 1
+    run.assert_not_called()
