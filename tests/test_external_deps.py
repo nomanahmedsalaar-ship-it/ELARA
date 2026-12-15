@@ -19,10 +19,16 @@ Current state (as of this commit):
 from __future__ import annotations
 
 import asyncio
+import os
 import shutil
 from pathlib import Path
 
-from playwright.async_api import async_playwright
+import pytest
+
+pytestmark = pytest.mark.skipif(
+    os.environ.get("ELARA_RUN_EXTERNAL_DEP_TESTS") != "1",
+    reason="External binary/model checks are opt-in; they depend on host setup.",
+)
 
 from elara.voice.tts import PiperTTS
 from elara.vision.ocr import TesseractOCR
