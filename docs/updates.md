@@ -1,3 +1,5 @@
+> **Implementation status (15 December 2026):** The commands described below are a roadmap/reference, not a promise that updates or restores are currently operational. `elara update` and `elara rollback` intentionally fail closed; `elara update --check` is read-only. ELARA does not currently provide a verified transactional installer rollback. Do not assume an automatic backup was created, and do not use the example restore commands as a substitute for a tested recovery procedure. This warning will remain until backup integrity, atomic activation, migration safety, and post-restore health checks are implemented and tested.
+
 # ELARA Updates & Rollbacks Guide
 
 > **ELARA** — Personal AI Operating Layer  
