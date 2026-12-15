@@ -77,7 +77,8 @@ jobs:
           print("reason=" + plan["reason"])
           PY
       - name: Run selected pytest suite
-        if: steps.selection.outputs.mode != 'docs' && steps.selection.outputs.tests != '[]'
+        # Full mode intentionally has an empty explicit target list: pytest must receive tests/.
+        if: steps.selection.outputs.mode != 'docs'
         env:
           MODE: ${{ steps.selection.outputs.mode }}
           TESTS_JSON: ${{ steps.selection.outputs.tests }}
