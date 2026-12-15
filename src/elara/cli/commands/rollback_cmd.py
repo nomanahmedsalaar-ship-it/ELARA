@@ -85,5 +85,5 @@ def _get_git_rollback_targets(limit: int = 10) -> list[dict[str, Any]]:
 
 def _extract_version(subject: str) -> str | None:
     """Extract a release-like version from a commit subject."""
-    match = re.search(r"(?<![\\w.])v?(\\d+\\.\\d+\\.\\d+)(?![\\w.])", subject, re.IGNORECASE)
+    match = re.search(r"(?<![\w.])v?(\d+\.\d+\.\d+)(?![\w.])", subject, re.IGNORECASE)
     return match.group(1) if match else None
