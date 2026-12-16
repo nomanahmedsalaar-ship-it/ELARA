@@ -1,0 +1,105 @@
+"""Integration check: admin-shared provider configuration reaches browser chat."""
+
+from types import SimpleNamespace
+
+from starlette.requests import Request
+
+from elara.api import chat_routes, server
+from elara.chat.repository import ConversationStore
+from elara.config import ElaraSettings
+from elara.providers.account_config import (
+    AccountProviderConfigStore,
+    CentralProviderConfigStore,
+)
+from elara.security.keyring import KeyringManager
+from elara.security.vault import CredentialVault
+
+
+def _request() -> Request:
+    return Request({
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/chat",
+        "raw_path": b"/chat",
+        "query_string": b"",
+        "headers": [],
+        "client": ("127.0.0.1", 50000),
+        "server": ("127.0.0.1", 8000),
+    })
+
+
+def test_admin_shared_provider_is_used_by_authenticated_chat(tmp_path, monkeypatch):
+    """Exercise the real central vault -> per-user Core -> /chat configuration path."""
+    data_root = tmp_path / "data"
+
+    def vault_factory(path):
+        return CredentialVault(
+            vault_path=path,
+            keyring_manager=KeyringManager(
+                config_dir=tmp_path / "keyring",
+                prefer_fallback=True,
+            ),
+        )
+
+    account_store = AccountProviderConfigStore(
+        data_root,
+        vault_factory=vault_factory,
+    )
+    central_store = CentralProviderConfigStore(store=account_store)
+    central_store.set_provider("gemini", {
+        "api_key": "central-test-provider-key",
+        "model": "gemini-2.5-flash",
+    })
+
+    class FakeCore:
+        def __init__(self, *, settings, provider_router, memory_path, event_bus=None):
+            self.settings = settings
+            self.provider_router = provider_router
+            self.memory_path = memory_path
+
+        def process(self, message, **kwargs):
+            assert message == "Use the configured family provider"
+            assert self.settings.gemini_api_key == "central-test-provider-key"
+            assert self.provider_router.default_provider == "gemini"
+            return SimpleNamespace(
+                content="Configured provider reached chat",
+                provider="gemini",
+            )
+
+    import elara.core
+
+    monkeypatch.setattr(elara.core, "ElaraCore", FakeCore)
+    monkeypatch.setattr(server, "_central_provider_store", central_store)
+    monkeypatch.setattr(
+        server.ElaraSettings,
+        "from_environment",
+        classmethod(lambda cls: ElaraSettings()),
+    )
+    monkeypatch.setattr(
+        server,
+        "get_current_user",
+        lambda _request: {"sub": "family-member@example.com", "role": "reader"},
+    )
+    monkeypatch.setattr(
+        chat_routes,
+        "_store",
+        ConversationStore(tmp_path / "conversations.db"),
+    )
+    server.get_user_core.cache_clear()
+
+    try:
+        response = server.chat(
+            server.ChatRequest(message="Use the configured family provider"),
+            _request(),
+        )
+        assert response.content == "Configured provider reached chat"
+        assert response.provider == "gemini"
+        assert response.conversation_id
+        core = server.get_user_core("family-member@example.com")
+        assert core.memory_path.endswith("memories.json")
+        assert "family-member@example.com" not in core.memory_path
+    finally:
+        server.get_user_core.cache_clear()
