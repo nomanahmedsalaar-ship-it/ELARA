@@ -2,6 +2,15 @@
 
 > **Current implementation status (15 December 2026):** Update installation and rollback are not implemented. The CLI intentionally fails closed. `elara update --check` performs a read-only check of published GitHub releases. Channel switching and version-pinned installation are rejected without changing files or settings. Do not treat the examples in this document as executable recovery procedures.
 
+## Installation safety guard
+
+The legacy `scripts/update.sh` entry point is disabled and exits without stopping
+services or changing files. The installer also refuses to reuse an existing
+installation directory; it only creates a fresh installation in an empty path.
+These guards are intentional until a transactional updater is implemented.
+
+Do not re-run the installer over the active installation as an update.
+
 ## Available commands
 
 ### Check for a published stable release
