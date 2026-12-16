@@ -286,6 +286,8 @@ def test_wizard_routes_are_public_when_enabled(client, method, path, payload):
     reachable without any credential."""
     func = getattr(client, method)
     kwargs = {} if payload is None else {"json": payload}
+    if path == "/onboarding/":
+        kwargs["follow_redirects"] = False
     # State-changing endpoints require a valid Origin header (CSRF check).
     # TestClient sends Host: testserver, so Origin must match that host.
     if path not in ("/onboarding/", "/onboarding/check_ready"):
