@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from fastapi import APIRouter, FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field, field_validator
 from pydantic import ValidationError
 
@@ -355,20 +355,11 @@ def _check_origin(request: Request) -> None:
 # ---------------------------------------------------------------------------
 # Wizard page endpoint (GET /onboarding/)
 # ---------------------------------------------------------------------------
-@wizard_router.get("/", response_class=HTMLResponse)
+@wizard_router.get("/", response_class=RedirectResponse)
 @_gate
-def onboarding_page(request: Request) -> HTMLResponse:
-    """Serve the self-contained onboarding wizard page."""
-    template_env = os.environ.get("ELARA_ONBOARDING_TEMPLATE")
-    template_path = Path(template_env) if template_env else (
-        Path(__file__).resolve().parent / "templates" / "onboarding.html"
-    )
-    try:
-        html = template_path.read_text(encoding="utf-8")
-    except OSError as exc:
-        logger.exception("Unable to read onboarding template %s", template_path)
-        raise HTTPException(status_code=500, detail="Onboarding template unavailable") from exc
-    return HTMLResponse(content=html, status_code=200)
+def onboarding_page(request: Request) -> RedirectResponse:
+    """Send first-run visitors to the authenticated dashboard."""
+    return RedirectResponse(url="/ui/", status_code=307)
 
 
 # ---------------------------------------------------------------------------
