@@ -44,11 +44,18 @@ def run(args: argparse.Namespace) -> int:
         data_dir = get_data_dir()
         config_dir = roaming / "ELARA"
 
-        # The current default Windows data path overlaps the installer root.
-        # Never claim to preserve data and then delete that same directory.
-        if args.keep_data and data_dir.resolve() == root.resolve():
+        # If persistent data is inside the application tree, deleting the
+        # install root would erase it even when --keep-data was requested.
+        # Resolve symlinks and check containment, not only exact path equality.
+        resolved_root = root.resolve()
+        resolved_data = data_dir.resolve()
+        data_overlaps_install = (
+            resolved_data == resolved_root
+            or resolved_root in resolved_data.parents
+        )
+        if args.keep_data and data_overlaps_install:
             print_error(
-                "Cannot safely preserve user data because it shares the installation "
+                "Cannot safely preserve user data because it is inside the installation "
                 "directory. No files were removed. Configure ELARA_DATA_DIR to a "
                 "separate directory and migrate data before retrying."
             )
