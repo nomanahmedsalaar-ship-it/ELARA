@@ -1,6 +1,7 @@
 ﻿from urllib.error import URLError
 
 import pytest
+from fastapi.testclient import TestClient
 
 from elara.api import server
 from elara.config import ElaraSettings
@@ -518,3 +519,18 @@ def test_dashboard_root_redirects_to_ui():
     response = server.dashboard_root()
     assert response.status_code == 307
     assert response.headers["location"] == "/ui/"
+
+
+def test_dashboard_http_entry_is_reachable_without_credentials():
+    client = TestClient(server.app, raise_server_exceptions=False)
+
+    root = client.get("/", follow_redirects=False)
+    assert root.status_code == 307
+    assert root.headers["location"] == "/ui/"
+
+    dashboard = client.get("/ui/")
+    assert dashboard.status_code == 200
+    assert "text/html" in dashboard.headers["content-type"]
+
+    protected_api = client.get("/v1/system/status")
+    assert protected_api.status_code == 401
