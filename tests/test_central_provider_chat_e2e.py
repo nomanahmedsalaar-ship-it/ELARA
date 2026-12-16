@@ -99,7 +99,7 @@ def test_admin_shared_provider_is_used_by_authenticated_chat(tmp_path, monkeypat
         assert response.provider == "gemini"
         assert response.conversation_id
         core = server.get_user_core("family-member@example.com")
-        assert core.memory_path.endswith("memories.json")
+        assert core.settings.memory_path.endswith("memories.json")
         assert "family-member@example.com" not in core.memory_path
     finally:
         server.get_user_core.cache_clear()
