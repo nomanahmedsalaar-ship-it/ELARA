@@ -87,6 +87,18 @@ Windows example:
 .\install.ps1 -Yes -WithVoice -WithVision
 ```
 
+## Application and data locations
+
+The application checkout is kept separate from persistent user data so that uninstalling or replacing application files cannot erase databases, configuration, WhatsApp sessions, or logs by deleting the install directory.
+
+- Linux/macOS application: `~/.local/opt/elara` by default.
+- Linux data: `~/.local/share/elara` by default (or `$XDG_DATA_HOME/elara`).
+- macOS data: `~/Library/Application Support/ELARA` by default.
+- Windows application: `%LOCALAPPDATA%\\Programs\\ELARA\\app` by default.
+- Windows data: `%LOCALAPPDATA%\\ELARA` by default.
+
+Older Unix installations may have used `~/.local/share/elara` for both application and data. The installer now refuses to uninstall overlapping paths rather than risk deleting user data. Back up and migrate legacy installations before removing that directory.
+
 ## Upgrade
 
 Re-run the installer using the same install directory and branch. If the existing installation is a clean Git checkout, the installer fetches the selected branch and performs a fast-forward-only update before refreshing the Python environment and package.
@@ -119,7 +131,7 @@ Windows PowerShell:
 .\install.ps1 -Yes -Uninstall
 ```
 
-Uninstall removes the application checkout and launcher. The Windows installer explicitly preserves user data outside the install directory. The Unix installer also removes `$HOME/.local/share/elara`; review and back up that directory before uninstalling, especially when using a custom install directory.
+Uninstall removes only the application checkout and launcher. Persistent user data is preserved. If the install directory overlaps the data directory, the Unix installer refuses to proceed and reports that a backup/migration is required. Never manually delete the legacy `~/.local/share/elara` directory until its user data has been migrated and verified.
 
 ## Custom locations and troubleshooting
 
