@@ -648,8 +648,14 @@
       } catch (_) {}
       this.renderVersion();
       const adminNav = $("#adminUsersNavItem");
+      const providerNav = $("#adminProviderNavItem");
       if (adminNav) adminNav.hidden = auth?.role !== "admin";
+      if (providerNav) providerNav.hidden = auth?.role !== "admin";
       this.bindAdminApprovalControls();
+      if (auth?.role === "admin") {
+        this.bindCentralProviderControls();
+        this.loadCentralProviderStatus();
+      }
       this.bindGoogleDriveBackupControls();
       const query = new URLSearchParams(window.location.search);
       if (query.get("drive_backup") === "connected") {
@@ -713,6 +719,7 @@
             panel.hidden = panel.id !== target;
           });
           if (category === "admin-users") this.loadPendingUsers();
+          if (category === "admin-provider") this.loadCentralProviderStatus();
           if (category === "backups") this.loadGoogleDriveBackupStatus();
         });
       });
@@ -720,6 +727,82 @@
       if (refresh && !refresh.dataset.bound) {
         refresh.dataset.bound = "1";
         refresh.addEventListener("click", () => this.loadPendingUsers());
+      }
+    },
+    bindCentralProviderControls() {
+      const provider = $("#centralProviderName");
+      const save = $("#btnSaveCentralProvider");
+      if (!provider || !save) return;
+      const updateFields = () => {
+        const name = provider.value;
+        const needsKey = name === "gemini" || name === "freellm";
+        const needsUrl = name !== "gemini";
+        const keyGroup = $("#centralProviderApiKeyGroup");
+        const urlGroup = $("#centralProviderBaseUrlGroup");
+        const modelGroup = $("#centralProviderModelGroup");
+        if (keyGroup) keyGroup.hidden = !needsKey;
+        if (urlGroup) urlGroup.hidden = !needsUrl;
+        if (modelGroup) modelGroup.hidden = name === "magnitude";
+        const url = $("#centralProviderBaseUrl");
+        if (url) url.placeholder = name === "ollama" ? "http://127.0.0.1:11434" : name === "freellm" ? "https://your-freellm-api" : "https://your-magnitude-server";
+      };
+      if (!provider.dataset.bound) {
+        provider.dataset.bound = "1";
+        provider.addEventListener("change", updateFields);
+      }
+      updateFields();
+      if (!save.dataset.bound) {
+        save.dataset.bound = "1";
+        save.addEventListener("click", async () => {
+          const name = provider.value;
+          const apiKey = $("#centralProviderApiKey")?.value.trim() || "";
+          const baseUrl = $("#centralProviderBaseUrl")?.value.trim() || "";
+          const model = $("#centralProviderModel")?.value.trim() || "";
+          let config = {};
+          if (name === "gemini") {
+            if (!apiKey) { Toast.show("Gemini API key zaroori hai.", "error"); return; }
+            config = { api_key: apiKey };
+            if (model) config.model = model;
+          } else if (name === "freellm") {
+            if (!baseUrl || !model) { Toast.show("FreeLLM ke liye Base URL aur Model dono zaroori hain.", "error"); return; }
+            config = { base_url: baseUrl, model };
+            if (apiKey) config.api_key = apiKey;
+          } else if (name === "ollama") {
+            config = { url: baseUrl || "http://127.0.0.1:11434" };
+            if (model) config.model = model;
+          } else if (name === "magnitude") {
+            if (!baseUrl) { Toast.show("Magnitude URL zaroori hai.", "error"); return; }
+            config = { url: baseUrl };
+          }
+          save.disabled = true;
+          try {
+            await ELARA.put("/v1/admin/provider/" + encodeURIComponent(name), { body: { config } });
+            const key = $("#centralProviderApiKey");
+            if (key) key.value = "";
+            Toast.show("Shared AI provider securely save ho gaya.", "success");
+            await this.loadCentralProviderStatus();
+          } catch (err) {
+            Toast.show("Provider save nahi hua: " + err.message, "error");
+          } finally {
+            save.disabled = false;
+          }
+        });
+      }
+    },
+    async loadCentralProviderStatus() {
+      const status = $("#centralProviderStatus");
+      if (!status) return;
+      status.textContent = "Checking encrypted provider configuration…";
+      try {
+        const result = await ELARA.get("/v1/admin/provider");
+        const providers = Array.isArray(result.configured_providers) ? result.configured_providers : [];
+        status.textContent = providers.length
+          ? "Configured provider(s): " + providers.join(", ") + ". Credentials are hidden."
+          : "No shared AI provider configured yet. Add one above before testing chat.";
+      } catch (err) {
+        status.textContent = err.status === 403
+          ? "Administrator permission required."
+          : "Provider status unavailable: " + err.message;
       }
     },
     async loadPendingUsers() {
