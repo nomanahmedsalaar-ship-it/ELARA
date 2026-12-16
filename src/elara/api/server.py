@@ -15,7 +15,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request, HTTPExcept
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, RedirectResponse
 
 from elara.config import ElaraSettings
 from elara.paths import get_data_dir
@@ -139,6 +139,13 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+
+@app.get("/", include_in_schema=False)
+async def dashboard_root():
+    """Send browser visitors to the ELARA dashboard without weakening API auth."""
+    from starlette.responses import RedirectResponse
+    return RedirectResponse(url="/ui/", status_code=307)
+
 async def _account_whatsapp_webhook(request: Request):
     """Resolve the current account registry without capturing a stale lifespan instance."""
     service = getattr(request.app.state, "whatsapp_account_service", None)
@@ -210,6 +217,8 @@ _DEV_MODE = os.environ.get("ELARA_DEV_MODE", "false").lower() == "true"
 def _is_public_endpoint(path: str) -> bool:
     """Check the small, explicit set of endpoints that do not require auth."""
     public_exact = (
+        "/",
+        "/ui",
         "/health",
         "/docs",
         "/openapi.json",
@@ -230,7 +239,8 @@ def _is_public_endpoint(path: str) -> bool:
         "/onboarding",
         "/onboarding/",
     )
-    public_prefixes = ("/api/help/",)
+    # Static dashboard assets must load before login; API routes remain protected.
+    public_prefixes = ("/api/help/", "/ui/")
     return path in public_exact or any(path.startswith(prefix) for prefix in public_prefixes)
 
 
