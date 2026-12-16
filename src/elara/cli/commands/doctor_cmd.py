@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from elara.cli.formatters import print_json, print_key_value_pairs, print_table, print_success, print_error, print_warning, print_info
+from elara.paths import get_data_dir
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -140,9 +141,9 @@ def _check_sqlite() -> dict[str, Any]:
 
 
 def _check_disk_space() -> dict[str, Any]:
-    """Check disk space."""
+    """Check disk space at ELARA's configured persistent data location."""
     try:
-        data_dir = Path.home() / ".local" / "share" / "elara"
+        data_dir = get_data_dir()
         data_dir.mkdir(parents=True, exist_ok=True)
         stat = shutil.disk_usage(data_dir)
         free_gb = stat.free / (1024**3)
