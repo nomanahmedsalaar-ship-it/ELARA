@@ -1,6 +1,7 @@
 """Security tests for account-bound Google Drive OAuth credentials."""
 from __future__ import annotations
 
+import hashlib
 from urllib.parse import parse_qs, urlparse
 
 from fastapi import FastAPI
@@ -111,6 +112,13 @@ def test_drive_callback_binds_google_identity_and_stores_refresh_token_encrypted
     assert callback.status_code == 303
     assert callback.headers["location"] == "/ui/?drive_backup=connected"
 
+    # The same state is one-time: replaying the callback must be rejected.
+    replay = client.get(
+        "/v1/account/backup/google/callback",
+        params={"code": "authorization-code", "state": state},
+    )
+    assert replay.status_code == 400
+
     status = client.get("/v1/account/backup/google/status", headers=headers)
     assert status.status_code == 200
     assert status.json() == {
@@ -218,3 +226,62 @@ def test_settings_exposes_google_drive_connection_controls():
     assert 'id="btnGoogleDriveDisconnect"' in html
     assert "loadGoogleDriveBackupStatus" in script
     assert "startGoogleDriveBackupConnection" in api
+
+
+def test_drive_oauth_start_prunes_expired_states_but_keeps_live_states(monkeypatch, tmp_path):
+    import elara.api.google_drive_backup_routes as drive_routes
+
+    client, headers = _setup(monkeypatch, tmp_path)
+    # Initialize the state table, then seed one expired and one live entry.
+    client.get("/v1/account/backup/google/start", headers=headers)
+    expired_hash = hashlib.sha256(b"expired-state").hexdigest()
+    live_hash = hashlib.sha256(b"live-state").hexdigest()
+    connection = auth_routes._connect_users_db()
+    try:
+        connection.execute(
+            "INSERT INTO drive_oauth_states(state_hash, owner_id, expected_email, expires_at) VALUES (?, ?, ?, ?)",
+            (expired_hash, "owner@example.com", "owner@example.com", 1),
+        )
+        connection.execute(
+            "INSERT INTO drive_oauth_states(state_hash, owner_id, expected_email, expires_at) VALUES (?, ?, ?, ?)",
+            (live_hash, "owner@example.com", "owner@example.com", 4102444800),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    response = client.get("/v1/account/backup/google/start", headers=headers)
+    assert response.status_code == 302
+    connection = auth_routes._connect_users_db()
+    try:
+        remaining = {
+            row["state_hash"]
+            for row in connection.execute("SELECT state_hash FROM drive_oauth_states")
+        }
+    finally:
+        connection.close()
+    assert expired_hash not in remaining
+    assert live_hash in remaining
+
+
+def test_drive_oauth_callback_rejects_expired_state(monkeypatch, tmp_path):
+    client, headers = _setup(monkeypatch, tmp_path)
+    start = client.get("/v1/account/backup/google/start", headers=headers)
+    state = parse_qs(urlparse(start.headers["location"]).query)["state"][0]
+    digest = hashlib.sha256(state.encode()).hexdigest()
+    connection = auth_routes._connect_users_db()
+    try:
+        connection.execute(
+            "UPDATE drive_oauth_states SET expires_at=1 WHERE state_hash=?",
+            (digest,),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    response = client.get(
+        "/v1/account/backup/google/callback",
+        params={"code": "authorization-code", "state": state},
+    )
+    assert response.status_code == 400
+    assert "expired" in response.json()["detail"]
