@@ -32,7 +32,7 @@ ELARA Beta is an early-access installation of the independent ELARA foundation. 
 Download install.ps1 from this release, then run these commands:
 
     Set-ExecutionPolicy -Scope Process Bypass
-    .\install.ps1
+    .\install.ps1 -Branch v0.1.0-beta.1
 
 ### Linux / macOS
 
