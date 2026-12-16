@@ -206,9 +206,10 @@ def test_whatsapp_auth_failure_does_not_corrupt_onboarding_state(tmp_path, app):
     os.environ["ELARA_WHATSAPP_ACCESS_TOKEN"] = "invalid-token"
     try:
         with TestClient(app) as c:
-            # The wizard page is still reachable.
-            page = c.get("/onboarding/")
-            assert page.status_code == 200, "wizard page unreachable with misconfigured whatsapp"
+            # The legacy wizard page now routes users to the authenticated dashboard.
+            page = c.get("/onboarding/", follow_redirects=False)
+            assert page.status_code == 307
+            assert page.headers["location"] == "/ui/"
 
             # Completion still works end-to-end, saving clean onboarding state.
             # The wizard is progressive: each call advances ONE step.
@@ -290,10 +291,13 @@ def test_wizard_routes_are_public_when_enabled(client, method, path, payload):
     if path not in ("/onboarding/", "/onboarding/check_ready"):
         kwargs["headers"] = {"origin": _ONBOARDING_ORIGIN}
     response = func(path, **kwargs)
-    assert response.status_code == 200, (
+    expected_status = 307 if path == "/onboarding/" else 200
+    assert response.status_code == expected_status, (
         f"{method.upper()} {path} returned {response.status_code}: "
         f"{response.text[:200]}"
     )
+    if path == "/onboarding/":
+        assert response.headers["location"] == "/ui/"
 
 
 def test_wizard_routes_are_gated_by_flag():
@@ -326,8 +330,9 @@ def test_register_routes_registers_the_onboarding_router(app):
     with TestClient(app) as client:
         headers = {"origin": _ONBOARDING_ORIGIN}
         # Verify wizard routes are registered
-        r = client.get("/onboarding/")
-        assert r.status_code == 200, f"wizard page: {r.status_code}"
+        r = client.get("/onboarding/", follow_redirects=False)
+        assert r.status_code == 307, f"legacy onboarding redirect: {r.status_code}"
+        assert r.headers["location"] == "/ui/"
         r = client.get("/onboarding/check_ready")
         assert r.status_code == 200, f"check_ready: {r.status_code}"
         # State-changing wizard routes require Origin header
