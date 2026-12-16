@@ -149,9 +149,27 @@ jobs:
           ELARA_INSTALL_DIR: ${{ runner.temp }}/elara-test
           ELARA_BIN_DIR: ${{ runner.temp }}/bin
         run: |
+          if [[ -n "${ELARA_DATA_DIR:-}" ]]; then
+            data_root="$ELARA_DATA_DIR"
+          elif [[ -n "${XDG_DATA_HOME:-}" ]]; then
+            data_root="$XDG_DATA_HOME/elara"
+          elif [[ "$(uname -s)" == "Darwin" ]]; then
+            data_root="$HOME/Library/Application Support/ELARA"
+          else
+            data_root="$HOME/.local/share/elara"
+          fi
+          mkdir -p "$data_root"
+          marker="$data_root/uninstall-preservation-test.txt"
+          printf 'keep persistent data\\n' > "$marker"
+          if bash install.sh --yes --uninstall --install-dir "$data_root" --bin-dir "$ELARA_BIN_DIR"; then
+            echo "Uninstall unexpectedly accepted overlapping app/data paths"
+            exit 1
+          fi
+          test -f "$marker"
           bash install.sh --yes --uninstall --install-dir "$ELARA_INSTALL_DIR" --bin-dir "$ELARA_BIN_DIR"
           test ! -d "$ELARA_INSTALL_DIR"
           test ! -f "$ELARA_BIN_DIR/elara"
+          test -f "$marker"
           if [[ -f "$HOME/.bashrc" ]] && grep -Fq "$ELARA_BIN_DIR" "$HOME/.bashrc"; then
             echo "Installer PATH entry was not removed from .bashrc"
             exit 1
@@ -341,9 +359,27 @@ jobs:
           ELARA_INSTALL_DIR: ${{ runner.temp }}/elara-test
           ELARA_BIN_DIR: ${{ runner.temp }}/bin
         run: |
+          if [[ -n "${ELARA_DATA_DIR:-}" ]]; then
+            data_root="$ELARA_DATA_DIR"
+          elif [[ -n "${XDG_DATA_HOME:-}" ]]; then
+            data_root="$XDG_DATA_HOME/elara"
+          elif [[ "$(uname -s)" == "Darwin" ]]; then
+            data_root="$HOME/Library/Application Support/ELARA"
+          else
+            data_root="$HOME/.local/share/elara"
+          fi
+          mkdir -p "$data_root"
+          marker="$data_root/uninstall-preservation-test.txt"
+          printf 'keep persistent data\\n' > "$marker"
+          if bash install.sh --yes --uninstall --install-dir "$data_root" --bin-dir "$ELARA_BIN_DIR"; then
+            echo "Uninstall unexpectedly accepted overlapping app/data paths"
+            exit 1
+          fi
+          test -f "$marker"
           bash install.sh --yes --uninstall --install-dir "$ELARA_INSTALL_DIR" --bin-dir "$ELARA_BIN_DIR"
           test ! -d "$ELARA_INSTALL_DIR"
           test ! -f "$ELARA_BIN_DIR/elara"
+          test -f "$marker"
 
   lint:
     name: Lint Scripts
