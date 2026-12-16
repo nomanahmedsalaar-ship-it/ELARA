@@ -17,7 +17,7 @@
 [CmdletBinding()]
 param(
     [switch]$Yes,
-    [string]$InstallDir = (Join-Path $env:LOCALAPPDATA "Programs\\ELARA\\app"),
+    [string]$InstallDir = (Join-Path $env:LOCALAPPDATA "Programs\ELARA\app"),
     [string]$BinDir = (Join-Path $env:LOCALAPPDATA "Programs\ELARA\bin"),
     [switch]$Uninstall,
     [switch]$SkipSystemDeps,
