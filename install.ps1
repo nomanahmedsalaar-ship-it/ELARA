@@ -128,24 +128,12 @@ if (-not $Yes) {
     $answer = Read-Host "Install ELARA into $InstallDir? [y/N]"
     if ($answer -notmatch '^[Yy]$') { exit 0 }
 }
-if (Test-Path (Join-Path $InstallDir ".git")) {
-    $workingTree = git -C $InstallDir status --porcelain
-    if ($LASTEXITCODE -ne 0) { throw "Could not inspect existing installation." }
-    if ($workingTree) {
-        throw "Install directory has local changes. Back them up or commit/stash them before updating: $InstallDir"
-    }
-    git -C $InstallDir fetch origin
-    if ($LASTEXITCODE -ne 0) { throw "Git fetch failed." }
-    git -C $InstallDir checkout $Branch
-    if ($LASTEXITCODE -ne 0) { throw "Git checkout failed." }
-    git -C $InstallDir merge --ff-only "origin/$Branch"
-    if ($LASTEXITCODE -ne 0) { throw "Git update failed." }
-} else {
-    if (Test-Path $InstallDir) { throw "Install directory exists but is not an ELARA git checkout: $InstallDir" }
-    New-Item -ItemType Directory -Force -Path (Split-Path $InstallDir) | Out-Null
-    git clone --depth 1 --branch $Branch "https://github.com/$Owner/$Repo.git" $InstallDir
-    if ($LASTEXITCODE -ne 0) { throw "Git clone failed." }
+if (Test-Path $InstallDir) {
+    throw "An installation path already exists at $InstallDir. In-place updates are disabled until transactional backup, verification, and rollback are available. No existing files were changed. Use a new empty install directory for a separate installation."
 }
+New-Item -ItemType Directory -Force -Path (Split-Path $InstallDir) | Out-Null
+git clone --depth 1 --branch $Branch "https://github.com/$Owner/$Repo.git" $InstallDir
+if ($LASTEXITCODE -ne 0) { throw "Git clone failed." }
 $venvPython = Join-Path $InstallDir ".venv\Scripts\python.exe"
 if (-not (Test-Path $venvPython)) {
     & $python.Source -m venv (Join-Path $InstallDir ".venv")
