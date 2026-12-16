@@ -509,6 +509,7 @@
                   <li><button class="setting-category" data-category="shortcuts" role="listitem"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h12M6 12h10M6 16h8"/></svg> Keyboard Shortcuts</button></li>
                   <li><button class="setting-category" data-category="advanced" role="listitem"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg> Advanced</button></li>
                   <li id="adminUsersNavItem" hidden><button class="setting-category" data-category="admin-users" role="listitem">User approvals</button></li>
+                  <li id="adminProviderNavItem" hidden><button class="setting-category" data-category="admin-provider" role="listitem">AI Provider</button></li>
                 </ul>
               </nav>
             </aside>
@@ -770,6 +771,36 @@
                   </div>
                 </div>
                 <p class="setting-help">Drive connection is being prepared. Encrypted backup upload, listing and restore are not available yet.</p>
+              </div>
+              <div class="settings-panel" id="settings-admin-provider" role="tabpanel" aria-labelledby="cat-admin-provider" hidden>
+                <h3>Shared AI Provider</h3>
+                <p class="setting-help">Configure one AI provider for the whole ELARA household. Credentials are stored encrypted on this server and are never returned to the browser. Only administrators can change this setting.</p>
+                <div class="setting-group">
+                  <label for="centralProviderName">Provider</label>
+                  <select id="centralProviderName">
+                    <option value="gemini">Google Gemini</option>
+                    <option value="freellm">FreeLLMAPI</option>
+                    <option value="ollama">Ollama (local)</option>
+                    <option value="magnitude">Magnitude</option>
+                  </select>
+                </div>
+                <div class="setting-group" id="centralProviderApiKeyGroup">
+                  <label for="centralProviderApiKey">API key</label>
+                  <input type="password" id="centralProviderApiKey" autocomplete="new-password" placeholder="Paste provider API key">
+                </div>
+                <div class="setting-group" id="centralProviderBaseUrlGroup" hidden>
+                  <label for="centralProviderBaseUrl">Base URL</label>
+                  <input type="url" id="centralProviderBaseUrl" placeholder="http://127.0.0.1:11434">
+                </div>
+                <div class="setting-group" id="centralProviderModelGroup">
+                  <label for="centralProviderModel">Model</label>
+                  <input type="text" id="centralProviderModel" placeholder="Model name">
+                </div>
+                <div class="setting-group">
+                  <div id="centralProviderStatus" class="auth-status" role="status" aria-live="polite">Checking provider configuration…</div>
+                  <button class="btn btn-primary" id="btnSaveCentralProvider">Save shared provider</button>
+                </div>
+                <p class="setting-help">For this Beta setup, configure one provider. Other household members use the administrator's shared provider and do not need their own API key.</p>
               </div>
               <div class="settings-panel" id="settings-admin-users" role="tabpanel" aria-labelledby="cat-admin-users" hidden>
                 <h3>Manage accounts</h3>
