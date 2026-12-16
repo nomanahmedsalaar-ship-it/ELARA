@@ -1,86 +1,94 @@
-name: Build & Release
+name: Build & Release Beta
 
 on:
   push:
     tags:
       - 'v*'
-  workflow_dispatch:
-    inputs:
-      version:
-        description: 'Version tag (e.g., v1.0.0)'
-        required: true
-        type: string
 
 permissions:
   contents: write
 
 jobs:
-  build-windows:
-    runs-on: windows-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Create source release archive
-        id: archive
-        shell: pwsh
-        run: |
-          $version = "${{ inputs.version || github.ref_name }}"
-          $version = $version.TrimStart('v')
-          $artifactName = "elara-$version-windows-amd64.zip"
-          # Archive only Git-tracked files; no staging directory recursion.
-          git archive --format=zip --output=$artifactName HEAD
-          if ($LASTEXITCODE -ne 0) { throw "git archive failed." }
-          if (-not (Test-Path $artifactName)) { throw "Release archive was not created." }
-          "ARTIFACT_NAME=$artifactName" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-
-      - name: Generate checksum
-        shell: pwsh
-        run: |
-          $artifactName = "${{ steps.archive.outputs.ARTIFACT_NAME }}"
-          $hash = Get-FileHash -Path $artifactName -Algorithm SHA256 | Select-Object -ExpandProperty Hash
-          "$hash  $artifactName" | Out-File -FilePath "checksums.sha256" -Encoding utf8
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: windows-release
-          path: |
-            elara-*-windows-amd64.zip
-            checksums.sha256
-            install.ps1
-          retention-days: 30
-
-  create-release:
-    needs: build-windows
+  build-source:
     runs-on: ubuntu-latest
     steps:
-      - name: Download artifact
+      - name: Checkout tagged source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify release tag and package version
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="\${GITHUB_REF_NAME}"
+          version="\${tag#v}"
+          python - "\${version}" <<'PY'
+          import pathlib
+          import sys
+          import tomllib
+
+          expected = sys.argv[1]
+          data = tomllib.loads(pathlib.Path("pyproject.toml").read_text(encoding="utf-8"))
+          actual = data["project"]["version"]
+          if actual != expected:
+              raise SystemExit(f"Tag version {expected} does not match pyproject version {actual}")
+          PY
+          git merge-base --is-ancestor HEAD origin/main || {
+            echo "Release tag must point to a commit contained in main." >&2
+            exit 1
+          }
+
+      - name: Build source bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="\${GITHUB_REF_NAME#v}"
+          archive="elara-\${version}-source.zip"
+          git archive --format=zip --output="\${archive}" HEAD
+          test -s "\${archive}"
+          mkdir -p release-files
+          mv "\${archive}" release-files/
+          cp install.sh install.ps1 README.md release-files/
+          cp docs/installation.md docs/BETA.md release-files/
+          (
+            cd release-files
+            sha256sum * > checksums.sha256
+          )
+
+      - name: Upload release files
+        uses: actions/upload-artifact@v4
+        with:
+          name: elara-beta-release
+          path: release-files/*
+          if-no-files-found: error
+          retention-days: 30
+
+  publish-beta:
+    needs: build-source
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download release files
         uses: actions/download-artifact@v4
         with:
-          name: windows-release
+          name: elara-beta-release
           path: release-files
 
-      - name: Create Release
+      - name: Publish prerelease
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.version || github.ref_name }}
-          name: ELARA ${{ inputs.version || github.ref_name }}
-          body: |
-            ## ELARA ${{ inputs.version || github.ref_name }}
-
-            ### Windows source bundle
-            ```powershell
-            iwr -useb https://github.com/${{ github.repository }}/releases/latest/download/install.ps1 | iex
-            ```
-
-            ### Manual Download
-            - `elara-<version>-windows-amd64.zip` (source bundle; Python runtime required)
-            - `checksums.sha256`
-            - `install.ps1`
+          tag_name: \${{ github.ref_name }}
+          name: ELARA \${{ github.ref_name }} (Beta)
+          prerelease: true
+          generate_release_notes: true
+          body_path: release-files/BETA.md
           files: |
-            release-files/elara-*-windows-amd64.zip
-            release-files/checksums.sha256
+            release-files/elara-*-source.zip
+            release-files/install.sh
             release-files/install.ps1
+            release-files/README.md
+            release-files/installation.md
+            release-files/BETA.md
+            release-files/checksums.sha256
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: \${{ secrets.GITHUB_TOKEN }}
