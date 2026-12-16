@@ -28,7 +28,6 @@ def test_keep_data_refuses_to_delete_overlapping_install_directory(
     assert "No files were removed" in capsys.readouterr().out
 
 
-
 def test_keep_data_refuses_to_delete_nested_data_directory(
     tmp_path, monkeypatch, capsys
 ):
@@ -51,4 +50,5 @@ def test_keep_data_refuses_to_delete_nested_data_directory(
 
     assert result == 1
     assert sentinel.read_text(encoding="utf-8") == "keep me"
-    assert "inside the installation directory" in capsys.readouterr().out
+    output = " ".join(capsys.readouterr().out.split())
+    assert "inside the installation directory" in output
