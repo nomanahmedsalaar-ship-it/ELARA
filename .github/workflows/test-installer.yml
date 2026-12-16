@@ -258,16 +258,38 @@ jobs:
           & "$env:ELARA_UPGRADE_DIR\.venv\Scripts\python.exe" -c "import elara; print('Version-to-version upgrade import OK')"
           if ($LASTEXITCODE -ne 0) { throw "ELARA import failed after upgrade." }
 
-      - name: Test uninstall
+      - name: Test uninstall preserves Windows user data
         if: ${{ github.event.inputs.test_uninstall == 'true' || github.event_name != 'workflow_dispatch' }}
         env:
           ELARA_INSTALL_DIR: ${{ runner.temp }}\elara-test
           ELARA_BIN_DIR: ${{ runner.temp }}\bin
         shell: pwsh
         run: |
+          $guardRoot = Join-Path $env:RUNNER_TEMP "elara-windows-uninstall"
+          $overlapInstall = Join-Path $guardRoot "overlap-install"
+          $overlapData = Join-Path $overlapInstall "user-data"
+          New-Item -ItemType Directory -Force -Path $overlapData | Out-Null
+          $overlapMarker = Join-Path $overlapData "keep.txt"
+          Set-Content -Path $overlapMarker -Value "must survive"
+          $env:ELARA_DATA_DIR = $overlapData
+          try {
+            .\install.ps1 -Yes -Uninstall -InstallDir $overlapInstall -BinDir (Join-Path $guardRoot "overlap-bin")
+            throw "Uninstall unexpectedly accepted overlapping app/data paths."
+          } catch {
+            if ($_.Exception.Message -notmatch "Uninstall stopped to protect ELARA data") { throw }
+          }
+          if (-not (Test-Path $overlapMarker)) { throw "Overlapping-path guard deleted persistent data." }
+
+          $safeData = Join-Path $guardRoot "safe-user-data"
+          New-Item -ItemType Directory -Force -Path $safeData | Out-Null
+          $safeMarker = Join-Path $safeData "keep.txt"
+          Set-Content -Path $safeMarker -Value "must survive"
+          $env:ELARA_DATA_DIR = $safeData
           .\install.ps1 -Yes -Uninstall -InstallDir $env:ELARA_INSTALL_DIR -BinDir $env:ELARA_BIN_DIR
-          if (Test-Path $env:ELARA_INSTALL_DIR) { exit 1 }
-          if (Test-Path "$env:ELARA_BIN_DIR\elara.cmd") { exit 1 }
+          if (Test-Path $env:ELARA_INSTALL_DIR) { throw "Application directory was not removed." }
+          if (Test-Path "$env:ELARA_BIN_DIR\elara.cmd") { throw "Launcher was not removed." }
+          if (-not (Test-Path $safeMarker)) { throw "Uninstall deleted persistent user data." }
+          Remove-Item Env:ELARA_DATA_DIR
 
   test-macos:
     name: macOS
