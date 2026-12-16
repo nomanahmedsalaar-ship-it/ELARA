@@ -38,9 +38,9 @@ Download install.ps1 from this release, then run these commands:
 
 Download install.sh from this release, then run:
 
-    bash install.sh
+    bash install.sh --branch v0.1.0-beta.1
 
-The installers clone the selected application branch from the public repository. The Beta tag is the source of the release bundle; the standard installer currently installs from main. For a reproducible install of this exact Beta source, use the source archive and follow the installation guide's manual setup instructions.
+The commands above pin the installer to the v0.1.0-beta.1 source tag so the installed code matches this Beta release.
 
 ## Verify after installation
 
