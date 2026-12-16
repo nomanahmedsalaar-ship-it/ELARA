@@ -197,12 +197,23 @@ def register_routes(app: FastAPI) -> None:
         state = secrets.token_urlsafe(32)
         digest = hashlib.sha256(state.encode()).hexdigest()
         connection = _state_db()
+        now = int(time.time())
         try:
+            # Bound table growth while serializing cleanup and insertion so a
+            # concurrent OAuth start cannot race the expiry sweep.
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute(
+                "DELETE FROM drive_oauth_states WHERE expires_at < ?",
+                (now,),
+            )
             connection.execute(
                 "INSERT INTO drive_oauth_states(state_hash, owner_id, expected_email, expires_at) VALUES (?, ?, ?, ?)",
-                (digest, owner_id, email, int(time.time()) + 600),
+                (digest, owner_id, email, now + 600),
             )
             connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
         finally:
             connection.close()
         params = urlencode({
