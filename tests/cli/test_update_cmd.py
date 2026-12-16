@@ -1,4 +1,6 @@
 from argparse import Namespace
+from pathlib import Path
+import subprocess
 
 import requests
 
@@ -27,6 +29,31 @@ def test_version_install_is_rejected_without_mutation(capsys):
 
     assert result == 1
     assert "No files were changed" in capsys.readouterr().out
+
+
+def test_legacy_shell_updater_is_disabled_without_touching_install(tmp_path):
+    repo_root = Path(__file__).resolve().parents[2]
+    install_dir = tmp_path / "existing-install"
+    install_dir.mkdir()
+    marker = install_dir / "keep.txt"
+    marker.write_text("preserve me", encoding="utf-8")
+
+    result = subprocess.run(
+        ["bash", str(repo_root / "scripts" / "update.sh")],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            **__import__("os").environ,
+            "HOME": str(tmp_path),
+            "ELARA_INSTALL_DIR": str(install_dir),
+        },
+        timeout=10,
+    )
+
+    assert result.returncode == 1
+    assert "legacy shell updater is disabled" in result.stderr
+    assert marker.read_text(encoding="utf-8") == "preserve me"
 
 
 def test_check_reports_latest_stable_release(monkeypatch, capsys):
