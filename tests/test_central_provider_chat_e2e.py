@@ -103,3 +103,87 @@ def test_admin_shared_provider_is_used_by_authenticated_chat(tmp_path, monkeypat
         assert "family-member@example.com" not in core.memory_path
     finally:
         server.get_user_core.cache_clear()
+
+
+def test_authenticated_chat_runs_real_core_and_configured_provider(
+    tmp_path, monkeypatch
+):
+    """Exercise ElaraCore.process and the real router without a network call."""
+    from elara.brain import BrainResponse
+    from elara.providers.gemini import GeminiProvider
+    import elara.providers.account_config as account_config
+
+    data_root = tmp_path / "data"
+
+    def vault_factory(path):
+        return CredentialVault(
+            vault_path=path,
+            keyring_manager=KeyringManager(
+                config_dir=tmp_path / "keyring",
+                prefer_fallback=True,
+            ),
+        )
+
+    account_store = AccountProviderConfigStore(
+        data_root,
+        vault_factory=vault_factory,
+    )
+    central_store = CentralProviderConfigStore(store=account_store)
+    central_store.set_provider("gemini", {
+        "api_key": "central-test-provider-key",
+        "model": "gemini-2.5-flash",
+    })
+
+    monkeypatch.setattr(account_config, "get_data_dir", lambda: data_root)
+    monkeypatch.setattr(server, "_central_provider_store", central_store)
+    monkeypatch.setattr(
+        server.ElaraSettings,
+        "from_environment",
+        classmethod(lambda cls: ElaraSettings()),
+    )
+    monkeypatch.setattr(
+        server,
+        "get_current_user",
+        lambda _request: {"sub": "real-core-member@example.com", "role": "reader"},
+    )
+    monkeypatch.setattr(
+        chat_routes,
+        "_store",
+        ConversationStore(tmp_path / "real-core-conversations.db"),
+    )
+
+    calls = []
+
+    def fake_generate(provider, brain_request):
+        calls.append((provider, brain_request))
+        assert provider.settings.gemini_api_key == "central-test-provider-key"
+        return BrainResponse(
+            content="Real ELARA Core processed the chat",
+            provider="gemini",
+        )
+
+    monkeypatch.setattr(GeminiProvider, "generate", fake_generate)
+    server.get_user_core.cache_clear()
+
+    try:
+        response = server.chat(
+            server.ChatRequest(message="Please explain how ELARA handles a normal chat"),
+            _request(),
+        )
+
+        assert response.content == "Real ELARA Core processed the chat"
+        assert response.provider == "gemini"
+        assert response.conversation_id
+        assert len(calls) == 1
+        provider, brain_request = calls[0]
+        assert provider.__class__ is GeminiProvider
+        assert brain_request.authenticated_user_id == "real-core-member@example.com"
+        assert brain_request.authenticated_session_id == response.conversation_id
+        assert brain_request.message == "Please explain how ELARA handles a normal chat"
+        core = server.get_user_core("real-core-member@example.com")
+        assert core.__class__.__name__ == "ElaraCore"
+        assert core.provider_router.default_provider == "gemini"
+        assert core.memory_path.endswith("memories.json")
+        assert "real-core-member@example.com" not in core.memory_path
+    finally:
+        server.get_user_core.cache_clear()
