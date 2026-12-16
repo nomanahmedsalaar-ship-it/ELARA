@@ -21,7 +21,7 @@ trap 'on_error "$?" "${BASH_LINENO[0]}"' ERR
 REPO_OWNER="nomanahmedsalaar-ship-it"
 REPO_NAME="ELARA"
 REPO_BRANCH="main"
-INSTALL_DIR="${ELARA_INSTALL_DIR:-$HOME/.local/share/elara}"
+INSTALL_DIR="${ELARA_INSTALL_DIR:-$HOME/.local/opt/elara}"
 BIN_DIR="${ELARA_BIN_DIR:-$HOME/.local/bin}"
 PYTHON_MIN_VERSION="3.14"
 GITHUB_RAW="https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/${REPO_BRANCH}"
@@ -426,20 +426,44 @@ EOF
 # ============================================================================
 uninstall_elara() {
     log "Uninstalling ELARA..."
-    
-    # Stop server if running
-    if [[ -f "$HOME/.local/share/elara/server.pid" ]]; then
+
+    # Persistent data must never be removed with application files. The old
+    # default put both in ~/.local/share/elara; refuse that legacy overlap.
+    local data_dir="${ELARA_DATA_DIR:-}"
+    if [[ -z "$data_dir" ]]; then
+        if [[ -n "${XDG_DATA_HOME:-}" ]]; then
+            data_dir="$XDG_DATA_HOME/elara"
+        elif [[ "$(uname -s)" == "Darwin" ]]; then
+            data_dir="$HOME/Library/Application Support/ELARA"
+        else
+            data_dir="$HOME/.local/share/elara"
+        fi
+    fi
+
+    local install_root data_root
+    install_root="$(cd "$(dirname "$INSTALL_DIR")" 2>/dev/null && printf '%s/%s' "$(pwd -P)" "$(basename "$INSTALL_DIR")")" \
+        || die "Cannot safely resolve install directory; no files were removed."
+    data_root="$(cd "$(dirname "$data_dir")" 2>/dev/null && printf '%s/%s' "$(pwd -P)" "$(basename "$data_dir")")" \
+        || die "Cannot safely resolve data directory; no files were removed."
+
+    case "$data_root/" in
+        "$install_root/"*)
+            die "Uninstall refused: persistent data ($data_root) overlaps the application directory ($install_root). Back up and migrate data first; no files were removed."
+            ;;
+    esac
+
+    # Stop server only after proving that the removal target cannot contain data.
+    if [[ -f "$HOME/.elara/server.pid" ]]; then
         local pid
-        pid=$(cat "$HOME/.local/share/elara/server.pid" 2>/dev/null)
+        pid=$(cat "$HOME/.elara/server.pid" 2>/dev/null)
         if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
             kill "$pid" 2>/dev/null && log "Stopped ELARA server (PID: $pid)"
         fi
     fi
-    
-    # Remove installation
+
+    # Remove application files only. Persistent data is deliberately preserved.
     rm -rf "$INSTALL_DIR"
     rm -f "$BIN_DIR/elara"
-    rm -rf "$HOME/.local/share/elara"
     
     # Remove from shell RC (best effort)
     for rc in "$HOME/.bashrc" "$HOME/.zshrc" "$HOME/.config/fish/config.fish"; do
