@@ -504,3 +504,17 @@ def test_chat_provider_failure_keeps_user_message_without_assistant(
     assert [(item["role"], item["content"]) for item in saved] == [
         ("user", "Please answer")
     ]
+
+def test_dashboard_entry_and_static_assets_are_public_but_api_is_not():
+    """Browser shell/assets load unauthenticated; application APIs stay protected."""
+    assert server._is_public_endpoint("/") is True
+    assert server._is_public_endpoint("/ui") is True
+    assert server._is_public_endpoint("/ui/") is True
+    assert server._is_public_endpoint("/ui/styles/main.css") is True
+    assert server._is_public_endpoint("/v1/chat") is False
+
+
+def test_dashboard_root_redirects_to_ui():
+    response = server.dashboard_root()
+    assert response.status_code == 307
+    assert response.headers["location"] == "/ui/"
