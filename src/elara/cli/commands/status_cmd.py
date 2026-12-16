@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import shutil
 from pathlib import Path
@@ -12,66 +11,92 @@ from typing import Any
 from elara.cli import lifecycle
 from elara.cli.formatters import print_json, print_table
 from elara.cli.formatters import console, print_success, print_error, print_info
+from elara.paths import get_data_dir
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     """Add command-specific arguments."""
-    # Arguments already added in main.py
     pass
 
 
 def _get_server_status() -> dict[str, Any]:
-    """Get actual server status from PID file and process."""
-    pid_file = lifecycle.get_pid_file()
+    """Report the process recorded by the lifecycle manager."""
     existing_pid = lifecycle.read_pid_file()
+    host = os.environ.get("ELARA_HOST", lifecycle.DEFAULT_HOST)
+    try:
+        port = int(os.environ.get("ELARA_PORT", lifecycle.DEFAULT_PORT))
+    except (TypeError, ValueError):
+        port = int(lifecycle.DEFAULT_PORT)
 
     if existing_pid is None or not lifecycle.is_server_running(existing_pid):
-        return {"running": False, "pid": None, "uptime": None, "host": "127.0.0.1", "port": 8001}
+        return {
+            "running": False,
+            "pid": None,
+            "uptime": None,
+            "host": host,
+            "port": port,
+        }
 
-    # Process is running, calculate uptime
-    try:
-        with open(f"/proc/{existing_pid}/stat", "r") as f:
-            stat = f.read().split()
-        # stat[21] is starttime (in clock ticks)
-        starttime = int(stat[21])
-        # Get clock ticks per second
-        clk_tck = os.sysconf(os.sysconf_names["SC_CLK_TCK"])
-        # Current uptime in seconds
-        with open("/proc/uptime", "r") as f:
-            uptime_seconds = float(f.read().split()[0])
-        process_start_seconds = starttime / clk_tck
-        process_uptime = uptime_seconds - process_start_seconds
+    # /proc is Linux-specific. On Windows and macOS report unknown rather
+    # than presenting a fabricated uptime.
+    uptime_str = "unknown"
+    if os.name == "posix" and Path(f"/proc/{existing_pid}/stat").exists():
+        try:
+            stat = Path(f"/proc/{existing_pid}/stat").read_text().split()
+            starttime = int(stat[21])
+            clk_tck = os.sysconf(os.sysconf_names["SC_CLK_TCK"])
+            uptime_seconds = float(Path("/proc/uptime").read_text().split()[0])
+            process_uptime = max(0.0, uptime_seconds - starttime / clk_tck)
+            hours = int(process_uptime // 3600)
+            minutes = int((process_uptime % 3600) // 60)
+            uptime_str = f"{hours}h {minutes}m" if hours else f"{minutes}m"
+        except (OSError, ValueError, IndexError, KeyError, TypeError):
+            pass
 
-        hours = int(process_uptime // 3600)
-        minutes = int((process_uptime % 3600) // 60)
-        uptime_str = f"{hours}h {minutes}m" if hours > 0 else f"{minutes}m"
-    except Exception:
-        uptime_str = "unknown"
-
-    return {"running": True, "pid": existing_pid, "uptime": uptime_str, "host": "127.0.0.1", "port": 8001}
+    return {
+        "running": True,
+        "pid": existing_pid,
+        "uptime": uptime_str,
+        "host": host,
+        "port": port,
+    }
 
 
 def _get_database_status() -> dict[str, Any]:
-    """Check database status."""
-    # Use XDG data dir
-    xdg_data = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
-    db_path = xdg_data / "elara" / "data" / "elara.db"
+    """Inspect the SQLite files actually used under ELARA's data directory."""
+    data_dir = get_data_dir()
+    database_names = ("auth_users.db", "sessions.db", "tasks.db")
+    databases: dict[str, dict[str, Any]] = {}
+    total_size = 0
 
-    if db_path.exists():
-        size_mb = db_path.stat().st_size / (1024 * 1024)
-        return {"status": "ok", "path": str(db_path), "size_mb": round(size_mb, 1)}
-    else:
-        return {"status": "not_found", "path": str(db_path), "size_mb": 0}
+    for name in database_names:
+        path = data_dir / name
+        exists = path.is_file()
+        size = path.stat().st_size if exists else 0
+        total_size += size
+        databases[name] = {
+            "status": "ok" if exists else "not_initialized",
+            "path": str(path),
+            "size_mb": round(size / (1024 * 1024), 1),
+        }
+
+    existing = [item for item in databases.values() if item["status"] == "ok"]
+    return {
+        "status": "ok" if existing else "not_initialized",
+        "path": str(data_dir),
+        "size_mb": round(total_size / (1024 * 1024), 1),
+        "databases": databases,
+    }
 
 
 def _get_disk_status() -> dict[str, Any]:
-    """Get disk usage for home directory."""
+    """Get disk usage for ELARA's persistent data directory."""
     try:
-        usage = shutil.disk_usage(Path.home())
+        usage = shutil.disk_usage(get_data_dir())
         free_gb = usage.free / (1024**3)
         total_gb = usage.total / (1024**3)
         return {"free_gb": round(free_gb, 1), "total_gb": round(total_gb, 1)}
-    except Exception:
+    except OSError:
         return {"free_gb": 0, "total_gb": 0}
 
 
@@ -81,22 +106,16 @@ def run(args: argparse.Namespace) -> int:
     database = _get_database_status()
     disk = _get_disk_status()
 
-    # For agents/tools/providers, we'd need to query the running server
-    # For now, return basic info
+    # Do not claim that agents, tools, or provider connections are healthy
+    # until those values are queried from their real runtime services.
     status_data = {
         "server": server,
         "database": database,
-        "agents": {
-            "active": 0 if not server["running"] else 1,
-            "total": 1,
-            "list": [
-                {"name": "server", "status": "running" if server["running"] else "stopped", "health": 100}
-            ],
-        },
-        "tools": {"enabled": 0, "disabled": 0, "total": 0},
-        "providers": {},
+        "agents": {"status": "not_reported"},
+        "tools": {"status": "not_reported"},
+        "providers": {"status": "not_reported"},
         "disk": disk,
-        "last_update_check": "never",
+        "last_update_check": "not_available",
     }
 
     if args.json:
@@ -104,50 +123,35 @@ def run(args: argparse.Namespace) -> int:
     else:
         _print_status_pretty(status_data)
 
-    # Exit code based on health
-    if not server["running"]:
-        return 2
-    if database["status"] != "ok":
-        return 2
-    return 0
+    return 0 if server["running"] else 2
 
 
 def _print_status_pretty(data: dict[str, Any]) -> None:
-    """Print status in a human-readable format."""
+    """Print a human-readable status without inventing health metrics."""
     server = data["server"]
     if server["running"]:
-        print_success(f"Server: RUNNING (PID {server['pid']}, uptime {server['uptime']})")
+        print_success(
+            f"Server: RUNNING (PID {server['pid']}, uptime {server['uptime']})"
+        )
     else:
         print_error("Server: STOPPED")
 
-    db = data["database"]
-    if db["status"] == "ok":
-        print_success(f"Database: OK ({db['size_mb']} MB at {db['path']})")
+    print_info(f"Address: {server['host']}:{server['port']}")
+
+    database = data["database"]
+    if database["status"] == "ok":
+        print_success(
+            f"Persistent data: OK ({database['size_mb']} MB at {database['path']})"
+        )
     else:
-        print_error(f"Database: {db['status'].upper()} ({db['path']})")
+        print_info(f"Persistent data: not initialized ({database['path']})")
 
-    agents = data["agents"]
-    print_info(f"Agents: {agents['active']}/{agents['total']} active")
     rows = []
-    for agent in agents["list"]:
-        status_color = "green" if agent["status"] == "idle" else "yellow" if agent["status"] == "running" else "dim"
-        rows.append([
-            agent["name"],
-            f"[{status_color}]{agent['status']}[/{status_color}]",
-            f"{agent['health']}%",
-        ])
-    print_table(["Name", "Status", "Health"], rows, "Agents")
-
-    tools = data["tools"]
-    print_info(f"Tools: {tools['enabled']} enabled, {tools['disabled']} disabled ({tools['total']} total)")
-
-    print_info("Providers:")
-    for name, info in data["providers"].items():
-        configured = "✓" if info["configured"] else "✗"
-        connected = "✓" if info["connected"] else "✗"
-        print_info(f"  {name}: configured={configured} connected={connected}")
+    for name, info in database["databases"].items():
+        rows.append([name, info["status"], f"{info['size_mb']} MB"])
+    print_table(["Database", "Status", "Size"], rows, "ELARA Databases")
 
     disk = data["disk"]
     print_info(f"Disk: {disk['free_gb']} GB free of {disk['total_gb']} GB")
-
+    print_info("Agents, tools, and provider connectivity: not queried")
     print_info(f"Last update check: {data['last_update_check']}")
