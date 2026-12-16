@@ -183,7 +183,7 @@ def test_authenticated_chat_runs_real_core_and_configured_provider(
         core = server.get_user_core("real-core-member@example.com")
         assert core.__class__.__name__ == "ElaraCore"
         assert core.provider_router.default_provider == "gemini"
-        assert core.memory_path.endswith("memories.json")
-        assert "real-core-member@example.com" not in core.memory_path
+        assert core.settings.memory_path.endswith("memories.json")
+        assert "real-core-member@example.com" not in core.settings.memory_path
     finally:
         server.get_user_core.cache_clear()
