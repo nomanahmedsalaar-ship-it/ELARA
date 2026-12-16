@@ -15,7 +15,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request, HTTPExcept
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from starlette.responses import JSONResponse, RedirectResponse
+from starlette.responses import JSONResponse
 
 from elara.config import ElaraSettings
 from elara.paths import get_data_dir
@@ -141,7 +141,7 @@ app = FastAPI(
 
 
 @app.get("/", include_in_schema=False)
-async def dashboard_root():
+def dashboard_root():
     """Send browser visitors to the ELARA dashboard without weakening API auth."""
     from starlette.responses import RedirectResponse
     return RedirectResponse(url="/ui/", status_code=307)
