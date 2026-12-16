@@ -285,3 +285,36 @@ def test_drive_oauth_callback_rejects_expired_state(monkeypatch, tmp_path):
     )
     assert response.status_code == 400
     assert "expired" in response.json()["detail"]
+
+
+def test_drive_oauth_cookie_mismatch_does_not_consume_valid_state(monkeypatch, tmp_path):
+    import elara.api.google_drive_backup_routes as drive_routes
+
+    client, headers = _setup(monkeypatch, tmp_path)
+    start = client.get("/v1/account/backup/google/start", headers=headers)
+    state = parse_qs(urlparse(start.headers["location"]).query)["state"][0]
+    digest = hashlib.sha256(state.encode()).hexdigest()
+
+    rejected = client.get(
+        "/v1/account/backup/google/callback",
+        params={"code": "authorization-code", "state": state},
+        cookies={drive_routes._STATE_COOKIE: "incorrect-cookie-value"},
+    )
+    assert rejected.status_code == 400
+    assert "does not match" in rejected.json()["detail"]
+
+    connection = auth_routes._connect_users_db()
+    try:
+        row = connection.execute(
+            "SELECT owner_id FROM drive_oauth_states WHERE state_hash=?",
+            (digest,),
+        ).fetchone()
+    finally:
+        connection.close()
+    assert row is not None
+    assert row["owner_id"] == "owner@example.com"
+
+    # The legitimate browser still has the original cookie and can complete
+    # the state validation; token exchange is intentionally not reached here.
+    assert client.cookies.get(drive_routes._STATE_COOKIE) == digest
+
