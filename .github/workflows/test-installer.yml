@@ -228,7 +228,7 @@ jobs:
             .\\install.ps1 -Yes -Branch $env:ELARA_TEST_BRANCH -InstallDir $env:ELARA_UPGRADE_DIR -BinDir $env:ELARA_UPGRADE_BIN_DIR
             throw "Installer unexpectedly accepted an existing installation path."
           } catch {
-            if ($_.Exception.Message -notmatch "already exists") { throw }
+            if ($_.Exception.Message -notmatch "Install directory exists but is not an ELARA git checkout") { throw }
           }
           if ((Get-Content $marker -Raw).Trim() -ne "preserve this installation") {
             throw "Existing installation was modified."
