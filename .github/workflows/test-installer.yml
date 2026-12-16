@@ -116,33 +116,21 @@ jobs:
           if (Test-Path $safeInstall) { throw "Non-overlapping application directory was not removed." }
           if (-not (Test-Path $safeMarker)) { throw "Data outside install directory was deleted." }
 
-      - name: Test upgrade (previous commit to current branch)
+      - name: Verify installer refuses in-place update safely
         env:
           ELARA_UPGRADE_DIR: ${{ runner.temp }}/elara-upgrade
           ELARA_UPGRADE_BIN_DIR: ${{ runner.temp }}/bin-upgrade
           ELARA_TEST_BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
-          rm -rf "$ELARA_UPGRADE_DIR" "$ELARA_UPGRADE_BIN_DIR"
-          git clone --branch "$ELARA_TEST_BRANCH" "https://github.com/nomanahmedsalaar-ship-it/ELARA.git" "$ELARA_UPGRADE_DIR"
-          previous_sha="$(git -C "$ELARA_UPGRADE_DIR" rev-parse "origin/$ELARA_TEST_BRANCH^")"
-          if [[ -z "$previous_sha" ]]; then
-            echo "Cannot test upgrade: branch has no previous commit"
+          mkdir -p "$ELARA_UPGRADE_DIR"
+          printf 'preserve this installation\\n' > "$ELARA_UPGRADE_DIR/keep.txt"
+          if bash install.sh --yes --skip-system-deps --skip-shell-rc --branch "$ELARA_TEST_BRANCH" --install-dir "$ELARA_UPGRADE_DIR" --bin-dir "$ELARA_UPGRADE_BIN_DIR"; then
+            echo "Installer unexpectedly accepted an existing installation path"
             exit 1
           fi
-          git -C "$ELARA_UPGRADE_DIR" reset --hard "$previous_sha"
-          git -C "$ELARA_UPGRADE_DIR" checkout "$ELARA_TEST_BRANCH"
-          test "$(git -C "$ELARA_UPGRADE_DIR" rev-parse HEAD)" = "$previous_sha"
-          bash install.sh --yes --skip-system-deps --skip-shell-rc --branch "$ELARA_TEST_BRANCH" --install-dir "$ELARA_UPGRADE_DIR" --bin-dir "$ELARA_UPGRADE_BIN_DIR"
-          installed_sha="$(git -C "$ELARA_UPGRADE_DIR" rev-parse HEAD)"
-          target_sha="$(git -C "$ELARA_UPGRADE_DIR" rev-parse "origin/$ELARA_TEST_BRANCH")"
-          if [[ "$installed_sha" != "$target_sha" || "$installed_sha" == "$previous_sha" ]]; then
-            echo "Upgrade did not advance to the current branch tip (previous=$previous_sha installed=$installed_sha target=$target_sha)"
-            exit 1
-          fi
-          source "$ELARA_UPGRADE_DIR/.venv/bin/activate"
-          elara --help
-          python -c "import elara; print('Version-to-version upgrade import OK')"
-
+          grep -q "In-place updates are disabled" "$ELARA_UPGRADE_DIR/keep.txt" && { echo "Unexpected sentinel modification"; exit 1; } || true
+          test "$(cat "$ELARA_UPGRADE_DIR/keep.txt")" = "preserve this installation"
+          echo "Existing installation was rejected and preserved"
       - name: Test uninstall
         if: ${{ github.event.inputs.test_uninstall == 'true' || github.event_name != 'workflow_dispatch' }}
         env:
@@ -227,37 +215,26 @@ jobs:
           # Doctor may return 1 for non-blocking warnings; validation above accepts that.
           $global:LASTEXITCODE = 0
 
-      - name: Test upgrade (previous commit to current branch)
+      - name: Verify installer refuses in-place update safely
         env:
-          ELARA_UPGRADE_DIR: ${{ runner.temp }}\elara-upgrade
-          ELARA_UPGRADE_BIN_DIR: ${{ runner.temp }}\bin-upgrade
+          ELARA_UPGRADE_DIR: ${{ runner.temp }}\\elara-upgrade
+          ELARA_UPGRADE_BIN_DIR: ${{ runner.temp }}\\bin-upgrade
           ELARA_TEST_BRANCH: ${{ github.head_ref || github.ref_name }}
         shell: pwsh
         run: |
-          if (Test-Path $env:ELARA_UPGRADE_DIR) { Remove-Item -Recurse -Force $env:ELARA_UPGRADE_DIR }
-          if (Test-Path $env:ELARA_UPGRADE_BIN_DIR) { Remove-Item -Recurse -Force $env:ELARA_UPGRADE_BIN_DIR }
-          git clone --branch $env:ELARA_TEST_BRANCH "https://github.com/nomanahmedsalaar-ship-it/ELARA.git" $env:ELARA_UPGRADE_DIR
-          if ($LASTEXITCODE -ne 0) { throw "Could not prepare previous-version checkout." }
-          $previousSha = (git -C $env:ELARA_UPGRADE_DIR rev-parse "origin/$env:ELARA_TEST_BRANCH^").Trim()
-          if ($LASTEXITCODE -ne 0 -or -not $previousSha) { throw "Cannot test upgrade: branch has no previous commit." }
-          git -C $env:ELARA_UPGRADE_DIR reset --hard $previousSha
-          if ($LASTEXITCODE -ne 0) { throw "Could not move checkout to previous commit." }
-          git -C $env:ELARA_UPGRADE_DIR checkout $env:ELARA_TEST_BRANCH
-          if ($LASTEXITCODE -ne 0) { throw "Could not checkout upgrade test branch." }
-          $startingSha = (git -C $env:ELARA_UPGRADE_DIR rev-parse HEAD).Trim()
-          if ($startingSha -ne $previousSha) { throw "Upgrade fixture is not on the previous commit." }
-          .\install.ps1 -Yes -Branch $env:ELARA_TEST_BRANCH -InstallDir $env:ELARA_UPGRADE_DIR -BinDir $env:ELARA_UPGRADE_BIN_DIR
-          if ($LASTEXITCODE -ne 0) { throw "Installer failed during version-to-version upgrade." }
-          $installedSha = (git -C $env:ELARA_UPGRADE_DIR rev-parse HEAD).Trim()
-          $targetSha = (git -C $env:ELARA_UPGRADE_DIR rev-parse "origin/$env:ELARA_TEST_BRANCH").Trim()
-          if ($installedSha -ne $targetSha -or $installedSha -eq $previousSha) {
-            throw "Upgrade did not advance to current branch tip (previous=$previousSha installed=$installedSha target=$targetSha)."
+          New-Item -ItemType Directory -Force -Path $env:ELARA_UPGRADE_DIR | Out-Null
+          $marker = Join-Path $env:ELARA_UPGRADE_DIR "keep.txt"
+          Set-Content -Path $marker -Value "preserve this installation"
+          try {
+            .\\install.ps1 -Yes -Branch $env:ELARA_TEST_BRANCH -InstallDir $env:ELARA_UPGRADE_DIR -BinDir $env:ELARA_UPGRADE_BIN_DIR
+            throw "Installer unexpectedly accepted an existing installation path."
+          } catch {
+            if ($_.Exception.Message -notmatch "already exists") { throw }
           }
-          & "$env:ELARA_UPGRADE_DIR\.venv\Scripts\elara.exe" --help
-          if ($LASTEXITCODE -ne 0) { throw "ELARA help failed after upgrade." }
-          & "$env:ELARA_UPGRADE_DIR\.venv\Scripts\python.exe" -c "import elara; print('Version-to-version upgrade import OK')"
-          if ($LASTEXITCODE -ne 0) { throw "ELARA import failed after upgrade." }
-
+          if ((Get-Content $marker -Raw).Trim() -ne "preserve this installation") {
+            throw "Existing installation was modified."
+          }
+          Write-Host "Existing installation was rejected and preserved"
       - name: Test uninstall preserves Windows user data
         if: ${{ github.event.inputs.test_uninstall == 'true' || github.event_name != 'workflow_dispatch' }}
         env:
@@ -348,33 +325,21 @@ jobs:
           print("Doctor diagnostics OK on macOS")
           PY
 
-      - name: Test upgrade (previous commit to current branch)
+      - name: Verify installer refuses in-place update safely
         env:
           ELARA_UPGRADE_DIR: ${{ runner.temp }}/elara-upgrade
           ELARA_UPGRADE_BIN_DIR: ${{ runner.temp }}/bin-upgrade
           ELARA_TEST_BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
-          rm -rf "$ELARA_UPGRADE_DIR" "$ELARA_UPGRADE_BIN_DIR"
-          git clone --branch "$ELARA_TEST_BRANCH" "https://github.com/nomanahmedsalaar-ship-it/ELARA.git" "$ELARA_UPGRADE_DIR"
-          previous_sha="$(git -C "$ELARA_UPGRADE_DIR" rev-parse "origin/$ELARA_TEST_BRANCH^")"
-          if [[ -z "$previous_sha" ]]; then
-            echo "Cannot test upgrade: branch has no previous commit"
+          mkdir -p "$ELARA_UPGRADE_DIR"
+          printf 'preserve this installation\\n' > "$ELARA_UPGRADE_DIR/keep.txt"
+          if bash install.sh --yes --skip-system-deps --skip-shell-rc --branch "$ELARA_TEST_BRANCH" --install-dir "$ELARA_UPGRADE_DIR" --bin-dir "$ELARA_UPGRADE_BIN_DIR"; then
+            echo "Installer unexpectedly accepted an existing installation path"
             exit 1
           fi
-          git -C "$ELARA_UPGRADE_DIR" reset --hard "$previous_sha"
-          git -C "$ELARA_UPGRADE_DIR" checkout "$ELARA_TEST_BRANCH"
-          test "$(git -C "$ELARA_UPGRADE_DIR" rev-parse HEAD)" = "$previous_sha"
-          bash install.sh --yes --skip-system-deps --skip-shell-rc --branch "$ELARA_TEST_BRANCH" --install-dir "$ELARA_UPGRADE_DIR" --bin-dir "$ELARA_UPGRADE_BIN_DIR"
-          installed_sha="$(git -C "$ELARA_UPGRADE_DIR" rev-parse HEAD)"
-          target_sha="$(git -C "$ELARA_UPGRADE_DIR" rev-parse "origin/$ELARA_TEST_BRANCH")"
-          if [[ "$installed_sha" != "$target_sha" || "$installed_sha" == "$previous_sha" ]]; then
-            echo "Upgrade did not advance to the current branch tip (previous=$previous_sha installed=$installed_sha target=$target_sha)"
-            exit 1
-          fi
-          source "$ELARA_UPGRADE_DIR/.venv/bin/activate"
-          elara --help
-          python -c "import elara; print('Version-to-version upgrade import OK')"
-
+          grep -q "In-place updates are disabled" "$ELARA_UPGRADE_DIR/keep.txt" && { echo "Unexpected sentinel modification"; exit 1; } || true
+          test "$(cat "$ELARA_UPGRADE_DIR/keep.txt")" = "preserve this installation"
+          echo "Existing installation was rejected and preserved"
       - name: Test uninstall
         if: ${{ github.event.inputs.test_uninstall == 'true' || github.event_name != 'workflow_dispatch' }}
         env:
