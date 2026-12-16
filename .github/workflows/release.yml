@@ -21,14 +21,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tag="\${GITHUB_REF_NAME}"
-          version="\${tag#v}"
-          python - "\${version}" <<'PY'
+          tag="${GITHUB_REF_NAME}"
+          version="${tag#v}"
+          python - "${version}" <<'PY'
           import pathlib
           import sys
           import tomllib
 
-          expected = sys.argv[1]
+          expected = sys.argv[1].split("-", 1)[0]
           data = tomllib.loads(pathlib.Path("pyproject.toml").read_text(encoding="utf-8"))
           actual = data["project"]["version"]
           if actual != expected:
@@ -43,12 +43,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version="\${GITHUB_REF_NAME#v}"
-          archive="elara-\${version}-source.zip"
-          git archive --format=zip --output="\${archive}" HEAD
-          test -s "\${archive}"
+          version="${GITHUB_REF_NAME#v}"
+          archive="elara-${version}-source.zip"
+          git archive --format=zip --output="${archive}" HEAD
+          test -s "${archive}"
           mkdir -p release-files
-          mv "\${archive}" release-files/
+          mv "${archive}" release-files/
           cp install.sh install.ps1 README.md release-files/
           cp docs/installation.md docs/BETA.md release-files/
           (
@@ -77,8 +77,8 @@ jobs:
       - name: Publish prerelease
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: \${{ github.ref_name }}
-          name: ELARA \${{ github.ref_name }} (Beta)
+          tag_name: ${{ github.ref_name }}
+          name: ELARA ${{ github.ref_name }} (Beta)
           prerelease: true
           generate_release_notes: true
           body_path: release-files/BETA.md
@@ -91,4 +91,4 @@ jobs:
             release-files/BETA.md
             release-files/checksums.sha256
         env:
-          GITHUB_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
