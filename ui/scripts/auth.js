@@ -135,7 +135,26 @@
         resolveReady(false);
       }
     } catch (err) {
-      showSignIn("Could not verify ELARA setup status. " + (err.message || "Please refresh and try again."));
+      const gate = createGate("Checking ELARA setup", "Your Google session is still active, but ELARA could not confirm whether the administrator has completed provider setup.");
+      const content = gate.querySelector("#elara-gate-content");
+      content.innerHTML = '<button id="elara-readiness-retry" style="' + buttonStyle + '">Retry setup check</button>';
+      gate.querySelector("#elara-gate-error").textContent = err.message || "Setup status is temporarily unavailable.";
+      content.querySelector("#elara-readiness-retry").addEventListener("click", async () => {
+        const button = content.querySelector("#elara-readiness-retry");
+        button.disabled = true;
+        button.textContent = "Checking...";
+        gate.querySelector("#elara-gate-error").textContent = "";
+        try {
+          const readiness = await api.getSetupReadiness();
+          if (readiness.ready) window.location.reload();
+          else if (readiness.role === "admin") showProviderSetup();
+          else showWaitingForAdmin();
+        } catch (retryError) {
+          gate.querySelector("#elara-gate-error").textContent = retryError.message || "Setup status is still unavailable. Please retry.";
+          button.disabled = false;
+          button.textContent = "Retry setup check";
+        }
+      });
       resolveReady(false);
     }
   }
