@@ -891,6 +891,19 @@ def register_routes(app: FastAPI) -> None:
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Guest access is disabled. Sign in with Google.",
             )
+        provider_store = getattr(request.app.state, "central_provider_store", None)
+        verified = False
+        if provider_store is not None:
+            for provider_name in provider_store.list_providers():
+                provider_config = provider_store.get_provider(provider_name) or {}
+                if provider_config.get("_elara_connection_verified") is True:
+                    verified = True
+                    break
+        if not verified:
+            raise HTTPException(
+                status_code=status.HTTP_423_LOCKED,
+                detail="Guest access is unavailable until the owner completes AI provider setup.",
+            )
         guest_id = uuid.uuid4().hex
         created_at = datetime.now(timezone.utc).isoformat()
         connection = _connect_users_db()
