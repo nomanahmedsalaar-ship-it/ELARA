@@ -346,6 +346,12 @@ def test_google_oauth_callback_creates_session_without_email_otp(monkeypatch, tm
     monkeypatch.setattr(requests, "get", fake_identity)
 
     app = FastAPI()
+    class VerifiedProviderStore:
+        def list_providers(self):
+            return ["gemini"]
+        def get_provider(self, provider):
+            return {"_elara_connection_verified": True}
+    app.state.central_provider_store = VerifiedProviderStore()
     auth.register_routes(app)
     register_google_auth_routes(app)
 
