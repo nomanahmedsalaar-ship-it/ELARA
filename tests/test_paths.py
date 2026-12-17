@@ -1,6 +1,6 @@
 """Regression tests for the shared platform path helpers."""
 
-from pathlib import Path
+from pathlib import Path, PosixPath
 
 from elara import paths
 from elara.cli.commands import config_cmd
@@ -155,6 +155,7 @@ def test_data_dir_honors_explicit_override(tmp_path, monkeypatch):
 def test_data_dir_uses_xdg_default_on_linux(tmp_path, monkeypatch):
     monkeypatch.delenv("ELARA_DATA_DIR", raising=False)
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg-data"))
+    monkeypatch.setattr(paths.Path, "__new__", Path.__new__)
     monkeypatch.setattr(paths.os, "name", "posix")
     monkeypatch.setattr(paths.sys, "platform", "linux")
 
@@ -175,6 +176,7 @@ def test_data_dir_uses_windows_local_appdata(tmp_path, monkeypatch):
     monkeypatch.delenv("ELARA_DATA_DIR", raising=False)
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "Local"))
     monkeypatch.setenv("APPDATA", str(tmp_path / "Roaming"))
+    monkeypatch.setattr(paths, "Path", PosixPath)
     monkeypatch.setattr(paths.os, "name", "nt")
 
     assert paths.get_data_dir() == tmp_path / "Local" / "ELARA"
@@ -191,6 +193,7 @@ def test_data_dir_uses_windows_fallback_when_local_appdata_missing(tmp_path, mon
 
 def test_data_dir_uses_macos_application_support(tmp_path, monkeypatch):
     monkeypatch.delenv("ELARA_DATA_DIR", raising=False)
+    monkeypatch.setattr(paths, "Path", PosixPath)
     monkeypatch.setattr(paths.os, "name", "posix")
     monkeypatch.setattr(paths.sys, "platform", "darwin")
     monkeypatch.setattr(paths.Path, "home", lambda: tmp_path)
