@@ -78,7 +78,7 @@ jobs:
           PY
       - name: Run selected pytest suite
         # Full mode intentionally has an empty explicit target list: pytest must receive tests/.
-        if: steps.selection.outputs.mode != 'docs'
+        if: steps.selection.outputs.mode == 'full' || (steps.selection.outputs.mode == 'targeted' && steps.selection.outputs.tests != '[]')
         env:
           MODE: ${{ steps.selection.outputs.mode }}
           TESTS_JSON: ${{ steps.selection.outputs.tests }}
