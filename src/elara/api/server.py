@@ -594,6 +594,15 @@ def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
     from elara.api.chat_routes import _store as conversation_store
 
     claims = get_current_user(http_request)
+    authenticated_user_id = str(claims["sub"])
+    conversation_id = request.conversation_id
+    if conversation_id and conversation_store.get(authenticated_user_id, conversation_id) is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+
+    message = request.message.strip()
+    if not message:
+        raise HTTPException(status_code=422, detail="Message must not be empty")
+
     verified_provider = any(
         (_central_provider_store.get_provider(name) or {}).get("_elara_connection_verified") is True
         for name in _central_provider_store.list_providers()
@@ -603,17 +612,8 @@ def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             status_code=423,
             detail="ELARA setup is incomplete. An administrator must verify an AI provider before chat is available.",
         )
-    authenticated_user_id = str(claims["sub"])
-    conversation_id = request.conversation_id
-    if conversation_id:
-        if conversation_store.get(authenticated_user_id, conversation_id) is None:
-            raise HTTPException(status_code=404, detail="Conversation not found")
-    else:
+    if not conversation_id:
         conversation_id = conversation_store.create(authenticated_user_id)["id"]
-
-    message = request.message.strip()
-    if not message:
-        raise HTTPException(status_code=422, detail="Message must not be empty")
     prior_messages = conversation_store.list_messages(
         authenticated_user_id, conversation_id
     ) or []
