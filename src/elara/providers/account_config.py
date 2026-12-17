@@ -62,8 +62,11 @@ class AccountProviderConfigStore:
         if name == "magnitude":
             if not str(clean.get("url", "")).strip() or not str(clean.get("model", "")).strip():
                 raise ValueError("Magnitude URL and model are required")
-        if name == "ollama" and not str(clean.get("url", "http://127.0.0.1:11434")).strip():
-            raise ValueError("Ollama URL is required")
+        if name == "ollama":
+            if not str(clean.get("url", "http://127.0.0.1:11434")).strip():
+                raise ValueError("Ollama URL is required")
+            if not str(clean.get("model", "")).strip():
+                raise ValueError("Ollama model is required")
         return clean
 
     def _create_vault(self, path: Path) -> CredentialVault:
