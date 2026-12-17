@@ -61,3 +61,9 @@ def test_auth_ui_change_selects_google_auth_regression_only():
     plan = select_tests(["ui/scripts/auth.js"])
     assert plan["mode"] == "targeted"
     assert plan["tests"] == ["tests/api/test_google_auth_routes.py"]
+
+
+def test_central_provider_route_change_selects_focused_regression():
+    plan = select_tests(["src/elara/api/central_provider_routes.py"])
+    assert plan["mode"] == "targeted"
+    assert plan["tests"] == ["tests/api/test_central_provider_routes.py"]
