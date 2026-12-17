@@ -244,11 +244,13 @@ def _get_or_create_google_user(email: str, name: str = "") -> dict[str, Any]:
             if user.get("account_status") == "pending":
                 user["account_status"] = "approved"
         else:
-            count = connection.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+            admin_count = connection.execute(
+                "SELECT COUNT(*) FROM users WHERE role='admin' AND account_status='approved'"
+            ).fetchone()[0]
             user = {
                 "email": normalized_email,
                 "password": _hash_password(secrets.token_urlsafe(48)),
-                "role": "admin" if count == 0 else "reader",
+                "role": "admin" if admin_count == 0 else "reader",
                 "name": name.strip() or normalized_email.split("@")[0],
                 "created_at": datetime.now(timezone.utc).isoformat(),
                 "account_status": "approved",
