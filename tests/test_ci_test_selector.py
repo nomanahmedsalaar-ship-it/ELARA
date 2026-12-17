@@ -81,3 +81,9 @@ def test_browser_api_client_change_selects_auth_setup_regressions():
     plan = select_tests(["ui/scripts/api.js"])
     assert plan["mode"] == "targeted"
     assert plan["tests"] == ["tests/api/test_google_auth_routes.py"]
+
+
+def test_first_run_html_change_selects_google_auth_regression():
+    plan = select_tests(["ui/index.html"])
+    assert plan["mode"] == "targeted"
+    assert plan["tests"] == ["tests/api/test_google_auth_routes.py"]
