@@ -116,7 +116,11 @@
       await api.authCheck();
     } catch (err) {
       api.setAccessToken(null);
-      showSignIn("Google sign-in is required. " + (err.message || "Please continue with Google."));
+      const authError = new URLSearchParams(window.location.search).get("auth_error");
+      const signInMessage = authError === "google_cancelled"
+        ? "Google sign-in was cancelled. You can try again whenever you're ready."
+        : "Google sign-in is required. " + (err.message || "Please continue with Google.");
+      showSignIn(signInMessage);
       resolveReady(false);
       return;
     }
