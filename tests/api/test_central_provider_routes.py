@@ -69,7 +69,8 @@ def test_central_provider_routes_are_admin_only_and_never_return_secrets(
     assert status.status_code == 200
     assert status.json() == {
         "configured_providers": ["gemini"],
-        "has_provider": True,
+        "verified_providers": [],
+        "has_provider": False,
         "secrets_exposed": False,
     }
     assert secret not in status.text
@@ -120,6 +121,9 @@ def test_provider_connection_test_requires_admin_and_saved_configuration(
     }
     assert secret not in response.text
     assert calls == [("gemini", {"api_key": secret, "model": "gemini-test"})]
+    ready = client.get("/v1/admin/provider")
+    assert ready.json()["verified_providers"] == ["gemini"]
+    assert ready.json()["has_provider"] is True
 
 
 def test_provider_connection_test_sanitizes_provider_errors(
