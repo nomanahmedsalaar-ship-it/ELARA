@@ -222,7 +222,7 @@ def test_central_provider_store_rejects_blank_user_identity(tmp_path):
     from elara.providers.account_config import CentralProviderConfigStore
 
     central = CentralProviderConfigStore(store=_store(tmp_path))
-    central.set_provider("ollama", {"url": "http://127.0.0.1:11434"})
+    central.set_provider("ollama", {"url": "http://127.0.0.1:11434", "model": "llama3.2"})
     with pytest.raises(ValueError, match="Authenticated user ID"):
         central.build_user_settings("")
 
