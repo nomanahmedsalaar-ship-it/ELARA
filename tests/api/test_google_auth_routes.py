@@ -685,3 +685,9 @@ def test_first_google_account_becomes_admin_when_only_legacy_local_admin_exists(
         connection.close()
     first_google = auth._get_or_create_google_user("first-google@example.com", "First")
     assert first_google["role"] == "admin"
+
+
+def test_dashboard_html_starts_hidden_before_authentication():
+    ui_index = Path(__file__).resolve().parents[2] / "ui" / "index.html"
+    source = ui_index.read_text(encoding="utf-8")
+    assert '<div class="app" role="application" aria-label="ELARA Command Center" hidden>' in source
