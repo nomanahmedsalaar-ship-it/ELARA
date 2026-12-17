@@ -105,7 +105,7 @@ COMMAND_REGISTRY: dict[str, dict[str, Any]] = {
             "show": {"help": "Show all config (redacted secrets)", "description": "Display all configuration with secrets redacted.", "arguments": ["--json: Output as JSON"]},
             "reset": {"help": "Reset to defaults", "description": "Reset configuration to default values.", "arguments": ["--confirm: Confirm reset without prompt"]},
             "providers": {"help": "Interactive provider setup wizard", "description": "Launch interactive wizard to configure AI providers.", "arguments": []},
-            "path": {"help": "Show config and data directories", "description": "Display the paths to config and data directories.", "arguments": []},
+            "path": {"help": "Show read-only storage path inventory", "description": "Display known ELARA config, database, runtime, WhatsApp, and credential-storage paths without reading secrets.", "arguments": ["--json: Output inventory as JSON"]},
         },
         "examples": [
             "elara config get server.port",
@@ -115,6 +115,7 @@ COMMAND_REGISTRY: dict[str, dict[str, Any]] = {
             "elara config reset --confirm",
             "elara config providers",
             "elara config path",
+            "elara config path --json",
         ],
         "arguments": [],
     },
