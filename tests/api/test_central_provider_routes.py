@@ -155,3 +155,43 @@ def test_provider_connection_test_sanitizes_provider_errors(
     assert response.status_code == 502
     assert "secret-value" not in response.text
     assert "upstream SDK" not in response.text
+
+
+
+def test_setup_readiness_waits_for_verified_provider_and_admin_setup(
+    tmp_path, monkeypatch
+):
+    store = _store(tmp_path)
+    identity = {"role": "admin"}
+    monkeypatch.setattr(
+        central_provider_routes,
+        "get_current_user",
+        lambda _request: _identity(identity["role"]),
+    )
+    app = FastAPI()
+    central_provider_routes.register_routes(app, store=store)
+    client = TestClient(app)
+
+    response = client.get("/v1/setup/readiness")
+    assert response.status_code == 200
+    assert response.json() == {
+        "ready": False,
+        "role": "admin",
+        "next_step": "configure_provider",
+        "verified_providers": [],
+        "secrets_exposed": False,
+    }
+
+    store.set_provider("gemini", {"api_key": "test-secret"})
+    identity["role"] = "reader"
+    response = client.get("/v1/setup/readiness")
+    assert response.json()["next_step"] == "waiting_for_admin"
+    assert response.json()["ready"] is False
+
+    config = store.get_provider("gemini")
+    config["_elara_connection_verified"] = True
+    store.set_provider("gemini", config)
+    response = client.get("/v1/setup/readiness")
+    assert response.json()["ready"] is True
+    assert response.json()["next_step"] == "ready"
+    assert "test-secret" not in response.text
