@@ -52,6 +52,7 @@ def test_admin_shared_provider_is_used_by_authenticated_chat(tmp_path, monkeypat
     central_store.set_provider("gemini", {
         "api_key": "central-test-provider-key",
         "model": "gemini-2.5-flash",
+        "_elara_connection_verified": True,
     })
 
     class FakeCore:
@@ -187,3 +188,47 @@ def test_authenticated_chat_runs_real_core_and_configured_provider(
         assert "real-core-member@example.com" not in core.settings.memory_path
     finally:
         server.get_user_core.cache_clear()
+
+
+
+def test_chat_is_locked_until_provider_connection_is_verified(tmp_path, monkeypatch):
+    from fastapi import HTTPException
+    import pytest
+
+    def vault_factory(path):
+        return CredentialVault(
+            vault_path=path,
+            keyring_manager=KeyringManager(
+                config_dir=tmp_path / "keyring",
+                prefer_fallback=True,
+            ),
+        )
+
+    store = AccountProviderConfigStore(
+        tmp_path / "data",
+        vault_factory=vault_factory,
+    )
+    central_store = CentralProviderConfigStore(store=store)
+    central_store.set_provider("gemini", {
+        "api_key": "configured-but-not-tested",
+        "model": "gemini-2.5-flash",
+    })
+    monkeypatch.setattr(server, "_central_provider_store", central_store)
+    monkeypatch.setattr(
+        server,
+        "get_current_user",
+        lambda _request: {"sub": "locked-member@example.com", "role": "admin"},
+    )
+    monkeypatch.setattr(
+        chat_routes,
+        "_store",
+        ConversationStore(tmp_path / "locked-conversations.db"),
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        server.chat(
+            server.ChatRequest(message="Should not reach the model"),
+            _request(),
+        )
+    assert exc.value.status_code == 423
+    assert "setup is incomplete" in exc.value.detail.lower()
