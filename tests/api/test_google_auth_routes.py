@@ -584,6 +584,15 @@ def test_google_oauth_links_existing_guest_and_preserves_guest_data_owner(tmp_pa
 
     app = FastAPI()
     auth.register_routes(app)
+
+    class VerifiedProviderStore:
+        def list_providers(self):
+            return ["gemini"]
+
+        def get_provider(self, provider_name):
+            return {"_elara_connection_verified": True}
+
+    app.state.central_provider_store = VerifiedProviderStore()
     register_google_auth_routes(app)
     client = TestClient(app, base_url="https://elara.example.test", follow_redirects=False)
 
