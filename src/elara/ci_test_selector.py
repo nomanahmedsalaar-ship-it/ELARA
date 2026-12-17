@@ -68,6 +68,8 @@ def select_tests(paths: Iterable[str]) -> dict[str, object]:
             selected.add("tests/api/test_google_auth_routes.py")
         elif path == "src/elara/api/central_provider_routes.py":
             selected.add("tests/api/test_central_provider_routes.py")
+        elif path == "src/elara/api/server.py":
+            selected.add("tests/test_central_provider_chat_e2e.py")
         elif path.startswith(("src/elara/api/", "src/elara/security/", "src/elara/tasks/")):
             selected.update(API_TESTS)
             selected.update(SECURITY_TESTS)
