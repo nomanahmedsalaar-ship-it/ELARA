@@ -310,3 +310,22 @@ def test_portable_provider_export_aborts_when_any_config_is_unreadable(tmp_path,
 
     with pytest.raises(ValueError, match="decrypt failed"):
         store.export_backup_config(owner)
+
+
+
+def test_ollama_provider_requires_model_and_accepts_valid_config(tmp_path):
+    store = _store(tmp_path)
+
+    with pytest.raises(ValueError, match="Ollama model is required"):
+        store.set_provider("member@example.com", "ollama", {
+            "url": "http://127.0.0.1:11434",
+        })
+
+    store.set_provider("member@example.com", "ollama", {
+        "url": "http://127.0.0.1:11434",
+        "model": "llama3.2",
+    })
+    assert store.get_provider("member@example.com", "ollama") == {
+        "url": "http://127.0.0.1:11434",
+        "model": "llama3.2",
+    }
