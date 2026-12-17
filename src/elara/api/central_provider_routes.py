@@ -147,9 +147,15 @@ def register_routes(
     def provider_status(request: Request) -> dict[str, Any]:
         require_admin(request)
         configured = provider_store.list_providers()
+        verified = []
+        for name in configured:
+            config = provider_store.get_provider(name) or {}
+            if config.get("_elara_connection_verified") is True:
+                verified.append(name)
         return {
             "configured_providers": configured,
-            "has_provider": bool(configured),
+            "verified_providers": verified,
+            "has_provider": bool(verified),
             "secrets_exposed": False,
         }
 
@@ -161,7 +167,9 @@ def register_routes(
     ) -> dict[str, Any]:
         require_admin(request)
         try:
-            provider_store.set_provider(provider, body.config)
+            clean_config = dict(body.config)
+            clean_config.pop("_elara_connection_verified", None)
+            provider_store.set_provider(provider, clean_config)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         return {
@@ -182,6 +190,8 @@ def register_routes(
             raise HTTPException(status_code=409, detail="Provider is not configured")
         try:
             _test_provider_connection(name, config)
+            config["_elara_connection_verified"] = True
+            provider_store.set_provider(name, config)
         except Exception as exc:
             # Provider SDK/network errors may contain URLs, request bodies or
             # credentials. Keep those details in server logs, never in API output.
