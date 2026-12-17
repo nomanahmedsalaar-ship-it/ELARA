@@ -49,8 +49,8 @@ def test_config_path_display_uses_shared_config_and_data_helpers(
     assert displayed["Config directory"] == str(config_dir)
     assert displayed["Data directory"] == str(data_dir)
     assert displayed["Config file"] == str(config_dir / "settings.json")
-    assert displayed["Database"] == str(data_dir / "data" / "elara.db")
-    assert displayed["Logs"] == str(data_dir / "logs")
+    assert displayed["Database"] == str(data_dir / "auth_users.db")
+    assert displayed["Logs"] == str(Path.home() / ".elara" / "logs")
 
 def test_whatsapp_paths_preserve_legacy_defaults(monkeypatch):
     monkeypatch.delenv("ELARA_WHATSAPP_SESSION_DB", raising=False)
