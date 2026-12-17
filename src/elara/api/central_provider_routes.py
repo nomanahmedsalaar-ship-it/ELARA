@@ -25,6 +25,45 @@ class AdminBackupCreateRequest(BaseModel):
     passphrase: str = Field(min_length=12, max_length=1024)
 
 
+def _test_provider_connection(provider: str, config: dict[str, Any]) -> None:
+    """Make one bounded real inference request; never return provider output."""
+    from dataclasses import replace
+
+    from elara.brain import BrainRequest
+    from elara.config import ElaraSettings
+    from elara.providers.freellm import FreeLLMAPIProvider
+    from elara.providers.gemini import GeminiProvider
+    from elara.providers.magnitude import MagnitudeProvider
+    from elara.providers.ollama import OllamaProvider
+
+    settings = replace(
+        ElaraSettings.from_environment(),
+        default_provider=provider,
+        ollama_url=str(config.get("url", "http://127.0.0.1:11434")),
+        ollama_timeout=20,
+        default_model=str(config.get("model", "")),
+        gemini_api_key=str(config.get("api_key", "")),
+        gemini_model=str(config.get("model", "gemini-2.5-flash")),
+        freellm_base_url=str(config.get("base_url", "")),
+        freellm_model=str(config.get("model", "")),
+        freellm_api_key=str(config.get("api_key", "")),
+        freellm_timeout=20,
+        magnitude_url=str(config.get("url", "")),
+    )
+    providers = {
+        "gemini": GeminiProvider,
+        "freellm": FreeLLMAPIProvider,
+        "magnitude": MagnitudeProvider,
+        "ollama": OllamaProvider,
+    }
+    implementation = providers[provider](settings)
+    response = implementation.generate(
+        BrainRequest(message="Reply with exactly: ELARA_CONNECTION_OK")
+    )
+    if not getattr(response, "content", "").strip():
+        raise RuntimeError("Provider returned an empty response")
+
+
 def register_routes(
     app: FastAPI,
     store: CentralProviderConfigStore | None = None,
@@ -130,6 +169,33 @@ def register_routes(
             "configured": True,
             "secrets_exposed": False,
         }
+
+    @app.post("/v1/admin/provider/{provider}/test")
+    def test_provider(provider: str, request: Request) -> dict[str, Any]:
+        require_admin(request)
+        name = str(provider or "").strip().lower()
+        try:
+            config = provider_store.get_provider(name)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if config is None:
+            raise HTTPException(status_code=409, detail="Provider is not configured")
+        try:
+            _test_provider_connection(name, config)
+        except Exception as exc:
+            # Provider SDK/network errors may contain URLs, request bodies or
+            # credentials. Keep those details in server logs, never in API output.
+            import logging
+            logging.getLogger(__name__).warning(
+                "Central provider connection test failed for %s: %s",
+                name,
+                type(exc).__name__,
+            )
+            raise HTTPException(
+                status_code=502,
+                detail="Provider connection test failed. Verify the configuration and try again.",
+            ) from exc
+        return {"provider": name, "connected": True, "secrets_exposed": False}
 
     @app.delete("/v1/admin/provider/{provider}")
     def remove_provider(provider: str, request: Request) -> dict[str, Any]:
