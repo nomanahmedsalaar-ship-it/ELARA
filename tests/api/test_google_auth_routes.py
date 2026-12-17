@@ -584,6 +584,8 @@ def test_dashboard_gate_requires_verified_provider_before_unlock():
     assert 'readiness.role === "admin"' in auth_source
     assert "showProviderSetup()" in auth_source
     assert "testCentralProvider(provider)" in auth_source
+    assert 'field("elara-model", "Model", "text", "Model name")' in auth_source
+    assert 'config = { url: value("elara-url"), model: value("elara-model") }' in auth_source
     assert '"/v1/setup/readiness"' in api_source
     assert '"/test"' in api_source
     assert 'resolveReady(false)' in auth_source
