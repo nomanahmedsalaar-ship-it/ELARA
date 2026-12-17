@@ -59,8 +59,9 @@ class AccountProviderConfigStore:
         if name == "freellm":
             if not str(clean.get("base_url", "")).strip() or not str(clean.get("model", "")).strip():
                 raise ValueError("FreeLLM base_url and model are required")
-        if name == "magnitude" and not str(clean.get("url", "")).strip():
-            raise ValueError("Magnitude URL is required")
+        if name == "magnitude":
+            if not str(clean.get("url", "")).strip() or not str(clean.get("model", "")).strip():
+                raise ValueError("Magnitude URL and model are required")
         if name == "ollama" and not str(clean.get("url", "http://127.0.0.1:11434")).strip():
             raise ValueError("Ollama URL is required")
         return clean
