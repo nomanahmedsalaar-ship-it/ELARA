@@ -185,6 +185,7 @@ def test_data_dir_uses_windows_fallback_when_local_appdata_missing(tmp_path, mon
     monkeypatch.delenv("ELARA_DATA_DIR", raising=False)
     monkeypatch.delenv("LOCALAPPDATA", raising=False)
     monkeypatch.setenv("APPDATA", str(tmp_path / "Roaming"))
+    monkeypatch.setattr(paths, "Path", PosixPath)
     monkeypatch.setattr(paths.os, "name", "nt")
 
     assert paths.get_data_dir() == tmp_path / "Roaming" / "ELARA"
