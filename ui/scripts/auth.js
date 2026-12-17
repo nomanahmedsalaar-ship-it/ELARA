@@ -73,7 +73,8 @@
           field("elara-model", "Model", "text", "Model name") +
           field("elara-api-key", "API key (if required)", "password", "API key");
       } else if (provider === "magnitude") {
-        fields.innerHTML = field("elara-url", "Magnitude URL", "url", "http://...");
+        fields.innerHTML = field("elara-url", "Magnitude URL", "url", "http://...") +
+          field("elara-model", "Model", "text", "Model name");
       } else {
         fields.innerHTML = field("elara-url", "Ollama URL", "url", "http://127.0.0.1:11434") +
           field("elara-model", "Installed model", "text", "e.g. llama3.2");
@@ -90,7 +91,7 @@
       let config = {};
       if (provider === "gemini") config = { api_key: value("elara-api-key"), model: value("elara-model") || "gemini-2.5-flash" };
       if (provider === "freellm") config = { base_url: value("elara-base-url"), model: value("elara-model"), api_key: value("elara-api-key") };
-      if (provider === "magnitude") config = { url: value("elara-url") };
+      if (provider === "magnitude") config = { url: value("elara-url"), model: value("elara-model") };
       if (provider === "ollama") config = { url: value("elara-url") || "http://127.0.0.1:11434", model: value("elara-model") };
       button.disabled = true;
       button.style.opacity = "0.65";
