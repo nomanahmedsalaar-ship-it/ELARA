@@ -142,3 +142,57 @@ def test_legacy_adapter_whatsapp_roots_follow_platform(tmp_path, monkeypatch):
     assert paths.get_adapter_whatsapp_data_dir(is_macos=True) == (
         Path.home() / "Library" / "Application Support" / ".elara" / "whatsapp"
     )
+
+
+def test_data_dir_honors_explicit_override(tmp_path, monkeypatch):
+    override = tmp_path / "explicit-data"
+    monkeypatch.setenv("ELARA_DATA_DIR", str(override))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg-data"))
+
+    assert paths.get_data_dir() == override
+
+
+def test_data_dir_uses_xdg_default_on_linux(tmp_path, monkeypatch):
+    monkeypatch.delenv("ELARA_DATA_DIR", raising=False)
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg-data"))
+    monkeypatch.setattr(paths.os, "name", "posix")
+    monkeypatch.setattr(paths.sys, "platform", "linux")
+
+    assert paths.get_data_dir() == tmp_path / "xdg-data" / "elara"
+
+
+def test_data_dir_uses_linux_home_default_without_xdg(tmp_path, monkeypatch):
+    monkeypatch.delenv("ELARA_DATA_DIR", raising=False)
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    monkeypatch.setattr(paths.os, "name", "posix")
+    monkeypatch.setattr(paths.sys, "platform", "linux")
+    monkeypatch.setattr(paths.Path, "home", lambda: tmp_path)
+
+    assert paths.get_data_dir() == tmp_path / ".local" / "share" / "elara"
+
+
+def test_data_dir_uses_windows_local_appdata(tmp_path, monkeypatch):
+    monkeypatch.delenv("ELARA_DATA_DIR", raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "Local"))
+    monkeypatch.setenv("APPDATA", str(tmp_path / "Roaming"))
+    monkeypatch.setattr(paths.os, "name", "nt")
+
+    assert paths.get_data_dir() == tmp_path / "Local" / "ELARA"
+
+
+def test_data_dir_uses_windows_fallback_when_local_appdata_missing(tmp_path, monkeypatch):
+    monkeypatch.delenv("ELARA_DATA_DIR", raising=False)
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+    monkeypatch.setenv("APPDATA", str(tmp_path / "Roaming"))
+    monkeypatch.setattr(paths.os, "name", "nt")
+
+    assert paths.get_data_dir() == tmp_path / "Roaming" / "ELARA"
+
+
+def test_data_dir_uses_macos_application_support(tmp_path, monkeypatch):
+    monkeypatch.delenv("ELARA_DATA_DIR", raising=False)
+    monkeypatch.setattr(paths.os, "name", "posix")
+    monkeypatch.setattr(paths.sys, "platform", "darwin")
+    monkeypatch.setattr(paths.Path, "home", lambda: tmp_path)
+
+    assert paths.get_data_dir() == tmp_path / "Library" / "Application Support" / "ELARA"
