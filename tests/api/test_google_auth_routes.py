@@ -590,3 +590,40 @@ def test_dashboard_gate_requires_verified_provider_before_unlock():
     assert '"/test"' in api_source
     assert 'resolveReady(false)' in auth_source
     assert 'resolveReady(true)' in auth_source
+
+
+
+def test_google_oauth_cancellation_redirects_back_to_signin(monkeypatch, tmp_path):
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_GOOGLE_CLIENT_ID", "test-client")
+    monkeypatch.setenv("ELARA_GOOGLE_REDIRECT_URI", "https://elara.example.test/v1/auth/google/callback")
+    client = _client()
+    response = client.get(
+        "/v1/auth/google/callback",
+        params={"error": "access_denied"},
+    )
+    assert response.status_code == 303
+    assert response.headers["location"] == "/ui/?auth_error=google_cancelled"
+    assert "elara_oauth_state" in response.headers.get("set-cookie", "")
+
+
+def test_first_google_account_becomes_admin_when_legacy_non_admin_users_exist(monkeypatch, tmp_path):
+    from elara.api import auth_routes as auth
+
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(auth, "_users_loaded", False)
+    monkeypatch.setattr(auth, "_users", {})
+    connection = auth._connect_users_db()
+    try:
+        connection.execute(
+            """INSERT INTO users
+               (email, password, role, name, created_at, password_change_required,
+                migrated_from_default, account_status, google_verified)
+               VALUES (?, ?, ?, ?, ?, 0, 0, 'approved', 0)""",
+            ("legacy@example.com", "hashed-placeholder", "reader", "Legacy", "2026-01-01T00:00:00+00:00"),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+    first_google = auth._get_or_create_google_user("first-google@example.com", "First")
+    assert first_google["role"] == "admin"
