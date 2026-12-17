@@ -71,6 +71,9 @@ def register_routes(
     on_change=None,
 ) -> None:
     provider_store = store or CentralProviderConfigStore()
+    # Shared with the guest bootstrap route so guest access can be gated by
+    # the same persisted provider-verification state used by setup readiness.
+    app.state.central_provider_store = provider_store
 
     def require_admin(request: Request) -> dict[str, Any]:
         claims = get_current_user(request)
