@@ -607,7 +607,7 @@ def test_google_oauth_cancellation_redirects_back_to_signin(monkeypatch, tmp_pat
     assert "elara_oauth_state" in response.headers.get("set-cookie", "")
 
 
-def test_first_google_account_becomes_admin_when_legacy_non_admin_users_exist(monkeypatch, tmp_path):
+def test_first_google_account_becomes_admin_when_only_legacy_local_admin_exists(monkeypatch, tmp_path):
     from elara.api import auth_routes as auth
 
     monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
@@ -620,7 +620,7 @@ def test_first_google_account_becomes_admin_when_legacy_non_admin_users_exist(mo
                (email, password, role, name, created_at, password_change_required,
                 migrated_from_default, account_status, google_verified)
                VALUES (?, ?, ?, ?, ?, 0, 0, 'approved', 0)""",
-            ("legacy@example.com", "hashed-placeholder", "reader", "Legacy", "2026-01-01T00:00:00+00:00"),
+            ("legacy@example.com", "hashed-placeholder", "admin", "Legacy", "2026-01-01T00:00:00+00:00"),
         )
         connection.commit()
     finally:
