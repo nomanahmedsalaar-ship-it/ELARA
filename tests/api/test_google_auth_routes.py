@@ -571,3 +571,20 @@ def test_google_oauth_links_existing_guest_and_preserves_guest_data_owner(tmp_pa
     assert current.status_code == 200
     assert current.json()["identity_type"] == "guest_linked"
     assert current.json()["email"] == "guest-owner@example.com"
+
+
+
+def test_dashboard_gate_requires_verified_provider_before_unlock():
+    auth_script = Path(__file__).resolve().parents[2] / "ui" / "scripts" / "auth.js"
+    api_script = Path(__file__).resolve().parents[2] / "ui" / "scripts" / "api.js"
+    auth_source = auth_script.read_text(encoding="utf-8")
+    api_source = api_script.read_text(encoding="utf-8")
+    assert "getSetupReadiness()" in auth_source
+    assert 'readiness.ready' in auth_source
+    assert 'readiness.role === "admin"' in auth_source
+    assert "showProviderSetup()" in auth_source
+    assert "testCentralProvider(provider)" in auth_source
+    assert '"/v1/setup/readiness"' in api_source
+    assert '"/test"' in api_source
+    assert 'resolveReady(false)' in auth_source
+    assert 'resolveReady(true)' in auth_source
