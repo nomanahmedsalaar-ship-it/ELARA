@@ -267,6 +267,7 @@ class AccountProviderConfigStore:
                 values["freellm_api_key"] = config.get("api_key", "")
             elif provider == "magnitude":
                 values["magnitude_url"] = config.get("url", "")
+                values["default_model"] = config.get("model", values["default_model"])
             elif provider == "ollama":
                 values["ollama_url"] = config.get("url", values["ollama_url"])
                 values["default_model"] = config.get("model", values["default_model"])
