@@ -215,8 +215,9 @@ def register_routes(
             raise HTTPException(status_code=409, detail="Provider is not configured")
         try:
             _test_provider_connection(name, config)
-            config["_elara_connection_verified"] = True
-            provider_store.set_provider(name, config)
+            verified_config = dict(config)
+            verified_config["_elara_connection_verified"] = True
+            provider_store.set_provider(name, verified_config)
         except Exception as exc:
             # Provider SDK/network errors may contain URLs, request bodies or
             # credentials. Keep those details in server logs, never in API output.
