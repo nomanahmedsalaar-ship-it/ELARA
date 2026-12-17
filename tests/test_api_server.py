@@ -7,6 +7,18 @@ from elara.api import server
 from elara.config import ElaraSettings
 from elara.providers import GeminiProvider, OllamaProvider
 
+
+def _enable_verified_provider(monkeypatch) -> None:
+    class VerifiedProviderStore:
+        def list_providers(self):
+            return ["gemini"]
+
+        def get_provider(self, name):
+            return {"_elara_connection_verified": True}
+
+    monkeypatch.setattr(server, "_central_provider_store", VerifiedProviderStore())
+
+
 # Three.js is the documented PlayCanvas fallback; register it before any
 # test calls server.status(), which resolves the preferred PlayCanvas
 # engine via get_default() and would otherwise raise.
@@ -110,6 +122,7 @@ def test_settings_loads_gemini_live_model(monkeypatch) -> None:
 
 
 def test_chat_returns_response(monkeypatch) -> None:
+    _enable_verified_provider(monkeypatch)
     class FakeResponse:
         content = "Hello from ELARA"
         provider = "ollama"
@@ -389,6 +402,7 @@ def test_chat_rejects_whitespace_only_message(tmp_path, monkeypatch) -> None:
 
 
 def test_chat_second_turn_receives_persisted_history(tmp_path, monkeypatch) -> None:
+    _enable_verified_provider(monkeypatch)
     from elara.api import chat_routes
     from elara.chat.repository import ConversationStore
 
@@ -469,6 +483,7 @@ def test_chat_rejects_another_users_conversation(tmp_path, monkeypatch) -> None:
 
 
 def test_chat_provider_failure_keeps_user_message_without_assistant(
+    _enable_verified_provider(monkeypatch)
     tmp_path, monkeypatch
 ) -> None:
     from fastapi import HTTPException
