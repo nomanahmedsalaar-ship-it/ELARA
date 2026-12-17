@@ -263,6 +263,7 @@ def test_google_first_admin_can_complete_provider_setup_before_readiness_unlock(
         app,
         base_url="https://elara.example.test",
         follow_redirects=False,
+        headers={"Origin": "https://elara.example.test"},
     )
 
     # A fresh browser cannot inspect setup readiness before authenticating.
