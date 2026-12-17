@@ -122,7 +122,7 @@ Ensure-WindowsDependency -CommandName "git" -PackageId "Git.Git" -DisplayName "G
 Ensure-WindowsDependency -CommandName "python" -PackageId "Python.Python.3.14" -DisplayName "Python 3.14"
 $python = Get-Command python -ErrorAction SilentlyContinue
 if (-not $python) { throw "Python 3.14 is required. Install it from https://www.python.org/downloads/ and enable Add to PATH." }
-$version = & $python.Source -c 'import sys; print("{}.{}".format(sys.version_info.major, sys.version_info.minor))'
+$version = & $python.Source -c "import sys; print(sys.version_info[0], sys.version_info[1], sep=chr(46))"
 if ($version -ne "3.14") { throw "ELARA currently requires Python 3.14; found Python $version." }
 if (-not $Yes) {
     $answer = Read-Host "Install ELARA into $InstallDir? [y/N]"
