@@ -71,6 +71,16 @@ def test_provider_config_rejects_invalid_identity_and_provider(tmp_path):
         store.set_provider("a@example.com", "gemini", {})
 
 
+def test_magnitude_provider_requires_url_and_model(tmp_path):
+    store = _store(tmp_path)
+
+    with pytest.raises(ValueError, match="Magnitude URL and model are required"):
+        store.set_provider("member@example.com", "magnitude", {"url": "http://127.0.0.1:9000"})
+
+    with pytest.raises(ValueError, match="Magnitude URL and model are required"):
+        store.set_provider("member@example.com", "magnitude", {"model": "test-model"})
+
+
 def test_provider_config_delete_is_account_scoped(tmp_path):
     store = _store(tmp_path)
     store.set_provider("a@example.com", "gemini", {"api_key": "secret-a"})
