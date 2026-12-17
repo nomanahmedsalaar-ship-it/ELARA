@@ -79,3 +79,75 @@ def test_central_provider_routes_are_admin_only_and_never_return_secrets(
     assert deleted.status_code == 200
     assert deleted.json()["deleted"] is True
     assert store.list_providers() == []
+
+
+
+def test_provider_connection_test_requires_admin_and_saved_configuration(
+    tmp_path, monkeypatch
+):
+    store = _store(tmp_path)
+    role = {"value": "reader"}
+    monkeypatch.setattr(
+        central_provider_routes,
+        "get_current_user",
+        lambda _request: _identity(role["value"]),
+    )
+    calls = []
+    monkeypatch.setattr(
+        central_provider_routes,
+        "_test_provider_connection",
+        lambda provider, config: calls.append((provider, config)),
+    )
+    app = FastAPI()
+    central_provider_routes.register_routes(app, store=store)
+    client = TestClient(app)
+
+    assert client.post("/v1/admin/provider/gemini/test").status_code == 403
+    assert calls == []
+
+    role["value"] = "admin"
+    assert client.post("/v1/admin/provider/gemini/test").status_code == 409
+    assert calls == []
+
+    secret = "never-return-this-provider-secret"
+    store.set_provider("gemini", {"api_key": secret, "model": "gemini-test"})
+    response = client.post("/v1/admin/provider/gemini/test")
+    assert response.status_code == 200
+    assert response.json() == {
+        "provider": "gemini",
+        "connected": True,
+        "secrets_exposed": False,
+    }
+    assert secret not in response.text
+    assert calls == [("gemini", {"api_key": secret, "model": "gemini-test"})]
+
+
+def test_provider_connection_test_sanitizes_provider_errors(
+    tmp_path, monkeypatch
+):
+    store = _store(tmp_path)
+    monkeypatch.setattr(
+        central_provider_routes,
+        "get_current_user",
+        lambda _request: _identity("admin"),
+    )
+    store.set_provider(
+        "gemini",
+        {"api_key": "secret-value", "model": "gemini-test"},
+    )
+
+    def fail(_provider, _config):
+        raise RuntimeError("secret-value leaked by upstream SDK")
+
+    monkeypatch.setattr(
+        central_provider_routes,
+        "_test_provider_connection",
+        fail,
+    )
+    app = FastAPI()
+    central_provider_routes.register_routes(app, store=store)
+    response = TestClient(app).post("/v1/admin/provider/gemini/test")
+
+    assert response.status_code == 502
+    assert "secret-value" not in response.text
+    assert "upstream SDK" not in response.text
