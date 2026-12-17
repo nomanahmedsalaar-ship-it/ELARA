@@ -155,7 +155,6 @@ def test_data_dir_honors_explicit_override(tmp_path, monkeypatch):
 def test_data_dir_uses_xdg_default_on_linux(tmp_path, monkeypatch):
     monkeypatch.delenv("ELARA_DATA_DIR", raising=False)
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg-data"))
-    monkeypatch.setattr(paths.Path, "__new__", Path.__new__)
     monkeypatch.setattr(paths.os, "name", "posix")
     monkeypatch.setattr(paths.sys, "platform", "linux")
 
