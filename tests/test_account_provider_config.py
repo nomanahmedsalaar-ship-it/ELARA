@@ -192,6 +192,22 @@ def test_central_provider_core_factory_creates_user_scoped_cores(tmp_path):
     assert captured[0]["settings"].memory_path != captured[1]["settings"].memory_path
 
 
+def test_central_magnitude_provider_model_is_applied_to_user_settings(tmp_path):
+    from elara.config import ElaraSettings
+    from elara.providers.account_config import CentralProviderConfigStore
+
+    central = CentralProviderConfigStore(store=_store(tmp_path))
+    central.set_provider("magnitude", {
+        "url": "http://127.0.0.1:9000",
+        "model": "magnitude-test-model",
+    })
+
+    settings = central.build_user_settings("member@example.com", ElaraSettings())
+
+    assert settings.magnitude_url == "http://127.0.0.1:9000"
+    assert settings.default_model == "magnitude-test-model"
+
+
 def test_central_provider_store_rejects_blank_user_identity(tmp_path):
     from elara.providers.account_config import CentralProviderConfigStore
 
