@@ -74,3 +74,10 @@ def test_chat_server_change_selects_readiness_e2e_regressions():
     plan = select_tests(["src/elara/api/server.py"])
     assert plan["mode"] == "targeted"
     assert plan["tests"] == ["tests/test_central_provider_chat_e2e.py"]
+
+
+
+def test_browser_api_client_change_selects_auth_setup_regressions():
+    plan = select_tests(["ui/scripts/api.js"])
+    assert plan["mode"] == "targeted"
+    assert plan["tests"] == ["tests/api/test_google_auth_routes.py"]
