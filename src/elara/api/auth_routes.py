@@ -232,21 +232,28 @@ def _get_or_create_google_user(email: str, name: str = "") -> dict[str, Any]:
             "SELECT * FROM users WHERE email = ? COLLATE NOCASE",
             (normalized_email,),
         ).fetchone()
+        admin_count = connection.execute(
+            "SELECT COUNT(*) FROM users WHERE role='admin' AND account_status='approved' AND google_verified=1"
+        ).fetchone()[0]
         if row is not None:
+            account_status = (
+                "approved" if row["account_status"] == "pending" else row["account_status"]
+            )
+            role = (
+                "admin"
+                if admin_count == 0 and account_status == "approved"
+                else row["role"]
+            )
             connection.execute(
-                "UPDATE users SET google_verified=1, "
-                "account_status=CASE WHEN account_status='pending' THEN 'approved' ELSE account_status END "
+                "UPDATE users SET google_verified=1, role=?, account_status=? "
                 "WHERE email=? COLLATE NOCASE",
-                (normalized_email,),
+                (role, account_status, normalized_email),
             )
             user = dict(row)
             user["google_verified"] = 1
-            if user.get("account_status") == "pending":
-                user["account_status"] = "approved"
+            user["role"] = role
+            user["account_status"] = account_status
         else:
-            admin_count = connection.execute(
-                "SELECT COUNT(*) FROM users WHERE role='admin' AND account_status='approved' AND google_verified=1"
-            ).fetchone()[0]
             user = {
                 "email": normalized_email,
                 "password": _hash_password(secrets.token_urlsafe(48)),
