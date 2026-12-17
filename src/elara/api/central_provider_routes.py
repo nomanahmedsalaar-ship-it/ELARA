@@ -143,6 +143,31 @@ def register_routes(
         except OSError as exc:
             raise HTTPException(status_code=500, detail="Central provider backup could not be restored") from exc
 
+    @app.get("/v1/setup/readiness")
+    def setup_readiness(request: Request) -> dict[str, Any]:
+        claims = get_current_user(request)
+        configured = provider_store.list_providers()
+        verified = []
+        for name in configured:
+            config = provider_store.get_provider(name) or {}
+            if config.get("_elara_connection_verified") is True:
+                verified.append(name)
+        ready = bool(verified)
+        role = str(claims.get("role", ""))
+        if ready:
+            next_step = "ready"
+        elif role == "admin":
+            next_step = "configure_provider"
+        else:
+            next_step = "waiting_for_admin"
+        return {
+            "ready": ready,
+            "role": role,
+            "next_step": next_step,
+            "verified_providers": verified,
+            "secrets_exposed": False,
+        }
+
     @app.get("/v1/admin/provider")
     def provider_status(request: Request) -> dict[str, Any]:
         require_admin(request)
