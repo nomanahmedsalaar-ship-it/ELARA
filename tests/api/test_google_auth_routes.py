@@ -691,3 +691,38 @@ def test_dashboard_html_starts_hidden_before_authentication():
     ui_index = Path(__file__).resolve().parents[2] / "ui" / "index.html"
     source = ui_index.read_text(encoding="utf-8")
     assert '<div class="app" role="application" aria-label="ELARA Command Center" hidden>' in source
+
+
+def test_first_google_signin_promotes_existing_reader_when_no_verified_admin(monkeypatch, tmp_path):
+    from elara.api import auth_routes as auth
+
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(auth, "_users_loaded", False)
+    monkeypatch.setattr(auth, "_users", {})
+    connection = auth._connect_users_db()
+    try:
+        connection.execute(
+            """INSERT INTO users
+               (email, password, role, name, created_at, password_change_required,
+                migrated_from_default, account_status, google_verified)
+               VALUES (?, ?, ?, ?, ?, 0, 0, 'approved', 0)""",
+            ("legacy-reader@example.com", "hashed-placeholder", "reader", "Legacy Reader",
+             "2026-01-01T00:00:00+00:00"),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    first_google = auth._get_or_create_google_user("legacy-reader@example.com", "Legacy Reader")
+
+    assert first_google["role"] == "admin"
+    assert first_google["google_verified"] == 1
+    connection = auth._connect_users_db()
+    try:
+        stored = connection.execute(
+            "SELECT role, google_verified FROM users WHERE email='legacy-reader@example.com'"
+        ).fetchone()
+    finally:
+        connection.close()
+    assert stored["role"] == "admin"
+    assert stored["google_verified"] == 1
