@@ -7,8 +7,15 @@ import json
 from pathlib import Path
 from typing import Any
 
-from elara.cli.formatters import print_json, print_key_value_pairs, print_success, print_error, print_warning, print_info, confirm
-from elara.paths import get_config_dir, get_data_dir
+from elara.cli.formatters import print_json, print_key_value_pairs, print_table, print_success, print_error, print_warning, print_info, confirm
+from elara.paths import (
+    get_config_dir,
+    get_data_dir,
+    get_runtime_dir,
+    get_runtime_log_dir,
+    get_whatsapp_media_dir,
+    get_whatsapp_session_db,
+)
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -214,15 +221,72 @@ def _run_providers(args: argparse.Namespace) -> int:
     return 0
 
 
-def _run_path(args: argparse.Namespace) -> int:
-    """Show config and data directories."""
+def _build_path_inventory() -> list[dict[str, Any]]:
+    """Describe known ELARA storage paths without reading file contents."""
     config_dir = get_config_dir()
     data_dir = get_data_dir()
+    runtime_dir = get_runtime_dir()
+    candidates = [
+        ("Configuration directory", config_dir, "directory"),
+        ("Configuration file", config_dir / "settings.json", "file"),
+        ("Persistent data directory", data_dir, "directory"),
+        ("Auth database", data_dir / "auth_users.db", "file"),
+        ("Sessions database", data_dir / "sessions.db", "file"),
+        ("Tasks database", data_dir / "tasks.db", "file"),
+        ("Runtime directory", runtime_dir, "directory"),
+        ("Server PID file", runtime_dir / "server.pid", "file"),
+        ("Runtime logs directory", get_runtime_log_dir(), "directory"),
+        ("WhatsApp session database", get_whatsapp_session_db(), "file"),
+        ("WhatsApp media directory", get_whatsapp_media_dir(), "directory"),
+        ("Credential vault", Path.home() / ".elara" / "vault" / "credentials.vault", "file"),
+        ("Fallback encrypted master key", config_dir / ".elara_master_key.enc", "file"),
+        ("Fallback master-key salt", config_dir / ".elara_master_key.salt", "file"),
+        ("Fallback machine identifier", config_dir / ".machine_id", "file"),
+        ("Legacy encrypted credentials", Path.home() / ".elara" / "vault" / "credentials.enc", "file"),
+        ("Legacy credential key", Path.home() / ".elara" / "vault" / "credentials.enc.key", "file"),
+        ("Legacy vault backups", Path.home() / ".elara" / "vault" / "backups", "directory"),
+        ("Security audit log (working-directory default)", Path.cwd() / "data" / "security_audit.log", "file"),
+    ]
+    inventory = []
+    for name, path, kind in candidates:
+        try:
+            exists = path.exists()
+            is_dir = path.is_dir() if exists else False
+            size_bytes = path.stat().st_size if exists and path.is_file() else None
+        except OSError:
+            exists = False
+            is_dir = False
+            size_bytes = None
+        inventory.append({
+            "name": name,
+            "path": str(path),
+            "kind": kind,
+            "exists": exists,
+            "is_directory": is_dir,
+            "size_bytes": size_bytes,
+        })
+    return inventory
+
+
+def _run_path(args: argparse.Namespace) -> int:
+    """Show a read-only inventory of known ELARA storage paths."""
+    config_dir = get_config_dir()
+    data_dir = get_data_dir()
+    inventory = _build_path_inventory()
+    if getattr(args, "json", False):
+        print_json({"read_only": True, "paths": inventory})
+        return 0
+
     print_key_value_pairs({
         "Config directory": str(config_dir),
         "Data directory": str(data_dir),
         "Config file": str(config_dir / "settings.json"),
-        "Database": str(data_dir / "data" / "elara.db"),
-        "Logs": str(data_dir / "logs"),
+        "Database": str(data_dir / "auth_users.db"),
+        "Logs": str(get_runtime_log_dir()),
     }, "ELARA Directories")
+    print_table(
+        ["Storage item", "Status", "Type", "Path"],
+        [[item["name"], "present" if item["exists"] else "missing", item["kind"], item["path"]] for item in inventory],
+        "ELARA Read-only Path Inventory",
+    )
     return 0
