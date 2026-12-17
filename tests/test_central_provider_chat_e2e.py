@@ -133,6 +133,7 @@ def test_authenticated_chat_runs_real_core_and_configured_provider(
     central_store.set_provider("gemini", {
         "api_key": "central-test-provider-key",
         "model": "gemini-2.5-flash",
+        "_elara_connection_verified": True,
     })
 
     monkeypatch.setattr(account_config, "get_data_dir", lambda: data_root)
