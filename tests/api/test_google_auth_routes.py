@@ -348,6 +348,15 @@ def test_google_oauth_callback_creates_session_without_email_otp(monkeypatch, tm
     app = FastAPI()
     auth.register_routes(app)
     register_google_auth_routes(app)
+
+    class VerifiedProviderStore:
+        def list_providers(self):
+            return ["gemini"]
+
+        def get_provider(self, name):
+            return {"api_key": "test-key", "_elara_connection_verified": True}
+
+    app.state.central_provider_store = VerifiedProviderStore()
     client = TestClient(app, base_url="https://elara.example.test", follow_redirects=False)
 
     def complete_google_login(email, code):
@@ -495,6 +504,27 @@ def test_guest_creation_is_disabled_by_default(monkeypatch, tmp_path):
     response = TestClient(app).post("/v1/auth/guest")
     assert response.status_code == 404
     assert response.json()["detail"] == "Guest access is disabled. Sign in with Google."
+
+
+def test_guest_creation_waits_for_verified_owner_provider(monkeypatch, tmp_path):
+    from elara.api import auth_routes as auth
+
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_GUEST_ACCESS_ENABLED", "true")
+    app = FastAPI()
+    auth.register_routes(app)
+
+    class UnverifiedProviderStore:
+        def list_providers(self):
+            return ["gemini"]
+
+        def get_provider(self, name):
+            return {"api_key": "test-key", "_elara_connection_verified": False}
+
+    app.state.central_provider_store = UnverifiedProviderStore()
+    response = TestClient(app).post("/v1/auth/guest")
+    assert response.status_code == 423
+    assert "owner completes AI provider setup" in response.json()["detail"]
 
 
 def test_google_oauth_links_existing_guest_and_preserves_guest_data_owner(tmp_path, monkeypatch):
