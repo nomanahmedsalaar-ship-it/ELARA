@@ -594,6 +594,15 @@ def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
     from elara.api.chat_routes import _store as conversation_store
 
     claims = get_current_user(http_request)
+    verified_provider = any(
+        (_central_provider_store.get_provider(name) or {}).get("_elara_connection_verified") is True
+        for name in _central_provider_store.list_providers()
+    )
+    if not verified_provider:
+        raise HTTPException(
+            status_code=423,
+            detail="ELARA setup is incomplete. An administrator must verify an AI provider before chat is available.",
+        )
     authenticated_user_id = str(claims["sub"])
     conversation_id = request.conversation_id
     if conversation_id:
