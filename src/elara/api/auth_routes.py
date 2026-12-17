@@ -885,7 +885,12 @@ def require_voice_role(request: Request) -> None:
 def register_routes(app: FastAPI) -> None:
     @app.post("/v1/auth/guest", status_code=status.HTTP_201_CREATED)
     def create_guest(request: Request, response: Response) -> dict[str, Any]:
-        """Create a durable, isolated local identity without requiring Google."""
+        """Create a guest identity only when the owner explicitly enables guest access."""
+        if os.environ.get("ELARA_GUEST_ACCESS_ENABLED", "").strip().lower() not in {"1", "true", "yes", "on"}:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Guest access is disabled. Sign in with Google.",
+            )
         guest_id = uuid.uuid4().hex
         created_at = datetime.now(timezone.utc).isoformat()
         connection = _connect_users_db()
