@@ -64,7 +64,7 @@ def select_tests(paths: Iterable[str]) -> dict[str, object]:
             selected.update(WHATSAPP_TESTS)
         elif path == "src/elara/data_migration.py":
             selected.add("tests/security/test_data_migration.py")
-        elif path == "ui/scripts/auth.js":
+        elif path in {"ui/index.html", "ui/scripts/auth.js"}:
             selected.add("tests/api/test_google_auth_routes.py")
         elif path == "ui/scripts/api.js":
             selected.add("tests/api/test_google_auth_routes.py")
