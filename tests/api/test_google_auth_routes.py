@@ -485,6 +485,18 @@ def test_dashboard_google_login_has_no_email_otp_step():
     assert 'window.location.assign("/v1/auth/google/start")' in auth_source
 
 
+def test_guest_creation_is_disabled_by_default(monkeypatch, tmp_path):
+    from elara.api import auth_routes as auth
+
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("ELARA_GUEST_ACCESS_ENABLED", raising=False)
+    app = FastAPI()
+    auth.register_routes(app)
+    response = TestClient(app).post("/v1/auth/guest")
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Guest access is disabled. Sign in with Google."
+
+
 def test_google_oauth_links_existing_guest_and_preserves_guest_data_owner(tmp_path, monkeypatch):
     import pytest
     from fastapi import HTTPException
@@ -493,6 +505,7 @@ def test_google_oauth_links_existing_guest_and_preserves_guest_data_owner(tmp_pa
     from elara.api import auth_routes as auth
 
     monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_GUEST_ACCESS_ENABLED", "true")
     monkeypatch.setenv("ELARA_JWT_SECRET", "oauth-guest-link-secret-long-enough")
     monkeypatch.setenv("ELARA_GOOGLE_CLIENT_ID", "elara-test-client")
     monkeypatch.setenv("ELARA_GOOGLE_CLIENT_SECRET", "elara-test-secret")
