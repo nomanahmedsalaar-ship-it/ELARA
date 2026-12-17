@@ -67,3 +67,10 @@ def test_central_provider_route_change_selects_focused_regression():
     plan = select_tests(["src/elara/api/central_provider_routes.py"])
     assert plan["mode"] == "targeted"
     assert plan["tests"] == ["tests/api/test_central_provider_routes.py"]
+
+
+
+def test_chat_server_change_selects_readiness_e2e_regressions():
+    plan = select_tests(["src/elara/api/server.py"])
+    assert plan["mode"] == "targeted"
+    assert plan["tests"] == ["tests/test_central_provider_chat_e2e.py"]
