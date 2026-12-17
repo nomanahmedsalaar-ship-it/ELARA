@@ -78,15 +78,15 @@ def test_dashboard_offers_google_signup_and_continue_actions():
     assert "elara-otp-form" not in source
 
 
-def test_guest_recovery_code_is_shown_in_app_and_requires_user_confirmation():
+def test_fresh_browser_requires_google_auth_and_does_not_create_guest_identity():
     auth_script = Path(__file__).resolve().parents[2] / "ui" / "scripts" / "auth.js"
     source = auth_script.read_text(encoding="utf-8")
     assert "window.prompt" not in source
-    assert 'id="elara-guest-recovery-display"' in source
-    assert 'navigator.clipboard.writeText(recoveryCode)' in source
-    assert 'id="elara-guest-recovery-saved"' in source
-    assert 'if (saved.checked) finishAuth(gate)' in source
-    assert "Retry recovery code" in source
+    assert 'id="elara-google-signup"' in source
+    assert 'id="elara-google-signin"' in source
+    assert 'window.location.assign("/v1/auth/google/start")' in source
+    assert "createGuestIdentity" not in source
+    assert "Guest access will only be available after the owner completes ELARA setup." in source
 
 
 
