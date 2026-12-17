@@ -199,3 +199,40 @@ def test_data_dir_uses_macos_application_support(tmp_path, monkeypatch):
     monkeypatch.setattr(paths.Path, "home", lambda: tmp_path)
 
     assert paths.get_data_dir() == tmp_path / "Library" / "Application Support" / "ELARA"
+
+
+def test_path_inventory_is_read_only_and_reports_storage_locations(tmp_path, monkeypatch):
+    config_dir = tmp_path / "config"
+    data_dir = tmp_path / "data"
+    runtime_dir = tmp_path / "runtime"
+    wa_session = tmp_path / "whatsapp" / "session.db"
+    wa_media = tmp_path / "whatsapp" / "media"
+    config_dir.mkdir()
+    (config_dir / "settings.json").write_text("{}")
+    data_dir.mkdir()
+    (data_dir / "auth_users.db").write_bytes(b"db")
+
+    monkeypatch.setattr(config_cmd, "get_config_dir", lambda: config_dir)
+    monkeypatch.setattr(config_cmd, "get_data_dir", lambda: data_dir)
+    monkeypatch.setattr(config_cmd, "get_runtime_dir", lambda: runtime_dir)
+    monkeypatch.setattr(config_cmd, "get_runtime_log_dir", lambda: runtime_dir / "logs")
+    monkeypatch.setattr(config_cmd, "get_whatsapp_session_db", lambda: wa_session)
+    monkeypatch.setattr(config_cmd, "get_whatsapp_media_dir", lambda: wa_media)
+    monkeypatch.setattr(config_cmd.Path, "home", lambda: tmp_path)
+    captured = {}
+    monkeypatch.setattr(config_cmd, "print_json", lambda value: captured.update(value))
+
+    class Args:
+        json = True
+
+    assert config_cmd._run_path(Args()) == 0
+    assert captured["read_only"] is True
+    paths_by_name = {item["name"]: item for item in captured["paths"]}
+    assert paths_by_name["Configuration file"]["exists"] is True
+    assert paths_by_name["Auth database"]["size_bytes"] == 2
+    assert paths_by_name["WhatsApp session database"]["exists"] is False
+    assert paths_by_name["Fallback encrypted master key"]["path"] == str(
+        config_dir / ".elara_master_key.enc"
+    )
+    assert not runtime_dir.exists()
+    assert not wa_session.exists()
