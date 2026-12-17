@@ -159,12 +159,16 @@ def register_google_auth_routes(app: FastAPI) -> None:
     @app.get("/v1/auth/google/callback")
     def google_callback(
         request: Request,
-        code: str = Query(min_length=1),
-        state: str = Query(min_length=20),
+        code: str | None = Query(default=None),
+        state: str | None = Query(default=None),
         error: str | None = None,
     ):
         if error:
-            raise HTTPException(status_code=401, detail="Google sign-in was cancelled")
+            response = RedirectResponse("/ui/?auth_error=google_cancelled", status_code=303)
+            response.delete_cookie("elara_oauth_state", path="/v1/auth/google/callback")
+            return response
+        if not code or not state or len(state) < 20:
+            raise HTTPException(status_code=400, detail="Google OAuth response is missing required parameters")
         state_hash = hashlib.sha256(state.encode()).hexdigest()
         browser_state = request.cookies.get("elara_oauth_state", "")
         if not browser_state or not hmac.compare_digest(browser_state, state_hash):
