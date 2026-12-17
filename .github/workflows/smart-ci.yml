@@ -65,13 +65,13 @@ jobs:
               plan = {"mode": "full", "tests": [], "reason": "manual full run or unavailable base SHA"}
           else:
               result = subprocess.run(
-                  [sys.executable, "-m", "elara.ci_test_selector", "--base", base, "--head", head],
+                  [sys.executable, "src/elara/ci_test_selector.py", "--base", base, "--head", head],
                   capture_output=True, text=True,
               )
               if result.returncode:
-                  plan = {"mode": "full", "tests": [], "reason": "selector failed; fail-safe"}
-              else:
-                  plan = json.loads(result.stdout)
+                  print(result.stderr, file=sys.stderr)
+                  raise SystemExit(result.returncode)
+              plan = json.loads(result.stdout)
           print("mode=" + plan["mode"])
           print("tests=" + json.dumps(plan["tests"]))
           print("reason=" + plan["reason"])
