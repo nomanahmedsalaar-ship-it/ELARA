@@ -195,6 +195,8 @@ def register_routes(
             clean_config = dict(body.config)
             clean_config.pop("_elara_connection_verified", None)
             provider_store.set_provider(provider, clean_config)
+            if on_change is not None:
+                on_change()
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         return {
@@ -238,6 +240,8 @@ def register_routes(
         require_admin(request)
         try:
             deleted = provider_store.delete_provider(provider)
+            if on_change is not None:
+                on_change()
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         return {"provider": provider.strip().lower(), "deleted": deleted}
