@@ -245,7 +245,7 @@ def _get_or_create_google_user(email: str, name: str = "") -> dict[str, Any]:
                 user["account_status"] = "approved"
         else:
             admin_count = connection.execute(
-                "SELECT COUNT(*) FROM users WHERE role='admin' AND account_status='approved'"
+                "SELECT COUNT(*) FROM users WHERE role='admin' AND account_status='approved' AND google_verified=1"
             ).fetchone()[0]
             user = {
                 "email": normalized_email,
