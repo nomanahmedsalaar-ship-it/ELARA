@@ -124,3 +124,8 @@ Format 3 member archives include a dedicated encrypted `chat-data.json` member. 
 Focused regression coverage checks that Alice's archive contains only Alice's conversations, that her transcript is restored with order intact, and that Bob's conversation remains absent; another test injects an ID collision and verifies the account directory is not published. CI is pending for this implementation. API-level backup/restore coverage and real second-machine acceptance remain outstanding.
 
 Older format 1/2 archives remain readable and restore without chat history because those formats did not contain it. Provider-only archives remain separate and never contain member conversations.
+
+
+## Backup inventory chat metadata
+
+The authenticated account backup inventory now reports `conversations`, `messages`, and `chat_bytes` alongside account-file metadata. Counts and byte totals are queried with an owner filter against the shared conversation database, so a member's inventory never includes another member's chat rows. `chat_bytes` is the UTF-8 byte total of stored conversation titles/timestamps and message roles/content/timestamps; it excludes SQLite indexes, database pages, and archive serialization overhead. Chat-only accounts are included even when they have no per-account files. Inventory returns metadata only and never transcript contents. Focused unit and authenticated API tests cover owner isolation and the chat-only case; CI verification is pending.
