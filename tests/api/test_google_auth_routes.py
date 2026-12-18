@@ -748,3 +748,28 @@ def test_main_dashboard_initialization_waits_for_auth_readiness():
     guard_position = init_source.index("if (!authenticated) return;")
     for protected_startup in ("Settings.load();", "connectWS();", 'navigate("dashboard");'):
         assert init_source.index(protected_startup) > guard_position
+
+
+def test_first_admin_ui_requires_provider_save_and_real_test_before_unlock():
+    auth_script = Path(__file__).resolve().parents[2] / "ui" / "scripts" / "auth.js"
+    source = auth_script.read_text(encoding="utf-8")
+    setup = source.split("function showProviderSetup()", 1)[1].split("async function init()", 1)[0]
+
+    for provider in ("gemini", "freellm", "magnitude", "ollama"):
+        assert f'<option value="{provider}">' in setup
+
+    save_at = setup.index("await api.saveCentralProvider(provider, config)")
+    test_at = setup.index("await api.testCentralProvider(provider)")
+    reload_at = setup.index("window.location.reload()")
+    assert save_at < test_at < reload_at
+    assert "Connection verified. Opening ELARA..." in setup
+
+
+def test_auth_ui_only_unhides_dashboard_after_server_reports_ready():
+    auth_script = Path(__file__).resolve().parents[2] / "ui" / "scripts" / "auth.js"
+    source = auth_script.read_text(encoding="utf-8")
+    ready_branch = source.split("if (readiness.ready)", 1)[1].split("} else if (readiness.role === \"admin\")", 1)[0]
+
+    assert 'if (app) app.hidden = false;' in ready_branch
+    assert "showProviderSetup();" in source
+    assert "showWaitingForAdmin();" in source
