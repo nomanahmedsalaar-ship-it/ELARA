@@ -413,8 +413,8 @@ def test_inventory_includes_owner_scoped_chat_counts_without_account_files(tmp_p
 
     inventory = AccountBackupManager(tmp_path).inventory(owner)
     expected_chat_bytes = sum(len(value.encode("utf-8")) for value in (
-        "Private title", first["created_at"], first["updated_at"],
-        "Empty conversation", second["created_at"], second["updated_at"],
+        first["id"], "Private title", first["created_at"], first["updated_at"],
+        second["id"], "Empty conversation", second["created_at"], second["updated_at"],
         "user", "hello 🌾", first_user["created_at"],
         "assistant", "reply", first_assistant["created_at"],
     ))
