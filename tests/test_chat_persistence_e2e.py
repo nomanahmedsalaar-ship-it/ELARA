@@ -81,3 +81,30 @@ def test_chat_history_survives_store_recreation_and_is_reused(tmp_path, monkeypa
         ("user", "What did I say?"),
         ("assistant", "reply to: What did I say?"),
     ]
+
+
+def test_chat_store_uses_persistent_data_dir_and_survives_reopen(tmp_path, monkeypatch):
+    """The default store must persist under ELARA_DATA_DIR across store recreation."""
+    data_dir = tmp_path / "elara-data"
+    monkeypatch.setenv("ELARA_DATA_DIR", str(data_dir))
+
+    first_store = ConversationStore()
+    assert first_store.db_path == data_dir / "conversations.db"
+
+    conversation = first_store.create("member@example.com", "Persistent chat")
+    first_store.append_message(
+        "member@example.com",
+        conversation["id"],
+        "user",
+        "Keep this after restart",
+    )
+
+    reopened_store = ConversationStore()
+    assert reopened_store.db_path == data_dir / "conversations.db"
+    assert reopened_store.get("member@example.com", conversation["id"]) is not None
+    messages = reopened_store.list_messages(
+        "member@example.com", conversation["id"]
+    )
+    assert [(message["role"], message["content"]) for message in messages] == [
+        ("user", "Keep this after restart")
+    ]
