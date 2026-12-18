@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
+import stat
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -24,8 +26,29 @@ class ConversationStore:
 
     def __init__(self, db_path: str | Path | None = None) -> None:
         self.db_path = Path(db_path) if db_path is not None else get_data_dir() / "conversations.db"
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.db_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self._prepare_database_file()
         self._init_schema()
+
+    def _prepare_database_file(self) -> None:
+        """Create the database without following a final-component symlink.
+
+        On POSIX, the database contains private chat transcripts, so keep it
+        owner-only even when the process umask is permissive or an older file
+        was created with broader permissions.
+        """
+        if self.db_path.is_symlink():
+            raise RuntimeError("Conversation database path cannot be a symlink")
+        flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(self.db_path, flags, 0o600)
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                raise RuntimeError("Conversation database must be a regular, unlinked file")
+            if os.name != "nt":
+                os.fchmod(fd, 0o600)
+        finally:
+            os.close(fd)
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
