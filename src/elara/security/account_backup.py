@@ -113,17 +113,30 @@ class AccountBackupManager:
         )
 
     def inventory(self, account_id: str) -> dict:
-        """Return a metadata-only inventory; never returns file contents."""
+        """Return metadata-only inventory, including owner-scoped chat counts."""
         self._check_users_root()
         directory = self.account_path(account_id)
         if directory.is_symlink():
             raise AccountBackupError("Account data directory cannot be a symlink")
+
+        chat_inventory = {"conversations": 0, "messages": 0, "chat_bytes": 0}
+        chat_db = self.root / "conversations.db"
+        if chat_db.is_symlink():
+            raise AccountBackupError("Conversation database cannot be a symlink")
+        if chat_db.is_file():
+            try:
+                from elara.chat.repository import ConversationStore
+                chat_inventory = ConversationStore(chat_db).owner_inventory(account_id)
+            except Exception as exc:
+                raise AccountBackupError("Chat inventory could not be read safely") from exc
+
         if not directory.exists():
             return {
                 "account_key": account_directory_key(account_id),
                 "files": 0,
                 "bytes": 0,
                 "providers": [],
+                **chat_inventory,
                 "whatsapp_repair_required": False,
                 "google_drive_reconnect_required": False,
             }
@@ -152,10 +165,10 @@ class AccountBackupManager:
             "files": files,
             "bytes": total,
             "providers": providers,
+            **chat_inventory,
             "whatsapp_repair_required": whatsapp_repair_required,
             "google_drive_reconnect_required": (directory / "google_drive.vault").exists(),
         }
-
     def create_backup(
         self,
         account_id: str,
