@@ -63,10 +63,19 @@ def _resolve_allowed(host: str, port: int, family: int, socktype: int, proto: in
                 parsed = parsed.ipv4_mapped
         except ValueError as exc:
             raise URLError("Provider endpoint resolved to an invalid address") from exc
-        # Private and loopback destinations are intentionally allowed for
-        # self-hosted deployments. Link-local includes cloud metadata ranges.
-        if not (parsed.is_global or parsed.is_private or parsed.is_loopback):
+        # Reject special-purpose ranges explicitly. Python's ipaddress
+        # classifies some of these (notably link-local and unspecified IPv4)
+        # as private, so checking only is_private would admit metadata IPs.
+        if (
+            parsed.is_link_local
+            or parsed.is_multicast
+            or parsed.is_unspecified
+            or parsed.is_reserved
+            or not (parsed.is_global or parsed.is_private or parsed.is_loopback)
+        ):
             raise URLError("Provider endpoint resolved to a prohibited address")
+        # Private and loopback destinations are intentionally allowed for
+        # self-hosted deployments, but link-local metadata destinations are not.
         checked.append((record, address))
     return checked
 
