@@ -1,0 +1,47 @@
+name: First-Run Browser Tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "ui/scripts/auth.js"
+      - "ui/scripts/api.js"
+      - "ui/index.html"
+      - "tests/ui/**"
+      - ".github/workflows/first-run-browser.yml"
+  push:
+    branches: [main]
+    paths:
+      - "ui/scripts/auth.js"
+      - "ui/scripts/api.js"
+      - "ui/index.html"
+      - "tests/ui/**"
+      - ".github/workflows/first-run-browser.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: first-run-browser-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  chromium-first-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - name: Install browser test tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pytest playwright
+          python -m playwright install --with-deps chromium
+      - name: Test first-run browser gates
+        env:
+          PYTHONPATH: src
+        run: python -m pytest -q tests/ui/test_first_run_browser.py
