@@ -114,3 +114,15 @@ def test_database_path_rejects_hard_link(tmp_path):
         ConversationStore(linked)
 
     assert target.read_bytes() == b""
+
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX directory mode bits are not enforced on Windows")
+def test_default_chat_data_directory_is_private(tmp_path, monkeypatch):
+    data_dir = tmp_path / "elara-data"
+    data_dir.mkdir(mode=0o755)
+    monkeypatch.setenv("ELARA_DATA_DIR", str(data_dir))
+
+    ConversationStore()
+
+    assert stat.S_IMODE(data_dir.stat().st_mode) == 0o700
