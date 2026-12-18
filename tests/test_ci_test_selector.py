@@ -60,7 +60,7 @@ def test_data_migration_change_selects_its_security_regressions():
 def test_auth_ui_change_selects_google_auth_regression_only():
     plan = select_tests(["ui/scripts/auth.js"])
     assert plan["mode"] == "targeted"
-    assert plan["tests"] == ["tests/api/test_google_auth_routes.py"]
+    assert plan["tests"] == ["tests/api/test_google_auth_routes.py", "tests/ui/test_first_run_browser.py"]
 
 
 def test_central_provider_route_change_selects_focused_regression():
@@ -80,16 +80,16 @@ def test_chat_server_change_selects_readiness_e2e_regressions():
 def test_browser_api_client_change_selects_auth_setup_regressions():
     plan = select_tests(["ui/scripts/api.js"])
     assert plan["mode"] == "targeted"
-    assert plan["tests"] == ["tests/api/test_google_auth_routes.py"]
+    assert plan["tests"] == ["tests/api/test_google_auth_routes.py", "tests/ui/test_first_run_browser.py"]
 
 
 def test_first_run_html_change_selects_google_auth_regression():
     plan = select_tests(["ui/index.html"])
     assert plan["mode"] == "targeted"
-    assert plan["tests"] == ["tests/api/test_google_auth_routes.py"]
+    assert plan["tests"] == ["tests/api/test_google_auth_routes.py", "tests/ui/test_first_run_browser.py"]
 
 
 def test_main_ui_change_selects_google_auth_regressions():
     plan = select_tests(["ui/scripts/main.js"])
     assert plan["mode"] == "targeted"
-    assert plan["tests"] == ["tests/api/test_google_auth_routes.py"]
+    assert plan["tests"] == ["tests/api/test_google_auth_routes.py", "tests/ui/test_first_run_browser.py"]
