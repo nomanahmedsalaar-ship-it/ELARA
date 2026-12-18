@@ -235,6 +235,13 @@ def _get_or_create_google_user(email: str, name: str = "") -> dict[str, Any]:
         admin_count = connection.execute(
             "SELECT COUNT(*) FROM users WHERE role='admin' AND account_status='approved' AND google_verified=1"
         ).fetchone()[0]
+        if admin_count == 0:
+            # The first verified Google account is the sole bootstrap admin.
+            # Do not leave legacy password-only administrators privileged.
+            connection.execute(
+                "UPDATE users SET role='reader' "
+                "WHERE role='admin' AND account_status='approved' AND google_verified=0"
+            )
         if row is not None:
             account_status = (
                 "approved" if row["account_status"] == "pending" else row["account_status"]
