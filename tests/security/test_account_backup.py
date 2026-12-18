@@ -83,6 +83,9 @@ def test_inventory_exposes_metadata_only(tmp_path):
         "files": 1,
         "bytes": len("not returned"),
         "providers": [],
+        "conversations": 0,
+        "messages": 0,
+        "chat_bytes": 0,
         "whatsapp_repair_required": False,
         "google_drive_reconnect_required": False,
     }
@@ -393,3 +396,30 @@ def test_chat_backup_restore_collision_does_not_publish_account_directory(tmp_pa
     assert not target.account_path(owner).exists()
     assert len(target_chat.list_for_owner(owner)) == 1
     assert len(target_chat.list_for_owner("bob@example.com")) == 1
+
+
+def test_inventory_includes_owner_scoped_chat_counts_without_account_files(tmp_path):
+    from elara.chat.repository import ConversationStore
+
+    owner = "alice@example.com"
+    chat = ConversationStore(tmp_path / "conversations.db")
+    first = chat.create(owner, "Private title")
+    first_user = chat.append_message(owner, first["id"], "user", "hello 🌾")
+    first_assistant = chat.append_message(owner, first["id"], "assistant", "reply")
+    first = chat.get(owner, first["id"])
+    second = chat.create(owner, "Empty conversation")
+    other = chat.create("bob@example.com", "Bob private")
+    chat.append_message("bob@example.com", other["id"], "user", "not Alice data")
+
+    inventory = AccountBackupManager(tmp_path).inventory(owner)
+    expected_chat_bytes = sum(len(value.encode("utf-8")) for value in (
+        "Private title", first["created_at"], first["updated_at"],
+        "Empty conversation", second["created_at"], second["updated_at"],
+        "user", "hello 🌾", first_user["created_at"],
+        "assistant", "reply", first_assistant["created_at"],
+    ))
+    assert inventory["files"] == 0
+    assert inventory["conversations"] == 2
+    assert inventory["messages"] == 2
+    assert inventory["chat_bytes"] == expected_chat_bytes
+    assert "not Alice data" not in str(inventory)
