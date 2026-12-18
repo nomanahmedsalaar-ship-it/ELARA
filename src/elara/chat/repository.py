@@ -223,6 +223,7 @@ class ConversationStore:
             "messages": int(message_stats[0]),
             "chat_bytes": int(conversation_bytes + message_stats[1]),
         }
+
     def export_owner_backup(self, owner_id: str) -> dict:
         """Export every conversation and message owned by one authenticated identity."""
         owner_id = self._require_owner(owner_id)
