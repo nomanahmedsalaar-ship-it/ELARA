@@ -25,8 +25,13 @@ class ConversationStore:
     """SQLite store whose public operations always require an authenticated owner."""
 
     def __init__(self, db_path: str | Path | None = None) -> None:
+        uses_default_data_dir = db_path is None
         self.db_path = Path(db_path) if db_path is not None else get_data_dir() / "conversations.db"
         self.db_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if uses_default_data_dir and os.name != "nt":
+            if self.db_path.parent.is_symlink():
+                raise RuntimeError("ELARA data directory cannot be a symlink for chat storage")
+            os.chmod(self.db_path.parent, 0o700)
         self._prepare_database_file()
         self._init_schema()
 
