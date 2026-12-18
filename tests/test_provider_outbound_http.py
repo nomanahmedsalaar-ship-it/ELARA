@@ -105,3 +105,34 @@ def test_redirect_rejects_non_http_schemes_before_following() -> None:
             {},
             "file:///etc/passwd",
         )
+
+
+def test_redirect_rejects_cross_origin_destination_and_credentials_leak():
+    handler = outbound_http._ValidatedRedirectHandler()
+    request = Request(
+        "https://api.example.test/v1/chat/completions",
+        headers={"Authorization": "Bearer secret"},
+    )
+    with pytest.raises(URLError, match="Cross-origin provider redirects"):
+        handler.redirect_request(
+            request,
+            None,
+            302,
+            "Found",
+            {},
+            "https://attacker.example.test/collect",
+        )
+
+
+def test_redirect_allows_same_origin_path_change():
+    handler = outbound_http._ValidatedRedirectHandler()
+    request = Request("https://api.example.test/v1/chat/completions")
+    redirected = handler.redirect_request(
+        request,
+        None,
+        302,
+        "Found",
+        {},
+        "https://api.example.test/v1/region",
+    )
+    assert redirected.full_url == "https://api.example.test/v1/region"
