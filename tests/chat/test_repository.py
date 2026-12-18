@@ -100,3 +100,17 @@ def test_database_path_rejects_symlink(tmp_path):
         ConversationStore(link)
 
     assert target.read_bytes() == b""
+
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX hard-link semantics differ on Windows")
+def test_database_path_rejects_hard_link(tmp_path):
+    target = tmp_path / "real.db"
+    target.write_bytes(b"")
+    linked = tmp_path / "chat.db"
+    os.link(target, linked)
+
+    with pytest.raises(RuntimeError, match="regular, unlinked file"):
+        ConversationStore(linked)
+
+    assert target.read_bytes() == b""
