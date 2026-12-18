@@ -26,6 +26,7 @@ CORE_TESTS = [
     "tests/test_provider_factory.py",
     "tests/test_sessions.py",
     "tests/test_account_provider_config.py",
+    "tests/test_provider_outbound_http.py",
     "tests/test_cli_lifecycle.py",
 ]
 SECURITY_TESTS = [
