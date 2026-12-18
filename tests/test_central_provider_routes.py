@@ -14,6 +14,8 @@ class FakeStore:
         return sorted(self.configured)
     def set_provider(self, provider, config):
         self.configured[provider] = dict(config)
+    def get_provider(self, provider):
+        return dict(self.configured[provider]) if provider in self.configured else None
     def delete_provider(self, provider):
         return self.configured.pop(provider, None) is not None
 
@@ -76,7 +78,8 @@ def test_admin_can_configure_shared_provider_without_secret_readback(monkeypatch
     assert status.status_code == 200
     assert status.json() == {
         "configured_providers": ["gemini"],
-        "has_provider": True,
+        "verified_providers": [],
+        "has_provider": False,
         "secrets_exposed": False,
     }
     assert "top-secret" not in status.text

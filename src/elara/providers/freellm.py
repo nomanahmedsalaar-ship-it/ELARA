@@ -1,7 +1,9 @@
 import asyncio
 import json
 from typing import AsyncIterator
-from urllib.request import Request, urlopen
+from urllib.request import Request
+
+from elara.providers.outbound_http import urlopen
 
 from elara.brain import BrainProvider, BrainRequest, BrainResponse
 from elara.config import ElaraSettings

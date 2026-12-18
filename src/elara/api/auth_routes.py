@@ -232,23 +232,39 @@ def _get_or_create_google_user(email: str, name: str = "") -> dict[str, Any]:
             "SELECT * FROM users WHERE email = ? COLLATE NOCASE",
             (normalized_email,),
         ).fetchone()
-        if row is not None:
+        admin_count = connection.execute(
+            "SELECT COUNT(*) FROM users WHERE role='admin' AND account_status='approved' AND google_verified=1"
+        ).fetchone()[0]
+        if admin_count == 0:
+            # The first verified Google account is the sole bootstrap admin.
+            # Do not leave legacy password-only administrators privileged.
             connection.execute(
-                "UPDATE users SET google_verified=1, "
-                "account_status=CASE WHEN account_status='pending' THEN 'approved' ELSE account_status END "
+                "UPDATE users SET role='reader' "
+                "WHERE role='admin' AND account_status='approved' AND google_verified=0"
+            )
+        if row is not None:
+            account_status = (
+                "approved" if row["account_status"] == "pending" else row["account_status"]
+            )
+            role = (
+                "admin"
+                if admin_count == 0 and account_status == "approved"
+                else row["role"]
+            )
+            connection.execute(
+                "UPDATE users SET google_verified=1, role=?, account_status=? "
                 "WHERE email=? COLLATE NOCASE",
-                (normalized_email,),
+                (role, account_status, normalized_email),
             )
             user = dict(row)
             user["google_verified"] = 1
-            if user.get("account_status") == "pending":
-                user["account_status"] = "approved"
+            user["role"] = role
+            user["account_status"] = account_status
         else:
-            count = connection.execute("SELECT COUNT(*) FROM users").fetchone()[0]
             user = {
                 "email": normalized_email,
                 "password": _hash_password(secrets.token_urlsafe(48)),
-                "role": "admin" if count == 0 else "reader",
+                "role": "admin" if admin_count == 0 else "reader",
                 "name": name.strip() or normalized_email.split("@")[0],
                 "created_at": datetime.now(timezone.utc).isoformat(),
                 "account_status": "approved",
@@ -883,7 +899,25 @@ def require_voice_role(request: Request) -> None:
 def register_routes(app: FastAPI) -> None:
     @app.post("/v1/auth/guest", status_code=status.HTTP_201_CREATED)
     def create_guest(request: Request, response: Response) -> dict[str, Any]:
-        """Create a durable, isolated local identity without requiring Google."""
+        """Create a guest identity only when the owner explicitly enables guest access."""
+        if os.environ.get("ELARA_GUEST_ACCESS_ENABLED", "").strip().lower() not in {"1", "true", "yes", "on"}:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Guest access is disabled. Sign in with Google.",
+            )
+        provider_store = getattr(request.app.state, "central_provider_store", None)
+        verified = False
+        if provider_store is not None:
+            for provider_name in provider_store.list_providers():
+                provider_config = provider_store.get_provider(provider_name) or {}
+                if provider_config.get("_elara_connection_verified") is True:
+                    verified = True
+                    break
+        if not verified:
+            raise HTTPException(
+                status_code=status.HTTP_423_LOCKED,
+                detail="Guest access is unavailable until the owner completes AI provider setup.",
+            )
         guest_id = uuid.uuid4().hex
         created_at = datetime.now(timezone.utc).isoformat()
         connection = _connect_users_db()
@@ -1023,6 +1057,15 @@ def register_routes(app: FastAPI) -> None:
                 admin_authorized = claims.get("role") == "admin"
             except HTTPException:
                 admin_authorized = False
+
+        # The first account must be created only through the verified Google
+        # OAuth callback. Public password registration would otherwise let an
+        # unauthenticated caller claim the initial administrator role.
+        if not admin_authorized:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Registration requires existing admin authorization. The first administrator must sign in with Google.",
+            )
 
         connection = _connect_users_db()
         try:

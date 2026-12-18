@@ -12,12 +12,25 @@ from elara.api import auth_routes, google_auth_routes
 
 def _client() -> TestClient:
     app = FastAPI()
+    app.state.central_provider_store = _verified_provider_store()
     auth_routes.register_routes(app)
     return TestClient(app)
 
 
+def _verified_provider_store():
+    class VerifiedProviderStore:
+        def list_providers(self):
+            return ["gemini"]
+
+        def get_provider(self, name):
+            return {"_elara_connection_verified": True}
+
+    return VerifiedProviderStore()
+
+
 def test_guest_can_start_without_google_and_identity_survives_request_restart(tmp_path, monkeypatch):
     monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_GUEST_ACCESS_ENABLED", "true")
     monkeypatch.setenv("ELARA_JWT_SECRET", "test-guest-secret-that-is-long-enough")
     client = _client()
 
@@ -47,6 +60,7 @@ def test_guest_can_start_without_google_and_identity_survives_request_restart(tm
 
 def test_guest_sessions_are_separate_and_unknown_guest_tokens_are_rejected(tmp_path, monkeypatch):
     monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_GUEST_ACCESS_ENABLED", "true")
     monkeypatch.setenv("ELARA_JWT_SECRET", "test-guest-secret-that-is-long-enough")
     first = _client()
     second = _client()
@@ -105,6 +119,7 @@ def test_google_otp_links_guest_without_changing_data_owner_id(tmp_path, monkeyp
     from elara.security.account_backup import AccountBackupManager
 
     monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_GUEST_ACCESS_ENABLED", "true")
     monkeypatch.setenv("ELARA_JWT_SECRET", "test-guest-link-secret-that-is-long-enough")
     monkeypatch.setattr(auth_routes, "_users_loaded", False)
     monkeypatch.setattr(auth_routes, "_users", {})
@@ -112,6 +127,7 @@ def test_google_otp_links_guest_without_changing_data_owner_id(tmp_path, monkeyp
     assert google_user["account_status"] == "approved"
 
     app = FastAPI()
+    app.state.central_provider_store = _verified_provider_store()
     auth_routes.register_routes(app)
     google_auth_routes.register_google_auth_routes(app)
     client = TestClient(app)
@@ -178,12 +194,14 @@ def test_google_otp_links_guest_without_changing_data_owner_id(tmp_path, monkeyp
 
 def test_one_google_account_cannot_be_linked_to_two_guest_identities(tmp_path, monkeypatch):
     monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_GUEST_ACCESS_ENABLED", "true")
     monkeypatch.setenv("ELARA_JWT_SECRET", "test-guest-link-secret-that-is-long-enough")
     monkeypatch.setattr(auth_routes, "_users_loaded", False)
     monkeypatch.setattr(auth_routes, "_users", {})
     auth_routes._get_or_create_google_user("owner@example.com", "Owner")
 
     app = FastAPI()
+    app.state.central_provider_store = _verified_provider_store()
     auth_routes.register_routes(app)
     google_auth_routes.register_google_auth_routes(app)
     first = TestClient(app)
@@ -209,6 +227,7 @@ def test_one_google_account_cannot_be_linked_to_two_guest_identities(tmp_path, m
 
 def test_guest_recovery_code_restores_same_identity_once_and_revokes_old_session(tmp_path, monkeypatch):
     monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_GUEST_ACCESS_ENABLED", "true")
     monkeypatch.setenv("ELARA_JWT_SECRET", "test-guest-recovery-secret-that-is-long-enough")
     app = _client().app
     client = TestClient(app)
@@ -262,6 +281,7 @@ def test_guest_recovery_code_restores_same_identity_once_and_revokes_old_session
 
 def test_guest_recovery_code_rotation_invalidates_previous_code(tmp_path, monkeypatch):
     monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_GUEST_ACCESS_ENABLED", "true")
     monkeypatch.setenv("ELARA_JWT_SECRET", "test-guest-recovery-secret-that-is-long-enough")
     client = TestClient(_client().app)
     assert client.post("/v1/auth/guest").status_code == 201
@@ -286,11 +306,13 @@ def test_guest_recovery_code_rotation_invalidates_previous_code(tmp_path, monkey
 
 def test_linked_google_guest_cannot_create_guest_recovery_code(tmp_path, monkeypatch):
     monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_GUEST_ACCESS_ENABLED", "true")
     monkeypatch.setenv("ELARA_JWT_SECRET", "test-guest-recovery-secret-that-is-long-enough")
     monkeypatch.setattr(auth_routes, "_users_loaded", False)
     monkeypatch.setattr(auth_routes, "_users", {})
     auth_routes._get_or_create_google_user("linked@example.com", "Linked")
     app = FastAPI()
+    app.state.central_provider_store = _verified_provider_store()
     auth_routes.register_routes(app)
     google_auth_routes.register_google_auth_routes(app)
     client = TestClient(app)
