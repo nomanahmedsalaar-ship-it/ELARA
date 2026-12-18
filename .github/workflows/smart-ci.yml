@@ -2,7 +2,11 @@ name: Smart CI Tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, fix/first-run-google-onboarding]
+    paths:
+      - 'src/elara/chat/**'
+      - 'tests/chat/**'
+      - 'tests/test_chat_persistence_e2e.py'
   pull_request:
     branches: [main]
   workflow_dispatch:
