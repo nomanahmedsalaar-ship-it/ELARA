@@ -366,6 +366,8 @@ class AccountBackupManager:
                         not isinstance(chat_data, dict)
                         or chat_data.get("version") != 1
                         or not isinstance(chat_data.get("conversations"), list)
+                        or not isinstance(manifest.get("chat_conversations"), int)
+                        or isinstance(manifest.get("chat_conversations"), bool)
                         or len(chat_data["conversations"]) != manifest.get("chat_conversations")
                     ):
                         raise AccountBackupError("Chat backup manifest is inconsistent")
