@@ -24,6 +24,12 @@ from urllib.request import (
 )
 
 _DEFAULT_TIMEOUT = 180
+_ALLOWED_PRIVATE_NETWORKS = (
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.168.0.0/16"),
+    ipaddress.ip_network("fc00::/7"),
+)
 
 
 def validate_endpoint_url(url: str) -> None:
@@ -66,16 +72,21 @@ def _resolve_allowed(host: str, port: int, family: int, socktype: int, proto: in
         # Reject special-purpose ranges explicitly. Python's ipaddress
         # classifies some of these (notably link-local and unspecified IPv4)
         # as private, so checking only is_private would admit metadata IPs.
+        is_allowed_private = any(
+            parsed.version == network.version and parsed in network
+            for network in _ALLOWED_PRIVATE_NETWORKS
+        )
         if (
             parsed.is_link_local
             or parsed.is_multicast
             or parsed.is_unspecified
             or parsed.is_reserved
-            or not (parsed.is_global or parsed.is_private or parsed.is_loopback)
+            or not (parsed.is_global or parsed.is_loopback or is_allowed_private)
         ):
             raise URLError("Provider endpoint resolved to a prohibited address")
-        # Private and loopback destinations are intentionally allowed for
-        # self-hosted deployments, but link-local metadata destinations are not.
+        # Only RFC1918 IPv4 and IPv6 ULA private ranges are allowed. Other
+        # special-purpose/non-global ranges (including metadata/link-local)
+        # are rejected; loopback remains available for local model services.
         checked.append((record, address))
     return checked
 
