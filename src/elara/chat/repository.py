@@ -211,6 +211,7 @@ class ConversationStore:
             ).fetchone()
             conversation_bytes = conn.execute(
                 """SELECT COALESCE(SUM(
+                       length(CAST(id AS BLOB)) +
                        length(CAST(title AS BLOB)) +
                        length(CAST(created_at AS BLOB)) +
                        length(CAST(updated_at AS BLOB))
