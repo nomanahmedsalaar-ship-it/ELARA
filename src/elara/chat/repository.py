@@ -196,6 +196,9 @@ class ConversationStore:
         """Export every conversation and message owned by one authenticated identity."""
         owner_id = self._require_owner(owner_id)
         with self._connect() as conn:
+            # Keep parent rows and their message snapshots consistent while
+            # concurrent chat requests continue writing to the WAL database.
+            conn.execute("BEGIN")
             conversations = conn.execute(
                 """SELECT id, title, created_at, updated_at
                    FROM conversations WHERE owner_id = ?
