@@ -192,6 +192,108 @@ class ConversationStore:
             conn.commit()
         return dict(row)
 
+    def export_owner_backup(self, owner_id: str) -> dict:
+        """Export every conversation and message owned by one authenticated identity."""
+        owner_id = self._require_owner(owner_id)
+        with self._connect() as conn:
+            conversations = conn.execute(
+                """SELECT id, title, created_at, updated_at
+                   FROM conversations WHERE owner_id = ?
+                   ORDER BY created_at, id""",
+                (owner_id,),
+            ).fetchall()
+            result = []
+            for conversation in conversations:
+                messages = conn.execute(
+                    """SELECT role, content, created_at FROM conversation_messages
+                       WHERE conversation_id = ? AND owner_id = ? ORDER BY id""",
+                    (conversation["id"], owner_id),
+                ).fetchall()
+                result.append({
+                    "id": conversation["id"],
+                    "title": conversation["title"],
+                    "created_at": conversation["created_at"],
+                    "updated_at": conversation["updated_at"],
+                    "messages": [dict(message) for message in messages],
+                })
+        return {"version": 1, "conversations": result}
+
+    def restore_owner_backup(self, owner_id: str, payload: dict) -> dict:
+        """Atomically import an account's conversations without touching other owners."""
+        owner_id = self._require_owner(owner_id)
+        if not isinstance(payload, dict) or payload.get("version") != 1:
+            raise ValueError("Unsupported chat backup format")
+        conversations = payload.get("conversations")
+        if not isinstance(conversations, list) or len(conversations) > 20_000:
+            raise ValueError("Invalid chat backup conversation list")
+        prepared = []
+        seen_ids = set()
+        total_messages = 0
+        for item in conversations:
+            if not isinstance(item, dict):
+                raise ValueError("Invalid chat backup conversation")
+            conversation_id = item.get("id")
+            title = item.get("title")
+            created_at = item.get("created_at")
+            updated_at = item.get("updated_at")
+            messages = item.get("messages")
+            if (
+                not isinstance(conversation_id, str) or not conversation_id
+                or len(conversation_id) > 64 or conversation_id in seen_ids
+                or not isinstance(title, str) or not title or len(title) > 120
+                or not isinstance(created_at, str) or not created_at
+                or not isinstance(updated_at, str) or not updated_at
+                or not isinstance(messages, list)
+            ):
+                raise ValueError("Invalid chat backup conversation fields")
+            seen_ids.add(conversation_id)
+            total_messages += len(messages)
+            if total_messages > 200_000:
+                raise ValueError("Chat backup contains too many messages")
+            safe_messages = []
+            for message in messages:
+                if not isinstance(message, dict):
+                    raise ValueError("Invalid chat backup message")
+                role = message.get("role")
+                content = message.get("content")
+                timestamp = message.get("created_at")
+                if (
+                    role not in {"user", "assistant"}
+                    or not isinstance(content, str) or not content.strip()
+                    or len(content) > MAX_MESSAGE_CHARS
+                    or not isinstance(timestamp, str) or not timestamp
+                ):
+                    raise ValueError("Invalid chat backup message fields")
+                safe_messages.append((role, content, timestamp))
+            prepared.append((conversation_id, title, created_at, updated_at, safe_messages))
+
+        inserted_messages = 0
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            for conversation_id, title, created_at, updated_at, messages in prepared:
+                collision = conn.execute(
+                    "SELECT owner_id FROM conversations WHERE id = ?",
+                    (conversation_id,),
+                ).fetchone()
+                if collision is not None:
+                    conn.rollback()
+                    raise ValueError("Chat backup conversation ID already exists")
+                conn.execute(
+                    """INSERT INTO conversations (id, owner_id, title, created_at, updated_at)
+                       VALUES (?, ?, ?, ?, ?)""",
+                    (conversation_id, owner_id, title, created_at, updated_at),
+                )
+                for role, content, timestamp in messages:
+                    conn.execute(
+                        """INSERT INTO conversation_messages
+                           (conversation_id, owner_id, role, content, created_at)
+                           VALUES (?, ?, ?, ?, ?)""",
+                        (conversation_id, owner_id, role, content, timestamp),
+                    )
+                    inserted_messages += 1
+            conn.commit()
+        return {"conversations": len(prepared), "messages": inserted_messages}
+
     def delete(self, owner_id: str, conversation_id: str) -> bool:
         owner_id = self._require_owner(owner_id)
         with self._connect() as conn:
