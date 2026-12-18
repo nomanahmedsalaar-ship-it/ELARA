@@ -141,7 +141,6 @@ def test_create_account_core_uses_account_settings_and_distinct_factory(tmp_path
     assert captured["provider_router"].default_provider == "gemini"
 
 
-
 def test_central_provider_config_is_shared_but_user_memory_isolated(tmp_path):
     from elara.config import ElaraSettings
     from elara.providers.account_config import CentralProviderConfigStore
@@ -248,7 +247,6 @@ def test_corrupt_provider_vault_fails_closed_without_overwriting_original(tmp_pa
     assert vault_path.read_bytes() == original
 
 
-
 def test_portable_provider_export_import_reencrypts_for_destination_key(tmp_path):
     def make_store(root: Path, keyring_dir: Path) -> AccountProviderConfigStore:
         def factory(path: Path) -> CredentialVault:
@@ -312,7 +310,6 @@ def test_portable_provider_export_aborts_when_any_config_is_unreadable(tmp_path,
         store.export_backup_config(owner)
 
 
-
 def test_ollama_provider_requires_model_and_accepts_valid_config(tmp_path):
     store = _store(tmp_path)
 
@@ -329,3 +326,23 @@ def test_ollama_provider_requires_model_and_accepts_valid_config(tmp_path):
         "url": "http://127.0.0.1:11434",
         "model": "llama3.2",
     }
+
+
+@pytest.mark.parametrize(
+    ("provider", "config"),
+    [
+        ("freellm", {"base_url": "file:///etc", "model": "model"}),
+        ("freellm", {"base_url": "http://user:pass@host/v1", "model": "model"}),
+        ("magnitude", {"url": "ftp://host", "model": "model"}),
+        ("magnitude", {"url": "http://host:99999", "model": "model"}),
+        ("ollama", {"url": "file:///tmp", "model": "model"}),
+        ("ollama", {"url": "http://host/path#fragment", "model": "model"}),
+    ],
+)
+def test_provider_store_rejects_invalid_endpoint_urls_before_persisting(
+    tmp_path, provider: str, config: dict[str, str]
+):
+    store = _store(tmp_path)
+    with pytest.raises(ValueError, match="Provider endpoint URL is invalid"):
+        store.set_provider("member@example.com", provider, config)
+    assert store.list_providers("member@example.com") == []
