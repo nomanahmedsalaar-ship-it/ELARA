@@ -76,6 +76,11 @@ jobs:
           print("tests=" + json.dumps(plan["tests"]))
           print("reason=" + plan["reason"])
           PY
+      - name: Install Chromium for first-run browser coverage
+        if: contains(steps.selection.outputs.tests, 'tests/ui/test_first_run_browser.py') || steps.selection.outputs.mode == 'full'
+        run: |
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
       - name: Run selected pytest suite
         # Full mode intentionally has an empty explicit target list: pytest must receive tests/.
         if: steps.selection.outputs.mode == 'full' || (steps.selection.outputs.mode == 'targeted' && steps.selection.outputs.tests != '[]')
