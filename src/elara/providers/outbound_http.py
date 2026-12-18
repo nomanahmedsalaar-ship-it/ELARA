@@ -19,6 +19,7 @@ from urllib.request import (
     HTTPSHandler,
     OpenerDirector,
     Request,
+    ProxyHandler,
     build_opener,
 )
 
@@ -73,10 +74,10 @@ def _resolve_allowed(host: str, port: int, family: int, socktype: int, proto: in
 class _PinnedHTTPConnection(http.client.HTTPConnection):
     def connect(self) -> None:
         records = _resolve_allowed(
-            self.host, self.port, self._get_addr_family(), socket.SOCK_STREAM, 0
+            self.host.strip("[]"), self.port, socket.AF_UNSPEC, socket.SOCK_STREAM, 0
         )
         last_error = None
-        for record, address in records:
+        for _record, address in records:
             try:
                 self.sock = socket.create_connection(
                     (address, self.port), self.timeout, self.source_address
@@ -128,7 +129,7 @@ def build_provider_opener() -> OpenerDirector:
     return build_opener(
         # Disable environment proxy routing so the checked destination is the
         # destination actually contacted by the socket.
-        __import__("urllib.request", fromlist=["ProxyHandler"]).ProxyHandler({}),
+        ProxyHandler({}),
         _ValidatedRedirectHandler(),
         _PinnedHTTPHandler(),
         _PinnedHTTPSHandler(context=ssl.create_default_context()),
