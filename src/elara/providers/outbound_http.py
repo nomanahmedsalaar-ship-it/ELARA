@@ -65,7 +65,7 @@ def _resolve_allowed(host: str, port: int, family: int, socktype: int, proto: in
             raise URLError("Provider endpoint resolved to an invalid address") from exc
         # Private and loopback destinations are intentionally allowed for
         # self-hosted deployments. Link-local includes cloud metadata ranges.
-        if parsed.is_link_local or parsed.is_multicast or parsed.is_unspecified or parsed.is_reserved:
+        if not (parsed.is_global or parsed.is_private or parsed.is_loopback):
             raise URLError("Provider endpoint resolved to a prohibited address")
         checked.append((record, address))
     return checked
@@ -91,7 +91,7 @@ class _PinnedHTTPConnection(http.client.HTTPConnection):
 class _PinnedHTTPSConnection(http.client.HTTPSConnection):
     def connect(self) -> None:
         records = _resolve_allowed(
-            self.host, self.port, self._get_addr_family(), socket.SOCK_STREAM, 0
+            self.host.strip("[]"), self.port, socket.AF_UNSPEC, socket.SOCK_STREAM, 0
         )
         last_error = None
         for record, address in records:
@@ -99,7 +99,7 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
                 raw = socket.create_connection(
                     (address, self.port), self.timeout, self.source_address
                 )
-                self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
+                self.sock = self._context.wrap_socket(raw, server_hostname=self.host.strip("[]"))
                 return
             except OSError as exc:
                 last_error = exc
