@@ -244,8 +244,8 @@ class ConversationStore:
                 not isinstance(conversation_id, str) or not conversation_id
                 or len(conversation_id) > 64 or conversation_id in seen_ids
                 or not isinstance(title, str) or not title or len(title) > 120
-                or not isinstance(created_at, str) or not created_at
-                or not isinstance(updated_at, str) or not updated_at
+                or not isinstance(created_at, str) or not created_at or len(created_at) > 64
+                or not isinstance(updated_at, str) or not updated_at or len(updated_at) > 64
                 or not isinstance(messages, list)
             ):
                 raise ValueError("Invalid chat backup conversation fields")
@@ -264,7 +264,7 @@ class ConversationStore:
                     role not in {"user", "assistant"}
                     or not isinstance(content, str) or not content.strip()
                     or len(content) > MAX_MESSAGE_CHARS
-                    or not isinstance(timestamp, str) or not timestamp
+                    or not isinstance(timestamp, str) or not timestamp or len(timestamp) > 64
                 ):
                     raise ValueError("Invalid chat backup message fields")
                 safe_messages.append((role, content, timestamp))
