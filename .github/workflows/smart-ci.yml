@@ -10,6 +10,8 @@ on:
       - 'src/elara/security/account_backup.py'
       - 'tests/security/test_account_backup.py'
       - 'tests/api/test_account_backup_routes.py'
+      - 'src/elara/ci_test_selector.py'
+      - 'tests/test_ci_test_selector.py'
   pull_request:
     branches: [main]
   workflow_dispatch:
