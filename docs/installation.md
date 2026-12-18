@@ -1,11 +1,11 @@
 # ELARA installation guide
 
-ELARA supports installation on Linux, macOS, and Windows. The application requires **Python 3.14.x** and **Git**; on Windows, the installer can install both automatically through WinGet.
+ELARA supports installation on Linux, macOS, and Windows. The application requires **Python 3.14.x** and **Git**. On Linux/macOS, Python 3.14.x must already be installed before starting the installer; the Unix installer can install Git and native build dependencies through the detected package manager. On Windows, the installer can install Git and Python 3.14.x automatically through WinGet.
 
 ## Requirements
 
-- Linux: a supported package manager (APT, DNF, Pacman, Zypper, or APK), Python 3.14.x, and Git.
-- macOS: Python 3.14.x and Git. Homebrew is used by the installer when system dependencies are requested.
+- Linux: Python 3.14.x must be available as `python3.14` (or selected with `ELARA_PYTHON`), plus a supported package manager (APT, DNF, Pacman, Zypper, or APK). Git and native build dependencies can be installed by the installer.
+- macOS: Python 3.14.x must be available before the installer starts. Homebrew can install Git and native dependencies.
 - Windows 10/11: WinGet is recommended for automatic installation of Git and Python 3.14.x. If both are already installed, the installer reuses them.
 
 Check the versions before installing:
