@@ -30,6 +30,7 @@ CORE_TESTS = [
     "tests/test_freellm_provider.py",
     "tests/test_freellm_streaming.py",
     "tests/test_ollama_provider.py",
+    "tests/test_magnitude_provider.py",
     "tests/test_cli_lifecycle.py",
 ]
 SECURITY_TESTS = [
