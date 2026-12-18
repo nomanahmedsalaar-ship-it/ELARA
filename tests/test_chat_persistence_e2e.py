@@ -47,6 +47,16 @@ def test_chat_history_survives_store_recreation_and_is_reused(tmp_path, monkeypa
 
     monkeypatch.setattr(server, "get_user_core", lambda _user_id: FakeCore())
 
+    class VerifiedProviderStore:
+        def list_providers(self):
+            return ["test-provider"]
+
+        def get_provider(self, _name):
+            return {"_elara_connection_verified": True}
+
+    # Chat now fails closed until the admin has verified a central provider.
+    monkeypatch.setattr(server, "_central_provider_store", VerifiedProviderStore())
+
     first = server.chat(
         server.ChatRequest(message="Remember this conversation"),
         _request(),
