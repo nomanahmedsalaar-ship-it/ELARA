@@ -196,6 +196,7 @@ class ConversationStore:
         """Return counts and UTF-8 payload size for one owner's chat data only."""
         owner_id = self._require_owner(owner_id)
         with self._connect() as conn:
+            conn.execute("BEGIN")
             conversation_count = conn.execute(
                 "SELECT COUNT(*) FROM conversations WHERE owner_id = ?",
                 (owner_id,),
