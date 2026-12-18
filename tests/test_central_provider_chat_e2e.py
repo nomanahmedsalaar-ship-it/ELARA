@@ -233,3 +233,43 @@ def test_chat_is_locked_until_provider_connection_is_verified(tmp_path, monkeypa
         )
     assert exc.value.status_code == 423
     assert "setup is incomplete" in exc.value.detail.lower()
+
+
+
+def test_legacy_admin_provider_endpoint_cannot_forge_connection_verification(
+    tmp_path, monkeypatch
+):
+    store = CentralProviderConfigStore(
+        store=AccountProviderConfigStore(
+            tmp_path / "data",
+            vault_factory=lambda path: CredentialVault(
+                vault_path=path,
+                keyring_manager=KeyringManager(
+                    config_dir=tmp_path / "keyring",
+                    prefer_fallback=True,
+                ),
+            ),
+        )
+    )
+    monkeypatch.setattr(server, "_central_provider_store", store)
+    monkeypatch.setattr(
+        server,
+        "get_current_user",
+        lambda _request: {"sub": "owner@example.com", "role": "admin"},
+    )
+
+    response = server.set_central_provider(
+        server._request(),
+        server.CentralProviderRequest(
+            provider="gemini",
+            config={
+                "api_key": "unverified-secret",
+                "_elara_connection_verified": True,
+            },
+        ),
+    )
+
+    assert response == {"message": "Central provider configuration saved"}
+    saved = store.get_provider("gemini")
+    assert saved["api_key"] == "unverified-secret"
+    assert saved.get("_elara_connection_verified") is not True
