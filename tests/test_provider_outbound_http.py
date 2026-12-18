@@ -136,3 +136,37 @@ def test_redirect_allows_same_origin_path_change():
         "https://api.example.test/v1/region",
     )
     assert redirected.full_url == "https://api.example.test/v1/region"
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "192.0.2.1",
+        "198.51.100.10",
+        "203.0.113.10",
+        "100.64.0.1",
+        "2001:db8::1",
+    ],
+)
+def test_dns_resolution_rejects_non_lan_special_ranges(monkeypatch, address: str) -> None:
+    monkeypatch.setattr(
+        outbound_http.socket,
+        "getaddrinfo",
+        lambda *_args, **_kwargs: [_record(address)],
+    )
+    with pytest.raises(URLError, match="prohibited address"):
+        outbound_http._resolve_allowed(
+            "provider.example.test", 443, socket.AF_UNSPEC, socket.SOCK_STREAM, 0
+        )
+
+
+@pytest.mark.parametrize("address", ["8.8.8.8", "1.1.1.1", "2606:4700:4700::1111"])
+def test_dns_resolution_allows_public_provider_addresses(monkeypatch, address: str) -> None:
+    monkeypatch.setattr(
+        outbound_http.socket,
+        "getaddrinfo",
+        lambda *_args, **_kwargs: [_record(address)],
+    )
+    assert outbound_http._resolve_allowed(
+        "provider.example.test", 443, socket.AF_UNSPEC, socket.SOCK_STREAM, 0
+    )
