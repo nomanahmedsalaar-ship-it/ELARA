@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from elara.paths import get_data_dir
+from elara.providers.outbound_http import validate_endpoint_url
 from elara.security.keyring import create_keyring_manager
 from elara.security.vault import CredentialVault
 
@@ -59,14 +60,17 @@ class AccountProviderConfigStore:
         if name == "freellm":
             if not str(clean.get("base_url", "")).strip() or not str(clean.get("model", "")).strip():
                 raise ValueError("FreeLLM base_url and model are required")
+            validate_endpoint_url(str(clean["base_url"]).strip())
         if name == "magnitude":
             if not str(clean.get("url", "")).strip() or not str(clean.get("model", "")).strip():
                 raise ValueError("Magnitude URL and model are required")
+            validate_endpoint_url(str(clean["url"]).strip())
         if name == "ollama":
             if not str(clean.get("url", "http://127.0.0.1:11434")).strip():
                 raise ValueError("Ollama URL is required")
             if not str(clean.get("model", "")).strip():
                 raise ValueError("Ollama model is required")
+            validate_endpoint_url(str(clean.get("url", "http://127.0.0.1:11434")).strip())
         return clean
 
     def _create_vault(self, path: Path) -> CredentialVault:
@@ -203,11 +207,7 @@ class AccountProviderConfigStore:
                     password=json.dumps(config, separators=(",", ":"), sort_keys=True),
                     metadata={"provider": provider},
                 )
-            # Construct the replacement handle before publication so a
-            # factory failure cannot leave a published but untracked vault.
             published_vault = self._vault_factory(destination)
-            # Hard-link publication is atomic and fails if a destination
-            # appeared concurrently; it never replaces another vault.
             os.link(staged_vault_path, destination)
             if _target_dir is None:
                 self._vaults[account_key] = published_vault
@@ -322,9 +322,6 @@ class AccountProviderConfigStore:
         )
 
 
-# A reserved, server-owned identity for the one provider configuration shared
-# by all family members in Central Server Mode. It is never derived from JWT
-# claims and must only be mutated through admin-authorized API routes.
 CENTRAL_PROVIDER_OWNER = "__elara_central_provider__"
 
 
