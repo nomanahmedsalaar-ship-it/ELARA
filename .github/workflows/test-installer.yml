@@ -169,7 +169,7 @@ jobs:
           guard_runtime="$guard_root/runtime"
           mkdir -p "$guard_install" "$guard_bin" "$guard_runtime"
           printf '#!/bin/sh\n' > "$guard_bin/elara"
-          guard_pid="$"
+          guard_pid="$BASHPID"
           printf '%s\n' "$guard_pid" > "$guard_runtime/server.pid"
           ELARA_RUNTIME_DIR="$guard_runtime" bash install.sh --yes --uninstall --install-dir "$guard_install" --bin-dir "$guard_bin"
           kill -0 "$guard_pid"
