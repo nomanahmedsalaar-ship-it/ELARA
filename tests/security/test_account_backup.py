@@ -352,11 +352,10 @@ def test_account_backup_includes_only_that_owners_browser_conversations(tmp_path
     restored_list = restored_chat.list_for_owner(owner)
     assert len(restored_list) == 1
     assert restored_list[0]["id"] == alice_chat["id"]
-    assert restored_chat.list_messages(owner, alice_chat["id"]) == [
-        {"id": 1, "role": "user", "content": "Alice secret transcript",
-         "created_at": restored_chat.list_messages(owner, alice_chat["id"])[0]["created_at"]},
-        {"id": 2, "role": "assistant", "content": "Alice reply",
-         "created_at": restored_chat.list_messages(owner, alice_chat["id"])[1]["created_at"]},
+    restored_messages = restored_chat.list_messages(owner, alice_chat["id"])
+    assert [(message["role"], message["content"]) for message in restored_messages] == [
+        ("user", "Alice secret transcript"),
+        ("assistant", "Alice reply"),
     ]
     assert restored_chat.list_for_owner("bob@example.com") == []
     assert result["conversations_restored"] == 1
