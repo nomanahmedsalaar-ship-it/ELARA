@@ -151,3 +151,40 @@ def test_unlinked_guest_cannot_inventory_create_or_restore_account_backup(tmp_pa
         content=b"not-a-backup",
         headers={"X-Backup-Passphrase": "correct horse battery"},
     ).status_code == 403
+
+
+
+def test_backup_api_round_trips_only_authenticated_owners_browser_chats(tmp_path, monkeypatch):
+    from elara.chat.repository import ConversationStore
+
+    owner = "alice@example.com"
+    source_root = tmp_path / "source"
+    store = ConversationStore(source_root / "conversations.db")
+    own = store.create(owner, "Alice's chat")
+    store.append_message(owner, own["id"], "user", "Alice API backup transcript")
+    other = store.create("bob@example.com", "Bob's chat")
+    store.append_message("bob@example.com", other["id"], "user", "Bob must not be exported")
+
+    source_client = _client(source_root, monkeypatch, identity=owner)
+    backup = source_client.post(
+        "/v1/account/backup",
+        json={"passphrase": "correct horse battery"},
+    )
+    assert backup.status_code == 200
+    assert b"Alice API backup transcript" not in backup.content
+    assert b"Bob must not be exported" not in backup.content
+
+    target_root = tmp_path / "target"
+    target_client = _client(target_root, monkeypatch, identity=owner)
+    restored = target_client.post(
+        "/v1/account/backup/restore",
+        content=backup.content,
+        headers={"X-Backup-Passphrase": "correct horse battery"},
+    )
+    assert restored.status_code == 200
+    assert restored.json()["conversations_restored"] == 1
+    assert restored.json()["messages_restored"] == 1
+
+    restored_store = ConversationStore(target_root / "conversations.db")
+    assert restored_store.list_messages(owner, own["id"])[0]["content"] == "Alice API backup transcript"
+    assert restored_store.list_for_owner("bob@example.com") == []
