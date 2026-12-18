@@ -1051,6 +1051,15 @@ def register_routes(app: FastAPI) -> None:
             except HTTPException:
                 admin_authorized = False
 
+        # The first account must be created only through the verified Google
+        # OAuth callback. Public password registration would otherwise let an
+        # unauthenticated caller claim the initial administrator role.
+        if not admin_authorized:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Registration requires existing admin authorization. The first administrator must sign in with Google.",
+            )
+
         connection = _connect_users_db()
         try:
             # BEGIN IMMEDIATE serializes first-account registration across
