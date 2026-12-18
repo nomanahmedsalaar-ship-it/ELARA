@@ -773,3 +773,83 @@ def test_auth_ui_only_unhides_dashboard_after_server_reports_ready():
     assert 'if (app) app.hidden = false;' in ready_branch
     assert "showProviderSetup();" in source
     assert "showWaitingForAdmin();" in source
+
+
+
+def test_google_callback_verifies_nonce_and_disables_token_endpoint_redirects(
+    monkeypatch, tmp_path
+):
+    import time
+    from urllib.parse import parse_qs, urlparse
+
+    import requests
+    from elara.api import auth_routes as auth
+
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_JWT_SECRET", "test-jwt-secret-for-google-callback")
+    monkeypatch.setenv("ELARA_GOOGLE_CLIENT_ID", "test-client")
+    monkeypatch.setenv("ELARA_GOOGLE_CLIENT_SECRET", "test-secret")
+    monkeypatch.setenv(
+        "ELARA_GOOGLE_REDIRECT_URI",
+        "http://testserver/v1/auth/google/callback",
+    )
+    monkeypatch.setattr(auth, "_users_loaded", False)
+    monkeypatch.setattr(auth, "_users", {})
+
+    client = _client()
+    start = client.get("/v1/auth/google/start")
+    params = parse_qs(urlparse(start.headers["location"]).query)
+    state = params["state"][0]
+    nonce = params["nonce"][0]
+    calls = {}
+
+    class FakeResponse:
+        def __init__(self, payload):
+            self.payload = payload
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self.payload
+
+    def fake_post(url, *, data, timeout, allow_redirects):
+        calls["post"] = {
+            "url": url,
+            "data": data,
+            "timeout": timeout,
+            "allow_redirects": allow_redirects,
+        }
+        return FakeResponse({"id_token": "signed-google-id-token"})
+
+    def fake_get(url, *, params, timeout, allow_redirects):
+        calls["get"] = {
+            "url": url,
+            "params": params,
+            "timeout": timeout,
+            "allow_redirects": allow_redirects,
+        }
+        return FakeResponse({
+            "aud": "test-client",
+            "nonce": nonce,
+            "iss": "https://accounts.google.com",
+            "exp": str(int(time.time()) + 300),
+            "email": "first@example.com",
+            "email_verified": "true",
+        })
+
+    monkeypatch.setattr(requests, "post", fake_post)
+    monkeypatch.setattr(requests, "get", fake_get)
+
+    response = client.get(
+        "/v1/auth/google/callback",
+        params={"code": "authorization-code", "state": state},
+    )
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/ui/"
+    assert calls["post"]["allow_redirects"] is False
+    assert calls["get"]["allow_redirects"] is False
+    claims = auth._decode_access_token(response.cookies["elara_access_token"])
+    assert claims["sub"] == "first@example.com"
+    assert claims["role"] == "admin"
