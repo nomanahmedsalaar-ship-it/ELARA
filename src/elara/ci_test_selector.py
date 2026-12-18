@@ -47,6 +47,7 @@ CHAT_TESTS = [
     "tests/security/test_account_backup.py",
     "tests/api/test_account_backup_routes.py",
     "tests/test_chat_persistence_e2e.py",
+    "tests/test_ci_test_selector.py",
 ]
 
 DOC_PREFIXES = ("docs/",)
