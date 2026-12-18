@@ -192,6 +192,37 @@ class ConversationStore:
             conn.commit()
         return dict(row)
 
+    def owner_inventory(self, owner_id: str) -> dict:
+        """Return counts and UTF-8 payload size for one owner's chat data only."""
+        owner_id = self._require_owner(owner_id)
+        with self._connect() as conn:
+            conversation_count = conn.execute(
+                "SELECT COUNT(*) FROM conversations WHERE owner_id = ?",
+                (owner_id,),
+            ).fetchone()[0]
+            message_stats = conn.execute(
+                """SELECT COUNT(*), COALESCE(SUM(
+                       length(CAST(role AS BLOB)) +
+                       length(CAST(content AS BLOB)) +
+                       length(CAST(created_at AS BLOB))
+                   ), 0)
+                   FROM conversation_messages WHERE owner_id = ?""",
+                (owner_id,),
+            ).fetchone()
+            conversation_bytes = conn.execute(
+                """SELECT COALESCE(SUM(
+                       length(CAST(title AS BLOB)) +
+                       length(CAST(created_at AS BLOB)) +
+                       length(CAST(updated_at AS BLOB))
+                   ), 0)
+                   FROM conversations WHERE owner_id = ?""",
+                (owner_id,),
+            ).fetchone()[0]
+        return {
+            "conversations": int(conversation_count),
+            "messages": int(message_stats[0]),
+            "chat_bytes": int(conversation_bytes + message_stats[1]),
+        }
     def export_owner_backup(self, owner_id: str) -> dict:
         """Export every conversation and message owned by one authenticated identity."""
         owner_id = self._require_owner(owner_id)
