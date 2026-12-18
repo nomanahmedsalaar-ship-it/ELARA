@@ -726,3 +726,17 @@ def test_first_google_signin_promotes_existing_reader_when_no_verified_admin(mon
         connection.close()
     assert stored["role"] == "admin"
     assert stored["google_verified"] == 1
+
+
+def test_main_dashboard_initialization_waits_for_auth_readiness():
+    main_script = Path(__file__).resolve().parents[2] / "ui" / "scripts" / "main.js"
+    source = main_script.read_text(encoding="utf-8")
+    init_start = source.index("async function init()")
+    init_end = source.index("// Run on DOM ready", init_start)
+    init_source = source[init_start:init_end]
+    readiness_guard = "const authenticated = await window.ELARA_AUTH_READY;"
+    assert readiness_guard in init_source
+    assert "if (!authenticated) return;" in init_source
+    guard_position = init_source.index("if (!authenticated) return;")
+    for protected_startup in ("Settings.load();", "connectWS();", 'navigate("dashboard");'):
+        assert init_source.index(protected_startup) > guard_position
