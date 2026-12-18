@@ -213,6 +213,7 @@ def register_google_auth_routes(app: FastAPI) -> None:
                     "grant_type": "authorization_code",
                 },
                 timeout=15,
+                allow_redirects=False,
             )
             token_response.raise_for_status()
             id_token = token_response.json()["id_token"]
@@ -220,6 +221,7 @@ def register_google_auth_routes(app: FastAPI) -> None:
                 "https://oauth2.googleapis.com/tokeninfo",
                 params={"id_token": id_token},
                 timeout=15,
+                allow_redirects=False,
             )
             identity_response.raise_for_status()
             identity = identity_response.json()
