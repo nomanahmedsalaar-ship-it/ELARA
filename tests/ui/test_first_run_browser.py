@@ -105,3 +105,18 @@ def test_signed_in_member_waits_for_admin_setup(page):
     assert page.get_by_text("Please ask the ELARA administrator to finish provider setup.").is_visible()
     assert page.locator(".app").evaluate("(node) => node.hidden") is True
     assert page.get_by_role("button", name="Check again").is_visible()
+
+def test_verified_provider_readiness_unlocks_dashboard(page):
+    _open_auth_page(
+        page,
+        auth_ok=True,
+        readiness={
+            "ready": True,
+            "role": "admin",
+            "next_step": "ready",
+            "verified_providers": ["gemini"],
+        },
+    )
+
+    assert page.locator(".app").is_visible()
+    assert page.locator("#elara-auth-gate").count() == 0
