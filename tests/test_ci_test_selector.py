@@ -93,3 +93,13 @@ def test_main_ui_change_selects_google_auth_regressions():
     plan = select_tests(["ui/scripts/main.js"])
     assert plan["mode"] == "targeted"
     assert plan["tests"] == ["tests/api/test_google_auth_routes.py", "tests/ui/test_first_run_browser.py"]
+
+
+
+def test_chat_repository_change_selects_owner_scoped_backup_regressions():
+    plan = select_tests(["src/elara/chat/repository.py"])
+    assert plan["mode"] == "targeted"
+    assert "tests/chat" in plan["tests"]
+    assert "tests/security/test_account_backup.py" in plan["tests"]
+    assert "tests/api/test_account_backup_routes.py" in plan["tests"]
+    assert "tests/test_chat_persistence_e2e.py" in plan["tests"]
