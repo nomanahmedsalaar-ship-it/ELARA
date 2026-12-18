@@ -259,7 +259,7 @@ def test_legacy_admin_provider_endpoint_cannot_forge_connection_verification(
     )
 
     response = server.set_central_provider(
-        server._request(),
+        _request(),
         server.CentralProviderRequest(
             provider="gemini",
             config={
