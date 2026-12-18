@@ -107,8 +107,20 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
 
 
 class _ValidatedRedirectHandler(HTTPRedirectHandler):
+    @staticmethod
+    def _origin(url: str) -> tuple[str, str, int]:
+        parsed = urlsplit(url)
+        scheme = parsed.scheme.lower()
+        port = parsed.port or (443 if scheme == "https" else 80)
+        return scheme, (parsed.hostname or "").lower(), port
+
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         validate_endpoint_url(newurl)
+        # Provider requests may carry bearer credentials. Refuse cross-origin
+        # redirects rather than risk forwarding credentials or changing the
+        # destination trust boundary.
+        if self._origin(req.full_url) != self._origin(newurl):
+            raise URLError("Cross-origin provider redirects are not allowed")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
