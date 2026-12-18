@@ -324,3 +324,73 @@ def test_exclusive_publish_refuses_preexisting_empty_destination(tmp_path):
     assert destination.is_dir()
     assert not (destination / "payload.txt").exists()
     assert (stage / "payload.txt").read_text(encoding="utf-8") == "staged"
+
+
+def test_account_backup_includes_only_that_owners_browser_conversations(tmp_path):
+    from elara.chat.repository import ConversationStore
+
+    owner = "alice@example.com"
+    source_root = tmp_path / "source"
+    chat = ConversationStore(source_root / "conversations.db")
+    alice_chat = chat.create(owner, "Alice private")
+    chat.append_message(owner, alice_chat["id"], "user", "Alice secret transcript")
+    chat.append_message(owner, alice_chat["id"], "assistant", "Alice reply")
+    bob_chat = chat.create("bob@example.com", "Bob private")
+    chat.append_message("bob@example.com", bob_chat["id"], "user", "Bob secret transcript")
+
+    manager = AccountBackupManager(source_root)
+    archive = manager.create_backup(owner, "correct horse battery")
+    assert b"Alice secret transcript" not in archive
+    assert b"Bob secret transcript" not in archive
+
+    target_root = tmp_path / "target"
+    restored_manager = AccountBackupManager(target_root)
+    result = restored_manager.restore_backup(
+        owner, "correct horse battery", archive
+    )
+    restored_chat = ConversationStore(target_root / "conversations.db")
+    restored_list = restored_chat.list_for_owner(owner)
+    assert len(restored_list) == 1
+    assert restored_list[0]["id"] == alice_chat["id"]
+    assert restored_chat.list_messages(owner, alice_chat["id"]) == [
+        {"id": 1, "role": "user", "content": "Alice secret transcript",
+         "created_at": restored_chat.list_messages(owner, alice_chat["id"])[0]["created_at"]},
+        {"id": 2, "role": "assistant", "content": "Alice reply",
+         "created_at": restored_chat.list_messages(owner, alice_chat["id"])[1]["created_at"]},
+    ]
+    assert restored_chat.list_for_owner("bob@example.com") == []
+    assert result["conversations_restored"] == 1
+    assert result["messages_restored"] == 2
+
+
+def test_chat_backup_restore_collision_does_not_publish_account_directory(tmp_path):
+    from elara.chat.repository import ConversationStore
+
+    owner = "alice@example.com"
+    source_root = tmp_path / "source"
+    source_chat = ConversationStore(source_root / "conversations.db")
+    conversation = source_chat.create(owner, "Backup")
+    archive = AccountBackupManager(source_root).create_backup(
+        owner, "correct horse battery"
+    )
+
+    target_root = tmp_path / "target"
+    target_chat = ConversationStore(target_root / "conversations.db")
+    target_chat.create("bob@example.com", "Other user")
+    target_chat.create(owner, "Already exists")
+
+    # Reuse the archived ID to force a collision without modifying another owner's row.
+    with target_chat._connect() as conn:
+        conn.execute(
+            "UPDATE conversations SET id = ? WHERE owner_id = ?",
+            (conversation["id"], owner),
+        )
+        conn.commit()
+
+    target = AccountBackupManager(target_root)
+    with pytest.raises(AccountBackupError, match="Chat conversations could not be safely restored"):
+        target.restore_backup(owner, "correct horse battery", archive)
+
+    assert not target.account_path(owner).exists()
+    assert len(target_chat.list_for_owner(owner)) == 1
+    assert len(target_chat.list_for_owner("bob@example.com")) == 1
