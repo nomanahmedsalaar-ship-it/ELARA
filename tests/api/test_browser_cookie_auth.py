@@ -25,7 +25,7 @@ def test_browser_login_cookie_and_logout_revokes_session(tmp_path, monkeypatch):
         assert login.status_code == 200
         cookie = login.cookies.get("elara_access_token")
         assert cookie
-        set_cookie = registered.headers.get("set-cookie", "").lower()
+        set_cookie = login.headers.get("set-cookie", "").lower()
         assert "httponly" in set_cookie
         assert "samesite=strict" in set_cookie
         assert "secure" not in set_cookie  # local HTTP/LAN development remains usable
