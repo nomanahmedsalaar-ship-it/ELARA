@@ -446,12 +446,31 @@ uninstall_elara() {
             ;;
     esac
 
-    # Stop server only after proving that the removal target cannot contain data.
-    if [[ -f "$HOME/.elara/server.pid" ]]; then
-        local pid
-        pid=$(cat "$HOME/.elara/server.pid" 2>/dev/null)
-        if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
-            kill "$pid" 2>/dev/null && log "Stopped ELARA server (PID: $pid)"
+    # Stop only a process whose command line identifies the ELARA server.
+    # PID files can outlive a crashed server and the OS may later reuse that PID.
+    local runtime_dir="${ELARA_RUNTIME_DIR:-$HOME/.elara}"
+    local pid_file="$runtime_dir/server.pid"
+    if [[ -f "$pid_file" ]]; then
+        local pid process_command
+        pid="$(cat "$pid_file" 2>/dev/null || true)"
+        if [[ "$pid" =~ ^[1-9][0-9]*$ ]] && kill -0 "$pid" 2>/dev/null; then
+            process_command="$(ps -p "$pid" -o args= 2>/dev/null || true)"
+            case " $process_command " in
+                *" -m elara.pc_server "*)
+                    if kill -TERM "$pid" 2>/dev/null; then
+                        log "Sent shutdown signal to ELARA server (PID: $pid)"
+                        for _ in {1..50}; do
+                            kill -0 "$pid" 2>/dev/null || break
+                            sleep 0.1
+                        done
+                    else
+                        warn "Could not stop ELARA server PID $pid; continuing without signaling another process."
+                    fi
+                    ;;
+                *)
+                    warn "PID file does not identify an ELARA server process; leaving PID $pid untouched."
+                    ;;
+            esac
         fi
     fi
 
