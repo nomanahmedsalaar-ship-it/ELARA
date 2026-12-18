@@ -27,6 +27,9 @@ CORE_TESTS = [
     "tests/test_sessions.py",
     "tests/test_account_provider_config.py",
     "tests/test_provider_outbound_http.py",
+    "tests/test_freellm_provider.py",
+    "tests/test_freellm_streaming.py",
+    "tests/test_ollama_provider.py",
     "tests/test_cli_lifecycle.py",
 ]
 SECURITY_TESTS = [
