@@ -42,6 +42,12 @@ SECURITY_TESTS = [
     "tests/test_safety_policy.py",
 ]
 API_TESTS = ["tests/api", "tests/chat", "tests/tasks"]
+CHAT_TESTS = [
+    "tests/chat",
+    "tests/security/test_account_backup.py",
+    "tests/api/test_account_backup_routes.py",
+    "tests/test_chat_persistence_e2e.py",
+]
 
 DOC_PREFIXES = ("docs/",)
 DOC_FILES = {"README.md", "CHANGELOG.md", "CONTRIBUTING.md"}
@@ -67,6 +73,8 @@ def select_tests(paths: Iterable[str]) -> dict[str, object]:
                 full = True
         elif path.startswith("src/elara/channels/whatsapp/"):
             selected.update(WHATSAPP_TESTS)
+        elif path.startswith("src/elara/chat/"):
+            selected.update(CHAT_TESTS)
         elif path == "src/elara/data_migration.py":
             selected.add("tests/security/test_data_migration.py")
         elif path in {"ui/index.html", "ui/scripts/auth.js", "ui/scripts/main.js", "ui/scripts/api.js"}:
