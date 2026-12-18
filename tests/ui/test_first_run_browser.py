@@ -2,7 +2,17 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from playwright.sync_api import sync_playwright
+
+
+@pytest.fixture
+def page():
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        browser_page = browser.new_page()
+        yield browser_page
+        browser.close()
 
 
 ROOT = Path(__file__).resolve().parents[2]
