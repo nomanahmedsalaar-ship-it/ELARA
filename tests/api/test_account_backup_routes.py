@@ -188,3 +188,23 @@ def test_backup_api_round_trips_only_authenticated_owners_browser_chats(tmp_path
     restored_store = ConversationStore(target_root / "conversations.db")
     assert restored_store.list_messages(owner, own["id"])[0]["content"] == "Alice API backup transcript"
     assert restored_store.list_for_owner("bob@example.com") == []
+
+
+def test_backup_inventory_reports_only_authenticated_owners_chat_counts(tmp_path, monkeypatch):
+    from elara.chat.repository import ConversationStore
+
+    owner = "alice@example.com"
+    store = ConversationStore(tmp_path / "conversations.db")
+    conversation = store.create(owner, "Alice chat")
+    store.append_message(owner, conversation["id"], "user", "Alice inventory text")
+    bob = store.create("bob@example.com", "Bob chat")
+    store.append_message("bob@example.com", bob["id"], "user", "Bob hidden text")
+
+    client = _client(tmp_path, monkeypatch, identity=owner)
+    response = client.get("/v1/account/backup/inventory")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["conversations"] == 1
+    assert data["messages"] == 1
+    assert data["chat_bytes"] > 0
+    assert "Bob hidden text" not in response.text
