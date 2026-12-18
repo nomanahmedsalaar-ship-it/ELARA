@@ -66,7 +66,7 @@ Central provider store must not be reachable through these member backup methods
 
 ### Archive manager
 
-- [x] Add a versioned archive manifest describing included data categories, account binding, creation time, and format version (format 2).
+- [x] Add a versioned archive manifest describing included data categories, account binding, creation time, and format version (format 3, with format 1/2 compatibility).
 - [x] Exclude `providers.vault` and live WhatsApp directories from raw file traversal.
 - [x] Store provider configs in a dedicated member only when present, protected by the archive passphrase encryption.
 - Restore must reject duplicate, traversal, symlink, unexpected-root, and unsupported-version entries.
@@ -95,6 +95,7 @@ Central provider store must not be reachable through these member backup methods
 8. WhatsApp live session files are excluded from portable restore; same-account media policy is explicit and tested.
 9. Cross-platform CI covers Windows, Linux and macOS path/atomic-publish behavior.
 10. A real second-machine restore is performed before release readiness is upgraded.
+11. Browser chat export/restore includes only the authenticated owner's rows, preserves message order, and rejects conversation-ID collisions without publishing partial account data.
 
 ## Release wording
 
