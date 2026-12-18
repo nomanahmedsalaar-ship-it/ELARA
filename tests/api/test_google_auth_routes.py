@@ -685,6 +685,14 @@ def test_first_google_account_becomes_admin_when_only_legacy_local_admin_exists(
         connection.close()
     first_google = auth._get_or_create_google_user("first-google@example.com", "First")
     assert first_google["role"] == "admin"
+    connection = auth._connect_users_db()
+    try:
+        legacy_role = connection.execute(
+            "SELECT role FROM users WHERE email='legacy@example.com'"
+        ).fetchone()["role"]
+    finally:
+        connection.close()
+    assert legacy_role == "reader"
 
 
 def test_dashboard_html_starts_hidden_before_authentication():
