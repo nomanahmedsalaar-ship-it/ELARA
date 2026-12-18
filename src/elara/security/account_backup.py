@@ -36,6 +36,7 @@ _MAX_FILES = 20_000
 _MAX_ARCHIVE_BYTES = 512 * 1024 * 1024
 _MAX_MEMBER_BYTES = 128 * 1024 * 1024
 _MAX_PROVIDER_CONFIG_BYTES = 65_536
+_MAX_CHAT_BACKUP_BYTES = 128 * 1024 * 1024
 
 
 def account_directory_key(account_id: str) -> str:
@@ -199,7 +200,7 @@ class AccountBackupManager:
         chat_payload = json.dumps(
             chat_data, sort_keys=True, separators=(",", ":")
         ).encode("utf-8")
-        if len(chat_payload) > 128 * 1024 * 1024:
+        if len(chat_payload) > _MAX_CHAT_BACKUP_BYTES:
             raise AccountBackupError("Chat backup exceeds the size limit")
         chat_conversation_count = len(chat_data["conversations"])
         manifest = {
@@ -356,7 +357,7 @@ class AccountBackupManager:
                 )
                 chat_data = {"version": 1, "conversations": []}
                 if manifest.get("format") == 3 and _expected_scope == "account":
-                    if chat_member is None or chat_member.file_size > 128 * 1024 * 1024:
+                    if chat_member is None or chat_member.file_size > _MAX_CHAT_BACKUP_BYTES:
                         raise AccountBackupError("Chat backup data is missing or too large")
                     try:
                         chat_data = json.loads(archive.read(chat_member))
