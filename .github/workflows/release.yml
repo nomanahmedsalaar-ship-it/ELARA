@@ -4,6 +4,8 @@ on:
   push:
     tags:
       - 'v*'
+  pull_request:
+    branches: [main]
 
 permissions:
   contents: write
@@ -37,6 +39,7 @@ jobs:
     uses: ./.github/workflows/test-installer.yml
 
   build-source:
+    if: startsWith(github.ref, 'refs/tags/v')
     needs: [full-pytest, installer-validation]
     runs-on: ubuntu-latest
     steps:
@@ -93,6 +96,7 @@ jobs:
           retention-days: 30
 
   publish-beta:
+    if: startsWith(github.ref, 'refs/tags/v')
     needs: build-source
     runs-on: ubuntu-latest
     steps:
