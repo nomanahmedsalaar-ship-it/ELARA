@@ -191,7 +191,6 @@ def test_data_dir_uses_windows_fallback_when_local_appdata_missing(tmp_path, mon
 
 def test_data_dir_uses_macos_application_support(tmp_path, monkeypatch):
     monkeypatch.delenv("ELARA_DATA_DIR", raising=False)
-    monkeypatch.setattr(paths, "Path", PosixPath)
     monkeypatch.setattr(paths.os, "name", "posix")
     monkeypatch.setattr(paths.sys, "platform", "darwin")
     monkeypatch.setattr(paths.Path, "home", lambda: tmp_path)
