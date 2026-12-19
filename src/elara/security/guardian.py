@@ -1,8 +1,8 @@
 """
 SecurityGuardian Daemon - Independent Security Enforcement Process.
 
-Runs as a separate OS process with a Unix domain socket (Linux) / named pipe
-(Windows) for IPC. The daemon is the single source of truth for security
+Runs as a separate OS process with a Unix domain socket (POSIX) or an
+authenticated loopback TCP endpoint (Windows) for IPC. The daemon is the single source of truth for security
 decisions: no ELARA core component performs approval checks; all must go
 through the daemon.
 
@@ -122,7 +122,7 @@ class GuardianNotification:
 
 class GuardianIPC:
     """
-    Bidirectional IPC over a Unix domain socket.
+    Bidirectional IPC over a Unix domain socket (POSIX) or loopback TCP (Windows).
 
     Framing: 4-byte little-endian message length + JSON payload.
     Client → Daemon: {"jsonrpc": "2.0", "id": "<uuid>", "method": "...", "params": {...}}
@@ -281,27 +281,50 @@ class GuardianIPC:
                 pass
 
     async def start(self):
-        """Start the daemon server."""
+        """Start the daemon server using the native local IPC transport."""
+        if os.name == "nt":
+            # Windows asyncio has no Unix-domain server API. Bind loopback only;
+            # the existing HMAC challenge authenticates every client connection.
+            if self.socket_file.exists():
+                if self.socket_file.is_symlink() or not self.socket_file.is_file():
+                    raise RuntimeError(
+                        f"Refusing to replace unsafe Guardian endpoint marker: {self.socket_file}"
+                    )
+                self.socket_file.unlink()
+            self._running = True
+            self._server = await asyncio.start_server(
+                self._handle_client, host="127.0.0.1", port=0, backlog=64
+            )
+            port = self._server.sockets[0].getsockname()[1]
+            self.socket_file.write_text(
+                json.dumps({"transport": "tcp", "host": "127.0.0.1", "port": port}),
+                encoding="utf-8",
+            )
+            return
+
         if self.socket_file.exists():
             if not self.socket_file.is_socket():
                 raise RuntimeError(
                     f"Refusing to replace non-socket Guardian path: {self.socket_file}"
                 )
-            self.socket_file.unlink()  # Remove stale socket only.
+            self.socket_file.unlink()
         self._running = True
         self._server = await asyncio.start_unix_server(
             self._handle_client, path=str(self.socket_file), backlog=64
         )
-        # The socket may expose privileged approval and audit operations.
-        # Restrict it to the current OS user even when the process umask is permissive.
         self.socket_file.chmod(0o600)
 
     async def stop(self):
-        """Stop the daemon server."""
+        """Stop the daemon and remove its Windows endpoint marker."""
         self._running = False
         if self._server:
             self._server.close()
             await self._server.wait_closed()
+        if os.name == "nt":
+            try:
+                self.socket_file.unlink()
+            except FileNotFoundError:
+                pass
 
     async def _send_jsonrpc_error(
         self, writer: asyncio.StreamWriter, request_id: str, code: int, message: str
@@ -352,7 +375,18 @@ class GuardianIPC:
         if not self.socket_file.exists():
             return {"error": f"Daemon socket not found: {self.socket_file}"}
 
-        reader, writer = await asyncio.open_unix_connection(str(self.socket_file))
+        if os.name == "nt":
+            try:
+                endpoint = json.loads(self.socket_file.read_text(encoding="utf-8"))
+                host, port = endpoint.get("host"), endpoint.get("port")
+                if (endpoint.get("transport") != "tcp" or host != "127.0.0.1"
+                        or not isinstance(port, int) or not 1 <= port <= 65535):
+                    return {"error": "Invalid Guardian endpoint marker"}
+            except (OSError, ValueError, TypeError):
+                return {"error": "Guardian endpoint marker is unavailable or invalid"}
+            reader, writer = await asyncio.open_connection(host, port)
+        else:
+            reader, writer = await asyncio.open_unix_connection(str(self.socket_file))
 
         # Authenticate to the daemon using its fresh nonce.
         raw_len = await asyncio.wait_for(reader.readexactly(4), self.config.connect_timeout)
