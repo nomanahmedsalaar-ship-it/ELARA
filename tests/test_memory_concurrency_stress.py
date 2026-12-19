@@ -335,57 +335,38 @@ def test_writer_duplicate_check_atomic():
 
 
 # =====================================================================
-# Additional: Cross-process file locking (fcntl)
+# Additional: Cross-process file locking
 # =====================================================================
+def _write_memory_from_process(path: str, idx: int) -> None:
+    """Worker used by the spawn-based cross-process persistence test."""
+    MemoryStore(path).save(
+        Memory(content=f"process memory {idx}", category="process-lock-test")
+    )
+
+
 def test_cross_process_file_lock():
-    """Concurrent writers use the host OS file-locking primitive."""
-    import os
+    """Independent processes must not overwrite each other's memory writes."""
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
 
     with tempfile.TemporaryDirectory() as tmpdir:
         store_path = Path(tmpdir) / "mem.json"
-        MemoryStore(str(store_path))
-        process_local_lock = threading.Lock()
+        worker_count = 20
+        with ProcessPoolExecutor(
+            max_workers=4,
+            mp_context=multiprocessing.get_context("spawn"),
+        ) as executor:
+            list(executor.map(
+                _write_memory_from_process,
+                [str(store_path)] * worker_count,
+                range(worker_count),
+            ))
 
-        def write_direct(idx: int):
-            data = json.dumps({"memories": [{"content": f"direct {idx}", "memory_type": "lt", "category": "test"}]})
-            if os.name == "nt":
-                import msvcrt
-
-                with process_local_lock, store_path.open("a+b") as handle:
-                    handle.seek(0, os.SEEK_END)
-                    if handle.tell() == 0:
-                        handle.write(b" ")
-                        handle.flush()
-                    handle.seek(0)
-                    msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
-                    try:
-                        handle.seek(0)
-                        handle.truncate()
-                        handle.write(data.encode("utf-8"))
-                        handle.flush()
-                    finally:
-                        handle.seek(0)
-                        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                import fcntl
-
-                with store_path.open("a+", encoding="utf-8") as handle:
-                    fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-                    try:
-                        handle.seek(0)
-                        handle.truncate()
-                        handle.write(data)
-                        handle.flush()
-                    finally:
-                        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-
-        with ThreadPoolExecutor(max_workers=10) as executor:
-            futures = [executor.submit(write_direct, i) for i in range(20)]
-            for future in as_completed(futures):
-                future.result()
-
-        with store_path.open("r", encoding="utf-8") as handle:
-            json.load(handle)
+        memories = MemoryStore(str(store_path)).all()
+        assert len(memories) == worker_count
+        assert {item.content for item in memories} == {
+            f"process memory {idx}" for idx in range(worker_count)
+        }
 
 
 if __name__ == "__main__":
