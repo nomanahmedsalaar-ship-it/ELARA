@@ -134,7 +134,7 @@ def test_assistant_and_memory_api_share_the_same_account_store(tmp_path, monkeyp
     managed_memory = memory_routes.get_memory("alice@example.test")
 
     assert Path(settings.memory_path) == managed_memory.store.path
-    assert settings.memory_path.endswith("data/memories.json")
+    assert Path(settings.memory_path).parts[-2:] == ("data", "memories.json")
 
 
 def test_clear_memory_api_only_clears_authenticated_account(tmp_path, monkeypatch):

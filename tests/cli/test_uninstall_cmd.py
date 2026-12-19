@@ -1,5 +1,4 @@
 from argparse import Namespace
-from pathlib import PosixPath
 
 from elara.cli.commands import uninstall_cmd
 
@@ -13,7 +12,6 @@ def test_keep_data_refuses_to_delete_overlapping_install_directory(
     sentinel.write_text("keep me", encoding="utf-8")
 
     monkeypatch.setattr(uninstall_cmd.os, "name", "nt")
-    monkeypatch.setattr(uninstall_cmd, "Path", PosixPath)
     monkeypatch.setattr(uninstall_cmd, "_installation_root", lambda: install_root)
     monkeypatch.setattr(uninstall_cmd, "get_data_dir", lambda: install_root)
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
@@ -38,7 +36,6 @@ def test_keep_data_refuses_to_delete_nested_data_directory(
     sentinel.write_text("keep me", encoding="utf-8")
 
     monkeypatch.setattr(uninstall_cmd.os, "name", "nt")
-    monkeypatch.setattr(uninstall_cmd, "Path", PosixPath)
     monkeypatch.setattr(uninstall_cmd, "_installation_root", lambda: install_root)
     monkeypatch.setattr(uninstall_cmd, "get_data_dir", lambda: data_root)
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))

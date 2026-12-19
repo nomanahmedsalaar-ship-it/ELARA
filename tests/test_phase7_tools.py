@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import tempfile
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -40,7 +41,11 @@ class TestProcessManageTool:
         assert isinstance(data, list)
 
     def test_stop_process(self, tool):
-        r1 = tool.execute(action="start", command="sleep 10")
+        command = (
+            f'"{sys.executable}" -c "import time; time.sleep(10)"'
+            if sys.platform == "win32" else "sleep 10"
+        )
+        r1 = tool.execute(action="start", command=command)
         sid = json.loads(r1.output)["session_id"]
         result = tool.execute(action="stop", session_id=sid)
         assert result.success

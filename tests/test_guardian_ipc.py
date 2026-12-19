@@ -33,6 +33,16 @@ def guardian_socket():
         pass
 
 
+async def _open_guardian_connection(path: str):
+    """Connect using the platform transport published by GuardianIPC."""
+    if os.name == "nt":
+        endpoint = json.loads(Path(path).read_text(encoding="utf-8"))
+        assert endpoint["transport"] == "tcp"
+        assert endpoint["host"] == "127.0.0.1"
+        return await asyncio.open_connection(endpoint["host"], endpoint["port"])
+    return await asyncio.open_unix_connection(path)
+
+
 async def _read_message(reader: asyncio.StreamReader) -> dict:
     raw_len = int.from_bytes(await reader.readexactly(4), "little")
     return json.loads((await reader.readexactly(raw_len)).decode("utf-8"))
@@ -68,7 +78,7 @@ async def test_handler_exception_returns_structured_error(guardian_socket):
     ipc._handle_get_decision = _boom
 
     try:
-        reader, writer = await asyncio.open_unix_connection(guardian_socket)
+        reader, writer = await _open_guardian_connection(guardian_socket)
         try:
             await _send_challenge(ipc, reader, writer)
 
@@ -104,7 +114,7 @@ async def test_unknown_method_returns_structured_error(guardian_socket):
     await ipc.start()
 
     try:
-        reader, writer = await asyncio.open_unix_connection(guardian_socket)
+        reader, writer = await _open_guardian_connection(guardian_socket)
         try:
             await _send_challenge(ipc, reader, writer)
 
