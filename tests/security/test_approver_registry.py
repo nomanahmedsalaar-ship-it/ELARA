@@ -32,7 +32,8 @@ def test_registry_round_trips_enrollment_across_instances(tmp_path):
     second = make_registry(tmp_path, events, first.keyring_manager)
     assert second.list_approvers() == {"phone-1": (key, frozenset({"user-1", "user-2"}))}
     assert b"user-1" not in first.path.read_bytes()
-    assert first.path.stat().st_mode & 0o777 == 0o600
+    if __import__("os").name != "nt":
+        assert first.path.stat().st_mode & 0o777 == 0o600
 
 
 def test_registry_rejects_duplicate_enrollment(tmp_path):
