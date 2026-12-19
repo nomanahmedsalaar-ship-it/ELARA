@@ -114,7 +114,7 @@ async def test_unknown_method_returns_structured_error(guardian_socket):
     await ipc.start()
 
     try:
-        reader, writer = await asyncio.open_unix_connection(guardian_socket)
+        reader, writer = await _open_guardian_connection(guardian_socket)
         try:
             await _send_challenge(ipc, reader, writer)
 
