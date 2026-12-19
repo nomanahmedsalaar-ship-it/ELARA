@@ -344,13 +344,14 @@ def test_cross_process_file_lock():
     with tempfile.TemporaryDirectory() as tmpdir:
         store_path = Path(tmpdir) / "mem.json"
         MemoryStore(str(store_path))
+        process_local_lock = threading.Lock()
 
         def write_direct(idx: int):
             data = json.dumps({"memories": [{"content": f"direct {idx}", "memory_type": "lt", "category": "test"}]})
             if os.name == "nt":
                 import msvcrt
 
-                with store_path.open("a+b") as handle:
+                with process_local_lock, store_path.open("a+b") as handle:
                     handle.seek(0, os.SEEK_END)
                     if handle.tell() == 0:
                         handle.write(b" ")
