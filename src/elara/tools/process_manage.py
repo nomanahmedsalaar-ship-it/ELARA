@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import signal
 import subprocess
 import threading
@@ -213,7 +214,7 @@ class ProcessManageTool(Tool):
                 stdout=stdout_file or subprocess.PIPE,
                 stderr=stderr_file or subprocess.PIPE,
                 env=process_env,
-                start_new_session=True,  # Process group for clean kill
+                start_new_session=(os.name != "nt"),  # POSIX process group; Windows uses process handles
             )
         except Exception as exc:
             if stdout_file:
