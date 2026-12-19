@@ -1,5 +1,7 @@
 name: Test Installer
 
+  workflow_call:
+
 concurrency:
   group: installer-${{ github.ref }}
   cancel-in-progress: true
