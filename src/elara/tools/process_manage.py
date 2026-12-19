@@ -279,8 +279,16 @@ class ProcessManageTool(Tool):
             return ToolResult(success=False, output="", error=f"Invalid signal: {sig}")
 
         try:
-            # Send signal to process group
-            os.killpg(os.getpgid(info.pid), sig_num)
+            if os.name == "nt":
+                # Windows has no POSIX process groups. Terminate the owned
+                # process handle; use kill() for an explicit hard-stop signal.
+                if sig_num == getattr(signal, "SIGKILL", None):
+                    info._process.kill()
+                else:
+                    info._process.terminate()
+            else:
+                # Keep descendants in the managed POSIX process group.
+                os.killpg(os.getpgid(info.pid), sig_num)
         except ProcessLookupError:
             return ToolResult(
                 success=True,
