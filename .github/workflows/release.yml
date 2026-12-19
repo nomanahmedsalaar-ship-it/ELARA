@@ -12,8 +12,12 @@ permissions:
 
 jobs:
   full-pytest:
-    name: Full pytest suite
-    runs-on: ubuntu-latest
+    name: Full pytest suite (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
       - name: Checkout tagged source
