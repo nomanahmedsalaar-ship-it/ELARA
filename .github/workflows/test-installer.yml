@@ -1,12 +1,11 @@
 name: Test Installer
 
-  workflow_call:
-
 concurrency:
   group: installer-${{ github.ref }}
   cancel-in-progress: true
 
 on:
+  workflow_call:
   push:
     branches: [security/p0-milestone, implementation/m1-security-hardening, implementation/m1-runtime-completion, main]
     paths:
