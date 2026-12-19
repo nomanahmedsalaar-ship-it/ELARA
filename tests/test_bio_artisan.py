@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import tempfile
+import sys
 from pathlib import Path
 
 import pytest
@@ -201,9 +202,9 @@ class TestCodeOrganelle:
     def test_terminal_timeout(self, tmp_path: Path):
         """Test terminal command timeout."""
         organelle = CodeOrganelle(id="code_1", workspace=tmp_path)
-        # On Linux, ping -n is not available; use a command that actually times out.
-        # Wait longer than the ping would take, but less than sleep 10.
-        result = organelle.terminal("sleep 10", timeout=1)
+        # Use the active interpreter so the timeout test is independent of shell tools.
+        command = f'"{sys.executable}" -c "import time; time.sleep(10)"'
+        result = organelle.terminal(command, timeout=1)
         
         assert result["status"] == "error"
         assert "timed out" in result.get("error", "").lower()
