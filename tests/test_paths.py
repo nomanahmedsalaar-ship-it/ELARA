@@ -1,6 +1,9 @@
 """Regression tests for the shared platform path helpers."""
 
 from pathlib import Path
+import sys
+
+import pytest
 
 from elara import paths
 from elara.cli.commands import config_cmd
@@ -152,6 +155,7 @@ def test_data_dir_honors_explicit_override(tmp_path, monkeypatch):
     assert paths.get_data_dir() == override
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux XDG path behavior is validated on Linux runners")
 def test_data_dir_uses_xdg_default_on_linux(tmp_path, monkeypatch):
     monkeypatch.delenv("ELARA_DATA_DIR", raising=False)
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg-data"))
