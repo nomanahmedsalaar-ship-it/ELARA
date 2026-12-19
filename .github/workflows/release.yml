@@ -9,7 +9,35 @@ permissions:
   contents: write
 
 jobs:
+  full-pytest:
+    name: Full pytest suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout tagged source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - name: Install ELARA and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[whatsapp]"
+          python -m pip install pytest pytest-asyncio pytest-timeout
+      - name: Run complete test suite
+        env:
+          PYTHONPATH: src
+          ELARA_JWT_SECRET: unit-test-jwt-secret-never-use-in-production
+        run: python -m pytest -q -ra --tb=short tests
+
+  installer-validation:
+    name: Cross-platform installer validation
+    uses: ./.github/workflows/test-installer.yml
+
   build-source:
+    needs: [full-pytest, installer-validation]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout tagged source
