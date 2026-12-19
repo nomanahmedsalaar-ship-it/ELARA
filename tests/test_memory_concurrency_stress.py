@@ -338,33 +338,53 @@ def test_writer_duplicate_check_atomic():
 # Additional: Cross-process file locking (fcntl)
 # =====================================================================
 def test_cross_process_file_lock():
-    """Multiple processes writing to the same MemoryStore file should not
-    corrupt it. (Simulated with threads + fcntl)."""
-    import fcntl
+    """Concurrent writers use the host OS file-locking primitive."""
+    import os
 
     with tempfile.TemporaryDirectory() as tmpdir:
         store_path = Path(tmpdir) / "mem.json"
-        store = MemoryStore(str(store_path))
+        MemoryStore(str(store_path))
 
-        # Simulate cross-process contention by using fcntl directly
         def write_direct(idx: int):
             data = json.dumps({"memories": [{"content": f"direct {idx}", "memory_type": "lt", "category": "test"}]})
-            with store_path.open("w") as f:
-                fcntl.flock(f.fileno(), fcntl.LOCK_EX)
-                f.write(data)
-                f.flush()
-                fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+            if os.name == "nt":
+                import msvcrt
 
-        # This test just ensures the file locking mechanism in MemoryStore
-        # doesn't crash when used alongside other writers
+                with store_path.open("a+b") as handle:
+                    handle.seek(0, os.SEEK_END)
+                    if handle.tell() == 0:
+                        handle.write(b" ")
+                        handle.flush()
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+                    try:
+                        handle.seek(0)
+                        handle.truncate()
+                        handle.write(data.encode("utf-8"))
+                        handle.flush()
+                    finally:
+                        handle.seek(0)
+                        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+
+                with store_path.open("a+", encoding="utf-8") as handle:
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+                    try:
+                        handle.seek(0)
+                        handle.truncate()
+                        handle.write(data)
+                        handle.flush()
+                    finally:
+                        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
         with ThreadPoolExecutor(max_workers=10) as executor:
             futures = [executor.submit(write_direct, i) for i in range(20)]
-            for f in as_completed(futures):
-                f.result()
+            for future in as_completed(futures):
+                future.result()
 
-        # File should be valid JSON
-        with store_path.open("r") as f:
-            json.load(f)
+        with store_path.open("r", encoding="utf-8") as handle:
+            json.load(handle)
 
 
 if __name__ == "__main__":
