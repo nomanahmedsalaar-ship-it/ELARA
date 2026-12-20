@@ -4,11 +4,8 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import builtins
 import os
-try:
-    import resource
-except ImportError:  # Windows does not provide the resource module.
-    resource = None  # type: ignore[assignment]
 import sys
 import tempfile
 import threading
@@ -60,7 +57,12 @@ class SkillSandbox:
 
     def run(self, func: Callable[[], Any], *, timeout: float | None = None) -> Any:
         """Run a function in the sandbox."""
-        self._apply_limits()
+        # This executor runs user code in a thread. POSIX setrlimit() changes
+        # limits for the entire process, not just this thread, so applying
+        # memory/CPU limits here would constrain ELARA itself and can prevent
+        # unrelated threads, subprocesses, and SQLite operations from working.
+        # Enforce wall time here; memory/CPU limits require a process-isolated
+        # worker and must not be applied to the host process.
         self._start_time = time.monotonic()
 
         self._thread = threading.Thread(target=self._run_target, args=(func,))
@@ -84,26 +86,6 @@ class SkillSandbox:
             self._result = func()
         except BaseException as exc:
             self._exception = exc
-
-    def _apply_limits(self) -> None:
-        """Apply resource limits to the current process/thread."""
-        # Resource limits are available on Unix; Windows uses wall-time limits only.
-        if resource is None:
-            return
-
-        # Memory limit (best effort — resource limits affect whole process on Unix)
-        if hasattr(resource, "RLIMIT_AS"):
-            mem_bytes = self.limits.max_memory_mb * 1024 * 1024
-            resource.setrlimit(resource.RLIMIT_AS, (mem_bytes, mem_bytes))
-
-        # CPU time limit
-        if hasattr(resource, "RLIMIT_CPU"):
-            resource.setrlimit(resource.RLIMIT_CPU, (self.limits.max_cpu_seconds, self.limits.max_cpu_seconds))
-
-        # File size limit
-        if hasattr(resource, "RLIMIT_FSIZE"):
-            fsize = self.limits.max_file_size_mb * 1024 * 1024
-            resource.setrlimit(resource.RLIMIT_FSIZE, (fsize, fsize))
 
     @contextlib.contextmanager
     def restricted_imports(self):
@@ -145,8 +127,6 @@ class SkillSandbox:
                 if not is_allowed(path):
                     raise SandboxError(f"Write access denied: {path}")
             return original_open(file, mode, *args, **kwargs)
-
-        import builtins
 
         builtins.open = restricted_open
         try:
