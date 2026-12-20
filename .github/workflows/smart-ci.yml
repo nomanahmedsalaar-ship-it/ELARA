@@ -93,7 +93,12 @@ jobs:
 
           mode = os.environ["MODE"]
           targets = json.loads(os.environ["TESTS_JSON"])
-          command = [sys.executable, "-m", "pytest", "-q", "-ra", "--tb=short"]
+          command = [
+              sys.executable, "-m", "pytest",
+              "-vv", "-ra", "--tb=short",
+              "--durations=25",
+              "--timeout=180", "--timeout-method=signal",
+          ]
           command += targets if mode == "targeted" else ["tests"]
           raise SystemExit(subprocess.call(command))
           PY
