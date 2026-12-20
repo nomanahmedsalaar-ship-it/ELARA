@@ -6,7 +6,7 @@ import argparse
 import os
 import shutil
 import sys
-from pathlib import Path
+from pathlib import Path, PosixPath, WindowsPath
 
 from elara.paths import get_data_dir
 
@@ -38,8 +38,8 @@ def run(args: argparse.Namespace) -> int:
 
     try:
         root = _installation_root()
-        local = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local"))
-        roaming = Path(os.environ.get("APPDATA", Path.home() / "AppData/Roaming"))
+        local = _NATIVE_PATH(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local"))
+        roaming = _NATIVE_PATH(os.environ.get("APPDATA", Path.home() / "AppData/Roaming"))
         bin_dir = local / "Programs" / "ELARA" / "bin"
         data_dir = get_data_dir()
         config_dir = roaming / "ELARA"
