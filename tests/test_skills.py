@@ -368,6 +368,24 @@ class TestSandbox:
         result = executor.execute_skill_function(simple_func)
         assert result == 42
 
+    def test_sandbox_does_not_change_host_process_resource_limits(self):
+        import importlib.util
+        if importlib.util.find_spec("resource") is None:
+            pytest.skip("POSIX resource limits are unavailable on this platform")
+        import resource
+
+        before = {
+            name: resource.getrlimit(getattr(resource, name))
+            for name in ("RLIMIT_AS", "RLIMIT_CPU", "RLIMIT_FSIZE")
+            if hasattr(resource, name)
+        }
+        SkillSandboxedExecutor().execute_skill_function(lambda: "safe")
+        after = {
+            name: resource.getrlimit(getattr(resource, name))
+            for name in before
+        }
+        assert after == before
+
     def test_sandbox_timeout(self):
         import time
 
