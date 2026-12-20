@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import os
 import sys
-from pathlib import Path
+from pathlib import Path, PosixPath, WindowsPath
+
+# Capture the native path class before tests or callers override os.name.
+_NATIVE_PATH = WindowsPath if sys.platform == "win32" else PosixPath
 
 
 def get_config_dir() -> Path:
@@ -31,7 +34,7 @@ def get_data_dir() -> Path:
     if os.name == "nt":
         root = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA")
         if root:
-            return Path(root) / "ELARA"
+            return _NATIVE_PATH(root) / "ELARA"
         return Path.home() / "AppData" / "Local" / "ELARA"
 
     if sys.platform == "darwin":
