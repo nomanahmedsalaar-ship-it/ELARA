@@ -40,11 +40,10 @@ class SandboxError(Exception):
 class SkillSandbox:
     """Restricted execution environment for skills.
 
-    Provides:
-    - Memory and CPU limits (via resource module)
-    - Filesystem isolation (chroot-like via allowed_paths)
-    - Module import restrictions
-    - Network/ subprocess blocking
+    Provides best-effort in-process restrictions and wall-clock timeouts.
+    Memory and CPU limits are intentionally not applied here: this executor
+    uses a thread, and process-wide resource limits would affect ELARA itself.
+    Strong resource isolation requires a separate worker process.
     """
 
     def __init__(self, limits: SandboxLimits | None = None) -> None:
