@@ -36,7 +36,7 @@ jobs:
         env:
           PYTHONPATH: src
           ELARA_JWT_SECRET: unit-test-jwt-secret-never-use-in-production
-        run: python -m pytest -vv -ra --tb=short --durations=25 --timeout=180 --timeout-method=signal tests
+        run: python -m pytest -vv -ra --tb=short --durations=25 --timeout=180 --timeout-method=thread tests
 
   installer-validation:
     name: Cross-platform installer validation
