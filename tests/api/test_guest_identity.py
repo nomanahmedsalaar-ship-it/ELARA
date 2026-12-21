@@ -357,3 +357,36 @@ def test_household_guest_gate_requires_shared_provider_after_admin(tmp_path, mon
         ConfiguredProviderStore,
     )
     _REAL_HOUSEHOLD_GATE()
+
+
+def test_household_status_exposes_only_setup_flags(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_JWT_SECRET", "test-household-status-secret-long")
+    client = _client()
+    response = client.get("/v1/auth/household-status")
+    assert response.status_code == 200
+    assert response.json() == {
+        "admin_configured": False,
+        "provider_configured": False,
+        "guest_access_enabled": False,
+    }
+
+    monkeypatch.setattr(auth_routes, "_users_loaded", False)
+    monkeypatch.setattr(auth_routes, "_users", {})
+    auth_routes._get_or_create_google_user("admin@example.com", "Admin")
+
+    class ConfiguredProviderStore:
+        def list_providers(self):
+            return ["gemini"]
+
+    monkeypatch.setattr(
+        "elara.providers.CentralProviderConfigStore",
+        ConfiguredProviderStore,
+    )
+    response = client.get("/v1/auth/household-status")
+    assert response.status_code == 200
+    assert response.json() == {
+        "admin_configured": True,
+        "provider_configured": True,
+        "guest_access_enabled": True,
+    }
