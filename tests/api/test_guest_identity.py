@@ -306,3 +306,54 @@ def test_linked_google_guest_cannot_create_guest_recovery_code(tmp_path, monkeyp
         headers={"Origin": "http://testserver"},
     )
     assert denied.status_code == 403
+
+
+# Existing identity/linking tests exercise guest mechanics independently of the
+# household bootstrap gate. Dedicated tests below cover the real gate itself.
+_REAL_HOUSEHOLD_GATE = auth_routes.require_household_guest_access_ready
+
+
+@pytest.fixture(autouse=True)
+def _bypass_household_gate_for_identity_unit_tests(monkeypatch):
+    monkeypatch.setattr(auth_routes, "require_household_guest_access_ready", lambda: None)
+
+
+def test_household_guest_gate_rejects_before_first_verified_admin(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_JWT_SECRET", "test-household-gate-secret-long-enough")
+    with pytest.raises(HTTPException) as denied:
+        _REAL_HOUSEHOLD_GATE()
+    assert denied.value.status_code == 403
+    assert "first administrator" in denied.value.detail
+
+
+def test_household_guest_gate_requires_shared_provider_after_admin(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_JWT_SECRET", "test-household-gate-secret-long-enough")
+    monkeypatch.setattr(auth_routes, "_users_loaded", False)
+    monkeypatch.setattr(auth_routes, "_users", {})
+    admin = auth_routes._get_or_create_google_user("admin@example.com", "Admin")
+    assert admin["role"] == "admin"
+
+    class EmptyProviderStore:
+        def list_providers(self):
+            return []
+
+    monkeypatch.setattr(
+        "elara.providers.CentralProviderConfigStore",
+        EmptyProviderStore,
+    )
+    with pytest.raises(HTTPException) as denied:
+        _REAL_HOUSEHOLD_GATE()
+    assert denied.value.status_code == 403
+    assert "configure an AI provider" in denied.value.detail
+
+    class ConfiguredProviderStore:
+        def list_providers(self):
+            return ["gemini"]
+
+    monkeypatch.setattr(
+        "elara.providers.CentralProviderConfigStore",
+        ConfiguredProviderStore,
+    )
+    _REAL_HOUSEHOLD_GATE()
