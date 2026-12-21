@@ -156,6 +156,7 @@
 
     // ── Auth / user ────────────────────────────────────────────────────
     authCheck() { return this.get("/v1/auth/me"); }
+    householdStatus() { return this.get("/v1/auth/household-status"); }
     createGuestIdentity() { return this.post("/v1/auth/guest"); }
     createGuestRecoveryCode() { return this.post("/v1/auth/guest/recovery-code"); }
     recoverGuest(recovery_code) { return this.post("/v1/auth/guest/recover", { body: { recovery_code } }); }
