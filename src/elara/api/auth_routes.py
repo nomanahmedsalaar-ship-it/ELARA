@@ -691,6 +691,7 @@ def validate_active_user_claims(claims: dict[str, Any]) -> dict[str, Any]:
             if identity_type == "guest":
                 if guest["linked_google_email"]:
                     raise HTTPException(status_code=401, detail="This guest session has been linked to a Google account")
+                require_household_guest_access_ready()
                 return {**claims, "sub": subject, "role": "reader", "identity_type": "guest"}
             email = str(claims.get("email", "")).strip().lower()
             if not email or email != str(guest["linked_google_email"] or "").lower():
