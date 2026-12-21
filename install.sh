@@ -154,6 +154,29 @@ detect_os() {
     verbose "Detected OS: $OS, Arch: $ARCH"
 }
 
+ensure_homebrew() {
+    [[ "$OS" != "macos" ]] && return
+    [[ "$SKIP_SYSTEM_DEPS" == true ]] && return
+    command -v brew >/dev/null 2>&1 && return
+
+    command -v curl >/dev/null 2>&1 || die "Homebrew is missing and curl is unavailable. Install Homebrew first: https://brew.sh/"
+    log "Homebrew is required on macOS to install Git and Python 3.14."
+    confirm "Homebrew is not installed. Install it using the official Homebrew installer?" || die "Homebrew is required. Install it from https://brew.sh/ and rerun ELARA installer."
+
+    /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" \
+        || die "Homebrew installation failed. Install it from https://brew.sh/ and rerun ELARA installer."
+
+    # Homebrew does not always modify PATH in the current non-interactive shell.
+    if [[ -x /opt/homebrew/bin/brew ]]; then
+        eval "$(/opt/homebrew/bin/brew shellenv)"
+    elif [[ -x /usr/local/bin/brew ]]; then
+        eval "$(/usr/local/bin/brew shellenv)"
+    fi
+
+    command -v brew >/dev/null 2>&1 || die "Homebrew installed but brew is not on PATH. Open a new terminal and rerun the installer."
+    ok "Homebrew is ready"
+}
+
 detect_package_manager() {
     case "$OS" in
         linux)
@@ -487,9 +510,9 @@ main() {
     fi
     
     detect_os
+    ensure_homebrew
     detect_package_manager
-    # Install/bootstrap platform dependencies (including Homebrew Python on macOS)
-    # before resolving the required interpreter.
+    # Install platform dependencies before resolving the required interpreter.
     install_system_deps
     find_python
     
