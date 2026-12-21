@@ -384,3 +384,22 @@ def test_household_status_exposes_only_setup_flags(tmp_path, monkeypatch):
     assert response.status_code == 200
     assert response.json()["guest_access_enabled"] is True
     assert response.json()["provider_configured"] is True
+
+
+def test_guest_creation_endpoint_is_blocked_until_first_admin_login(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_JWT_SECRET", "test-household-endpoint-secret-long")
+    monkeypatch.setattr(auth_routes, "require_household_guest_access_ready", _REAL_HOUSEHOLD_GATE)
+    client = _client()
+
+    denied = client.post("/v1/auth/guest")
+    assert denied.status_code == 403
+
+    monkeypatch.setattr(auth_routes, "_users_loaded", False)
+    monkeypatch.setattr(auth_routes, "_users", {})
+    admin = auth_routes._get_or_create_google_user("admin@example.com", "Admin")
+    assert admin["role"] == "admin"
+
+    allowed = client.post("/v1/auth/guest")
+    assert allowed.status_code == 201
+    assert allowed.json()["identity_type"] == "guest"
