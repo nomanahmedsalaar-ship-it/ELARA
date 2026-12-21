@@ -135,8 +135,7 @@
     } catch (_) {
       api.setAccessToken(null);
     }
-    // LAN guest mode stays unavailable until the first verified Admin has
-    // configured the installation's shared AI provider.
+    // LAN guest mode activates immediately after the first verified Admin signs in.
     try {
       const setup = await api.householdStatus();
       const guestButton = gate.querySelector("#elara-guest-start");
@@ -145,9 +144,9 @@
         guestButton.textContent = "Guest access unlocks after Admin setup";
         guestButton.style.opacity = ".55";
         gate.querySelector("#elara-auth-description").textContent =
-          "First, the household administrator must sign in with Google and configure the shared AI provider. Guest access will then activate on this LAN.";
+          "First, the household administrator must sign in with Google. Guest access then activates on this LAN; AI chat becomes available after the Admin configures a shared provider.";
         error.textContent = setup.admin_configured
-          ? "Admin account is ready. Complete shared AI provider setup to enable guest access."
+          ? "Admin account is ready. Guest access should now be available; shared AI chat depends on provider setup."
           : "No household administrator is configured yet. Sign in with Google to become the first Admin.";
         return;
       }
