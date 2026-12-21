@@ -135,15 +135,28 @@
     } catch (_) {
       api.setAccessToken(null);
     }
-    // A fresh browser automatically receives its own persistent guest identity.
-    // Existing guest/member cookies are reused by authCheck above.
+    // LAN guest mode stays unavailable until the first verified Admin has
+    // configured the installation's shared AI provider.
     try {
+      const setup = await api.householdStatus();
+      const guestButton = gate.querySelector("#elara-guest-start");
+      if (!setup.guest_access_enabled) {
+        guestButton.disabled = true;
+        guestButton.textContent = "Guest access unlocks after Admin setup";
+        guestButton.style.opacity = ".55";
+        gate.querySelector("#elara-auth-description").textContent =
+          "First, the household administrator must sign in with Google and configure the shared AI provider. Guest access will then activate on this LAN.";
+        error.textContent = setup.admin_configured
+          ? "Admin account is ready. Complete shared AI provider setup to enable guest access."
+          : "No household administrator is configured yet. Sign in with Google to become the first Admin.";
+        return;
+      }
       await api.createGuestIdentity();
       // Require the user to save the one-time recovery code before entering.
       await createAndShowRecovery(gate);
       return;
     } catch (guestError) {
-      error.textContent = guestError.message || "Could not start a guest session. You can retry below or sign in with Google.";
+      error.textContent = guestError.message || "Could not check household setup. Sign in with Google or retry.";
     }
   }
 
