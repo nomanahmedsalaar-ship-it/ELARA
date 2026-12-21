@@ -6,13 +6,16 @@ import argparse
 import os
 import shutil
 import sys
-from pathlib import Path
+from pathlib import Path, PosixPath, WindowsPath
 
 from elara.paths import get_data_dir
 
 from elara.cli.formatters import (
     print_error, print_info, print_success, print_warning, confirm,
 )
+
+# Keep path construction tied to the host OS even when os.name is mocked.
+_NATIVE_PATH = WindowsPath if sys.platform == "win32" else PosixPath
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -38,8 +41,10 @@ def run(args: argparse.Namespace) -> int:
 
     try:
         root = _installation_root()
-        local = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local"))
-        roaming = Path(os.environ.get("APPDATA", Path.home() / "AppData/Roaming"))
+        local_root = os.environ.get("LOCALAPPDATA")
+        roaming_root = os.environ.get("APPDATA")
+        local = _NATIVE_PATH(local_root) if local_root else _NATIVE_PATH.home() / "AppData" / "Local"
+        roaming = _NATIVE_PATH(roaming_root) if roaming_root else _NATIVE_PATH.home() / "AppData" / "Roaming"
         bin_dir = local / "Programs" / "ELARA" / "bin"
         data_dir = get_data_dir()
         config_dir = roaming / "ELARA"

@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import shutil
 import subprocess
 import threading
 import time
@@ -642,11 +643,5 @@ class ComputerUseTool(Tool):
             return ToolResult(success=False, output="", error=f"Command failed: {exc}")
 
     def _which(self, tool: str) -> bool:
-        """Check if a command exists."""
-        try:
-            subprocess.run(
-                ["which", tool], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True
-            )
-            return True
-        except subprocess.CalledProcessError:
-            return False
+        """Check command availability using the host platform search rules."""
+        return shutil.which(tool) is not None

@@ -28,6 +28,12 @@ _WINDOWS_ALLOWED_COMMANDS = frozenset(
         "Get-Process",
         "Get-Service",
         "Get-ComputerInfo",
+        # PowerShell aliases retained for portable tool/test commands.
+        "pwd",
+        "ls",
+        "cat",
+        "date",
+        "ps",
         "python",
         "pytest",
         "git",

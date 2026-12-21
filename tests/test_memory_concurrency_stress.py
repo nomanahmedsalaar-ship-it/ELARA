@@ -335,36 +335,38 @@ def test_writer_duplicate_check_atomic():
 
 
 # =====================================================================
-# Additional: Cross-process file locking (fcntl)
+# Additional: Cross-process file locking
 # =====================================================================
+def _write_memory_from_process(path: str, idx: int) -> None:
+    """Worker used by the spawn-based cross-process persistence test."""
+    MemoryStore(path).save(
+        Memory(content=f"process memory {idx}", category="process-lock-test")
+    )
+
+
 def test_cross_process_file_lock():
-    """Multiple processes writing to the same MemoryStore file should not
-    corrupt it. (Simulated with threads + fcntl)."""
-    import fcntl
+    """Independent processes must not overwrite each other's memory writes."""
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
 
     with tempfile.TemporaryDirectory() as tmpdir:
         store_path = Path(tmpdir) / "mem.json"
-        store = MemoryStore(str(store_path))
+        worker_count = 20
+        with ProcessPoolExecutor(
+            max_workers=4,
+            mp_context=multiprocessing.get_context("spawn"),
+        ) as executor:
+            list(executor.map(
+                _write_memory_from_process,
+                [str(store_path)] * worker_count,
+                range(worker_count),
+            ))
 
-        # Simulate cross-process contention by using fcntl directly
-        def write_direct(idx: int):
-            data = json.dumps({"memories": [{"content": f"direct {idx}", "memory_type": "lt", "category": "test"}]})
-            with store_path.open("w") as f:
-                fcntl.flock(f.fileno(), fcntl.LOCK_EX)
-                f.write(data)
-                f.flush()
-                fcntl.flock(f.fileno(), fcntl.LOCK_UN)
-
-        # This test just ensures the file locking mechanism in MemoryStore
-        # doesn't crash when used alongside other writers
-        with ThreadPoolExecutor(max_workers=10) as executor:
-            futures = [executor.submit(write_direct, i) for i in range(20)]
-            for f in as_completed(futures):
-                f.result()
-
-        # File should be valid JSON
-        with store_path.open("r") as f:
-            json.load(f)
+        memories = MemoryStore(str(store_path)).all()
+        assert len(memories) == worker_count
+        assert {item.content for item in memories} == {
+            f"process memory {idx}" for idx in range(worker_count)
+        }
 
 
 if __name__ == "__main__":

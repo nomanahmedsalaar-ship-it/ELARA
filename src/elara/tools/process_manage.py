@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import signal
 import subprocess
 import threading
@@ -213,7 +214,7 @@ class ProcessManageTool(Tool):
                 stdout=stdout_file or subprocess.PIPE,
                 stderr=stderr_file or subprocess.PIPE,
                 env=process_env,
-                start_new_session=True,  # Process group for clean kill
+                start_new_session=(os.name != "nt"),  # POSIX process group; Windows uses process handles
             )
         except Exception as exc:
             if stdout_file:
@@ -278,8 +279,16 @@ class ProcessManageTool(Tool):
             return ToolResult(success=False, output="", error=f"Invalid signal: {sig}")
 
         try:
-            # Send signal to process group
-            os.killpg(os.getpgid(info.pid), sig_num)
+            if os.name == "nt":
+                # Windows has no POSIX process groups. Terminate the owned
+                # process handle; use kill() for an explicit hard-stop signal.
+                if sig_num == getattr(signal, "SIGKILL", None):
+                    info._process.kill()
+                else:
+                    info._process.terminate()
+            else:
+                # Keep descendants in the managed POSIX process group.
+                os.killpg(os.getpgid(info.pid), sig_num)
         except ProcessLookupError:
             return ToolResult(
                 success=True,

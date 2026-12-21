@@ -5,6 +5,7 @@ concurrency:
   cancel-in-progress: true
 
 on:
+  workflow_call:
   push:
     branches: [security/p0-milestone, implementation/m1-security-hardening, implementation/m1-runtime-completion, main]
     paths:
@@ -331,7 +332,7 @@ jobs:
           ELARA_TEST_BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
           mkdir -p "$ELARA_UPGRADE_DIR"
-          printf 'preserve this installation\\n' > "$ELARA_UPGRADE_DIR/keep.txt"
+          printf '%s\n' 'preserve this installation' > "$ELARA_UPGRADE_DIR/keep.txt"
           if bash install.sh --yes --skip-system-deps --skip-shell-rc --branch "$ELARA_TEST_BRANCH" --install-dir "$ELARA_UPGRADE_DIR" --bin-dir "$ELARA_UPGRADE_BIN_DIR"; then
             echo "Installer unexpectedly accepted an existing installation path"
             exit 1

@@ -1,5 +1,7 @@
 from argparse import Namespace
 from pathlib import Path
+import os
+import pytest
 import subprocess
 
 import requests
@@ -32,6 +34,8 @@ def test_version_install_is_rejected_without_mutation(capsys):
 
 
 def test_legacy_shell_updater_is_disabled_without_touching_install(tmp_path):
+    if os.name == "nt":
+        pytest.skip("legacy updater is POSIX Bash; Windows updater has separate validation")
     repo_root = Path(__file__).resolve().parents[2]
     install_dir = tmp_path / "existing-install"
     install_dir.mkdir()
