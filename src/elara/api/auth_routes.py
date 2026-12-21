@@ -880,10 +880,33 @@ def require_voice_role(request: Request) -> None:
 # Route registration
 # ---------------------------------------------------------------------------
 
+def require_household_guest_access_ready() -> None:
+    """Allow LAN guest identities only after the first Google admin configures a shared provider."""
+    connection = _connect_users_db()
+    try:
+        admin = connection.execute(
+            "SELECT email FROM users WHERE role='admin' AND google_verified=1 AND account_status='approved' ORDER BY created_at LIMIT 1"
+        ).fetchone()
+    finally:
+        connection.close()
+    if admin is None:
+        raise HTTPException(status_code=403, detail="ELARA household setup is not complete. The first administrator must sign in with Google.")
+
+    # Import lazily to avoid the provider-routes -> auth-routes import cycle.
+    from elara.providers import CentralProviderConfigStore
+    try:
+        configured = CentralProviderConfigStore().list_providers()
+    except Exception as exc:
+        logger.exception("Could not inspect the central AI provider configuration")
+        raise HTTPException(status_code=503, detail="ELARA shared AI provider setup could not be verified") from exc
+    if not configured:
+        raise HTTPException(status_code=403, detail="ELARA household setup is not complete. The administrator must configure an AI provider first.")
+
 def register_routes(app: FastAPI) -> None:
     @app.post("/v1/auth/guest", status_code=status.HTTP_201_CREATED)
     def create_guest(request: Request, response: Response) -> dict[str, Any]:
         """Create a durable, isolated local identity without requiring Google."""
+        require_household_guest_access_ready()
         guest_id = uuid.uuid4().hex
         created_at = datetime.now(timezone.utc).isoformat()
         connection = _connect_users_db()
