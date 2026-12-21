@@ -294,6 +294,8 @@ def test_task_records_cannot_be_granted_as_memory_consent(tmp_path, monkeypatch)
 def test_unlinked_guest_cannot_access_private_memory(tmp_path, monkeypatch):
     monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("ELARA_JWT_SECRET", "guest-memory-isolation-test-secret")
+    # This test targets memory isolation, not household bootstrap eligibility.
+    monkeypatch.setattr(auth_routes, "require_household_guest_access_ready", lambda: None)
     client = TestClient(app)
     created = client.post("/v1/auth/guest")
     assert created.status_code == 201
