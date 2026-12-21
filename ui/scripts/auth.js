@@ -12,11 +12,12 @@
     resolveReady(true);
   }
 
-  function showGuestRecovery(gate, recoveryCode) {
+  function showGuestRecovery(gate, recoveryCode, providerConfigured) {
     const section = gate.querySelector("section");
     section.innerHTML = '<div style="font-size:13px;letter-spacing:4px;color:#72d6e8;margin-bottom:12px">◈ ELARA</div>' +
       '<h1 style="font-size:26px;margin:0 0 8px">Save your guest recovery code</h1>' +
       '<p style="color:#a8b5c5;line-height:1.5">This code is shown only once. Save it somewhere safe so you can recover this guest profile if you lose this browser session.</p>' +
+      (providerConfigured === false ? '<p role="status" style="padding:10px;border:1px solid #8b6b35;border-radius:8px;color:#f2d49b;line-height:1.5">Guest access is active. AI chat is waiting for the Admin to configure the shared household AI provider.</p>' : '') +
       '<label for="elara-guest-recovery-display" style="display:block;margin:18px 0 8px">Your recovery code</label>' +
       '<textarea id="elara-guest-recovery-display" readonly rows="3" spellcheck="false" style="box-sizing:border-box;width:100%;padding:12px;border:1px solid #405064;border-radius:8px;background:#0b1119;color:white;resize:vertical"></textarea>' +
       '<button id="elara-guest-recovery-copy" type="button" style="width:100%;padding:12px;margin-top:10px;border:1px solid #526276;border-radius:9px;background:#e9f0f7;color:#111923;font-weight:700;cursor:pointer">Copy recovery code</button>' +
@@ -47,11 +48,11 @@
     });
   }
 
-  async function createAndShowRecovery(gate) {
+  async function createAndShowRecovery(gate, providerConfigured) {
     const section = gate.querySelector("section");
     try {
       const recovery = await api.createGuestRecoveryCode();
-      showGuestRecovery(gate, recovery.recovery_code);
+      showGuestRecovery(gate, recovery.recovery_code, providerConfigured);
     } catch (err) {
       section.innerHTML = '<div style="font-size:13px;letter-spacing:4px;color:#72d6e8;margin-bottom:12px">◈ ELARA</div>' +
         '<h1 style="font-size:26px;margin:0 0 8px">Secure your guest profile</h1>' +
@@ -152,7 +153,7 @@
       }
       await api.createGuestIdentity();
       // Require the user to save the one-time recovery code before entering.
-      await createAndShowRecovery(gate);
+      await createAndShowRecovery(gate, setup.provider_configured);
       return;
     } catch (guestError) {
       error.textContent = guestError.message || "Could not check household setup. Sign in with Google or retry.";
