@@ -101,21 +101,13 @@ Older Unix installations may have used `~/.local/share/elara` for both applicati
 
 ## Upgrade
 
-Re-run the installer using the same install directory and branch. If the existing installation is a clean Git checkout, the installer fetches the selected branch and performs a fast-forward-only update before refreshing the Python environment and package.
+Automatic in-place upgrades are currently disabled on both Windows and Linux. The installer deliberately refuses to run when the application install directory already exists; this prevents overwriting an existing installation without a verified backup and rollback process.
 
-Linux/macOS:
+For now, do not rerun the installer over an existing installation and do not delete the application or data directories as a workaround. A safe upgrade/migration procedure will be documented when transactional backup, verification, and rollback are implemented. Back up important ELARA data before any manual migration.
 
-```bash
-bash install.sh --yes
-```
+## Fresh reinstall
 
-Windows PowerShell:
-
-```powershell
-.\install.ps1 -Yes
-```
-
-If the install directory contains local Git changes, the installer stops rather than overwriting them. Back up or commit those changes before retrying. Keep a separate backup of important user data before upgrading.
+A separate fresh installation requires a new, empty application install directory. Keep the persistent data directory untouched. If you need to replace an existing installation, first make a verified backup of both the application configuration and persistent data, then follow a separately documented migration procedure; do not assume the installer migrates old data automatically.
 
 ## Uninstall
 
