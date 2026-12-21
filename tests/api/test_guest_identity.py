@@ -327,7 +327,7 @@ def test_household_guest_gate_rejects_before_first_verified_admin(tmp_path, monk
     assert "first administrator" in denied.value.detail
 
 
-def test_household_guest_gate_requires_shared_provider_after_admin(tmp_path, monkeypatch):
+def test_household_guest_gate_opens_after_first_admin_even_before_provider_setup(tmp_path, monkeypatch):
     monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("ELARA_JWT_SECRET", "test-household-gate-secret-long-enough")
     monkeypatch.setattr(auth_routes, "_users_loaded", False)
@@ -335,27 +335,8 @@ def test_household_guest_gate_requires_shared_provider_after_admin(tmp_path, mon
     admin = auth_routes._get_or_create_google_user("admin@example.com", "Admin")
     assert admin["role"] == "admin"
 
-    class EmptyProviderStore:
-        def list_providers(self):
-            return []
-
-    monkeypatch.setattr(
-        "elara.providers.CentralProviderConfigStore",
-        EmptyProviderStore,
-    )
-    with pytest.raises(HTTPException) as denied:
-        _REAL_HOUSEHOLD_GATE()
-    assert denied.value.status_code == 403
-    assert "configure an AI provider" in denied.value.detail
-
-    class ConfiguredProviderStore:
-        def list_providers(self):
-            return ["gemini"]
-
-    monkeypatch.setattr(
-        "elara.providers.CentralProviderConfigStore",
-        ConfiguredProviderStore,
-    )
+    # The user's requirement is explicit: LAN guest access turns on after
+    # the first verified Admin login, not after provider configuration.
     _REAL_HOUSEHOLD_GATE()
 
 
@@ -375,6 +356,22 @@ def test_household_status_exposes_only_setup_flags(tmp_path, monkeypatch):
     monkeypatch.setattr(auth_routes, "_users", {})
     auth_routes._get_or_create_google_user("admin@example.com", "Admin")
 
+    class EmptyProviderStore:
+        def list_providers(self):
+            return []
+
+    monkeypatch.setattr(
+        "elara.providers.CentralProviderConfigStore",
+        EmptyProviderStore,
+    )
+    response = client.get("/v1/auth/household-status")
+    assert response.status_code == 200
+    assert response.json() == {
+        "admin_configured": True,
+        "provider_configured": False,
+        "guest_access_enabled": True,
+    }
+
     class ConfiguredProviderStore:
         def list_providers(self):
             return ["gemini"]
@@ -385,8 +382,5 @@ def test_household_status_exposes_only_setup_flags(tmp_path, monkeypatch):
     )
     response = client.get("/v1/auth/household-status")
     assert response.status_code == 200
-    assert response.json() == {
-        "admin_configured": True,
-        "provider_configured": True,
-        "guest_access_enabled": True,
-    }
+    assert response.json()["guest_access_enabled"] is True
+    assert response.json()["provider_configured"] is True
