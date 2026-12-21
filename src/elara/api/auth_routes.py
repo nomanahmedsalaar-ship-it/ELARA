@@ -882,26 +882,16 @@ def require_voice_role(request: Request) -> None:
 # ---------------------------------------------------------------------------
 
 def require_household_guest_access_ready() -> None:
-    """Allow LAN guest identities only after the first Google admin configures a shared provider."""
+    """Allow LAN guest identities after the first verified Google administrator signs in."""
     connection = _connect_users_db()
     try:
         admin = connection.execute(
-            "SELECT email FROM users WHERE role='admin' AND google_verified=1 AND account_status='approved' ORDER BY created_at LIMIT 1"
+            "SELECT 1 FROM users WHERE role='admin' AND google_verified=1 AND account_status='approved' LIMIT 1"
         ).fetchone()
     finally:
         connection.close()
     if admin is None:
         raise HTTPException(status_code=403, detail="ELARA household setup is not complete. The first administrator must sign in with Google.")
-
-    # Import lazily to avoid the provider-routes -> auth-routes import cycle.
-    from elara.providers import CentralProviderConfigStore
-    try:
-        configured = CentralProviderConfigStore().list_providers()
-    except Exception as exc:
-        logger.exception("Could not inspect the central AI provider configuration")
-        raise HTTPException(status_code=503, detail="ELARA shared AI provider setup could not be verified") from exc
-    if not configured:
-        raise HTTPException(status_code=403, detail="ELARA household setup is not complete. The administrator must configure an AI provider first.")
 
 def get_household_setup_status() -> dict[str, bool]:
     """Expose only non-sensitive bootstrap state for the LAN welcome screen."""
@@ -922,7 +912,7 @@ def get_household_setup_status() -> dict[str, bool]:
     return {
         "admin_configured": admin_configured,
         "provider_configured": provider_configured,
-        "guest_access_enabled": admin_configured and provider_configured,
+        "guest_access_enabled": admin_configured,
     }
 
 def register_routes(app: FastAPI) -> None:
