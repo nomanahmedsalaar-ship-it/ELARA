@@ -36,6 +36,7 @@ _MAX_FILES = 20_000
 _MAX_ARCHIVE_BYTES = 512 * 1024 * 1024
 _MAX_MEMBER_BYTES = 128 * 1024 * 1024
 _MAX_PROVIDER_CONFIG_BYTES = 65_536
+_MAX_CHAT_BACKUP_BYTES = 128 * 1024 * 1024
 
 
 def account_directory_key(account_id: str) -> str:
@@ -112,17 +113,30 @@ class AccountBackupManager:
         )
 
     def inventory(self, account_id: str) -> dict:
-        """Return a metadata-only inventory; never returns file contents."""
+        """Return metadata-only inventory, including owner-scoped chat counts."""
         self._check_users_root()
         directory = self.account_path(account_id)
         if directory.is_symlink():
             raise AccountBackupError("Account data directory cannot be a symlink")
+
+        chat_inventory = {"conversations": 0, "messages": 0, "chat_bytes": 0}
+        chat_db = self.root / "conversations.db"
+        if chat_db.is_symlink():
+            raise AccountBackupError("Conversation database cannot be a symlink")
+        if chat_db.is_file():
+            try:
+                from elara.chat.repository import ConversationStore
+                chat_inventory = ConversationStore(chat_db).owner_inventory(account_id)
+            except Exception as exc:
+                raise AccountBackupError("Chat inventory could not be read safely") from exc
+
         if not directory.exists():
             return {
                 "account_key": account_directory_key(account_id),
                 "files": 0,
                 "bytes": 0,
                 "providers": [],
+                **chat_inventory,
                 "whatsapp_repair_required": False,
                 "google_drive_reconnect_required": False,
             }
@@ -151,10 +165,10 @@ class AccountBackupManager:
             "files": files,
             "bytes": total,
             "providers": providers,
+            **chat_inventory,
             "whatsapp_repair_required": whatsapp_repair_required,
             "google_drive_reconnect_required": (directory / "google_drive.vault").exists(),
         }
-
     def create_backup(
         self,
         account_id: str,
@@ -185,13 +199,31 @@ class AccountBackupManager:
                 ) from exc
         whatsapp_dir = source / "whatsapp"
         whatsapp_repair_required = _scope == "account" and whatsapp_dir.exists()
+        chat_data = {"version": 1, "conversations": []}
+        if _scope == "account":
+            chat_db = self.root / "conversations.db"
+            if chat_db.is_symlink():
+                raise AccountBackupError("Conversation database cannot be a symlink")
+            if chat_db.is_file():
+                try:
+                    from elara.chat.repository import ConversationStore
+                    chat_data = ConversationStore(chat_db).export_owner_backup(account_id)
+                except Exception as exc:
+                    raise AccountBackupError("Conversation backup could not be exported") from exc
+        chat_payload = json.dumps(
+            chat_data, sort_keys=True, separators=(",", ":")
+        ).encode("utf-8")
+        if len(chat_payload) > _MAX_CHAT_BACKUP_BYTES:
+            raise AccountBackupError("Chat backup exceeds the size limit")
+        chat_conversation_count = len(chat_data["conversations"])
         manifest = {
-            "format": 2,
+            "format": 3,
             "scope": _scope,
             "account_key": account_key,
             "created_at": datetime.now(timezone.utc).isoformat(),
             "hash": "sha256",
             "provider_config": bool(provider_configs),
+            "chat_conversations": chat_conversation_count,
             "whatsapp_repair_required": whatsapp_repair_required,
             "google_drive_reconnect_required": (
                 _scope == "account" and (source / "google_drive.vault").exists()
@@ -209,6 +241,8 @@ class AccountBackupManager:
             archive.writestr("manifest.json", json.dumps(manifest, sort_keys=True))
             if provider_configs:
                 archive.writestr("provider-config.json", provider_payload)
+            if _scope == "account":
+                archive.writestr("chat-data.json", chat_payload)
             if _scope == "account" and source.exists():
                 for path in sorted(source.rglob("*")):
                     if path.is_symlink():
@@ -306,7 +340,7 @@ class AccountBackupManager:
                 )
                 if (
                     not isinstance(manifest, dict)
-                    or manifest.get("format") not in (1, 2)
+                    or manifest.get("format") not in (1, 2, 3)
                     or manifest_scope != _expected_scope
                     or manifest.get("hash") != "sha256"
                     or not isinstance(manifest.get("created_at"), str)
@@ -330,10 +364,33 @@ class AccountBackupManager:
                         raise AccountBackupError("Provider backup configuration is invalid") from exc
                     if not isinstance(provider_configs, dict):
                         raise AccountBackupError("Provider backup configuration is invalid")
+                chat_member = next(
+                    (item for item in entries if item.filename == "chat-data.json"),
+                    None,
+                )
+                chat_data = {"version": 1, "conversations": []}
+                if manifest.get("format") == 3 and _expected_scope == "account":
+                    if chat_member is None or chat_member.file_size > _MAX_CHAT_BACKUP_BYTES:
+                        raise AccountBackupError("Chat backup data is missing or too large")
+                    try:
+                        chat_data = json.loads(archive.read(chat_member))
+                    except Exception as exc:
+                        raise AccountBackupError("Chat backup data is invalid") from exc
+                    if (
+                        not isinstance(chat_data, dict)
+                        or chat_data.get("version") != 1
+                        or not isinstance(chat_data.get("conversations"), list)
+                        or not isinstance(manifest.get("chat_conversations"), int)
+                        or isinstance(manifest.get("chat_conversations"), bool)
+                        or len(chat_data["conversations"]) != manifest.get("chat_conversations")
+                    ):
+                        raise AccountBackupError("Chat backup manifest is inconsistent")
+                elif chat_member is not None or manifest.get("chat_conversations", 0) not in (0, None):
+                    raise AccountBackupError("Unexpected chat data in this backup")
                 extracted = 0
                 total = 0
                 for item in entries:
-                    if item.filename in ("manifest.json", "provider-config.json"):
+                    if item.filename in ("manifest.json", "provider-config.json", "chat-data.json"):
                         continue
                     if _expected_scope == "provider-config-only":
                         raise AccountBackupError(
@@ -395,9 +452,26 @@ class AccountBackupManager:
                 raise AccountBackupError(
                     "Account data already exists; restore will not overwrite it"
                 ) from exc
+            chat_restore_result = {"conversations": 0, "messages": 0}
+            if chat_data.get("conversations"):
+                try:
+                    from elara.chat.repository import ConversationStore
+                    chat_db = self.root / "conversations.db"
+                    if chat_db.is_symlink():
+                        raise ValueError("Conversation database cannot be a symlink")
+                    chat_restore_result = ConversationStore(chat_db).restore_owner_backup(
+                        account_id, chat_data
+                    )
+                except Exception as exc:
+                    shutil.rmtree(destination, ignore_errors=True)
+                    raise AccountBackupError(
+                        "Chat conversations could not be safely restored"
+                    ) from exc
             return {
                 "restored": True,
                 "files": extracted,
+                "conversations_restored": chat_restore_result["conversations"],
+                "messages_restored": chat_restore_result["messages"],
                 "account_key": account_key,
                 "providers_restored": sorted(provider_configs),
                 "whatsapp_repair_required": bool(manifest.get("whatsapp_repair_required", False)),

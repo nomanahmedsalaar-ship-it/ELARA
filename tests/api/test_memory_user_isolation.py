@@ -294,6 +294,13 @@ def test_task_records_cannot_be_granted_as_memory_consent(tmp_path, monkeypatch)
 def test_unlinked_guest_cannot_access_private_memory(tmp_path, monkeypatch):
     monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("ELARA_JWT_SECRET", "guest-memory-isolation-test-secret")
+    monkeypatch.setenv("ELARA_GUEST_ACCESS_ENABLED", "true")
+    class VerifiedProviderStore:
+        def list_providers(self):
+            return ["gemini"]
+        def get_provider(self, provider):
+            return {"_elara_connection_verified": True}
+    app.state.central_provider_store = VerifiedProviderStore()
     client = TestClient(app)
     created = client.post("/v1/auth/guest")
     assert created.status_code == 201

@@ -78,15 +78,15 @@ def test_dashboard_offers_google_signup_and_continue_actions():
     assert "elara-otp-form" not in source
 
 
-def test_guest_recovery_code_is_shown_in_app_and_requires_user_confirmation():
+def test_fresh_browser_requires_google_auth_and_does_not_create_guest_identity():
     auth_script = Path(__file__).resolve().parents[2] / "ui" / "scripts" / "auth.js"
     source = auth_script.read_text(encoding="utf-8")
     assert "window.prompt" not in source
-    assert 'id="elara-guest-recovery-display"' in source
-    assert 'navigator.clipboard.writeText(recoveryCode)' in source
-    assert 'id="elara-guest-recovery-saved"' in source
-    assert 'if (saved.checked) finishAuth(gate)' in source
-    assert "Retry recovery code" in source
+    assert 'id="elara-google-signup"' in source
+    assert 'id="elara-google-signin"' in source
+    assert 'window.location.assign("/v1/auth/google/start")' in source
+    assert "createGuestIdentity" not in source
+    assert "Guest access will only be available after the owner completes ELARA setup." in source
 
 
 
@@ -346,8 +346,23 @@ def test_google_oauth_callback_creates_session_without_email_otp(monkeypatch, tm
     monkeypatch.setattr(requests, "get", fake_identity)
 
     app = FastAPI()
+    class VerifiedProviderStore:
+        def list_providers(self):
+            return ["gemini"]
+        def get_provider(self, provider):
+            return {"_elara_connection_verified": True}
+    app.state.central_provider_store = VerifiedProviderStore()
     auth.register_routes(app)
     register_google_auth_routes(app)
+
+    class VerifiedProviderStore:
+        def list_providers(self):
+            return ["gemini"]
+
+        def get_provider(self, name):
+            return {"api_key": "test-key", "_elara_connection_verified": True}
+
+    app.state.central_provider_store = VerifiedProviderStore()
     client = TestClient(app, base_url="https://elara.example.test", follow_redirects=False)
 
     def complete_google_login(email, code):
@@ -485,6 +500,39 @@ def test_dashboard_google_login_has_no_email_otp_step():
     assert 'window.location.assign("/v1/auth/google/start")' in auth_source
 
 
+def test_guest_creation_is_disabled_by_default(monkeypatch, tmp_path):
+    from elara.api import auth_routes as auth
+
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("ELARA_GUEST_ACCESS_ENABLED", raising=False)
+    app = FastAPI()
+    auth.register_routes(app)
+    response = TestClient(app).post("/v1/auth/guest")
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Guest access is disabled. Sign in with Google."
+
+
+def test_guest_creation_waits_for_verified_owner_provider(monkeypatch, tmp_path):
+    from elara.api import auth_routes as auth
+
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_GUEST_ACCESS_ENABLED", "true")
+    app = FastAPI()
+    auth.register_routes(app)
+
+    class UnverifiedProviderStore:
+        def list_providers(self):
+            return ["gemini"]
+
+        def get_provider(self, name):
+            return {"api_key": "test-key", "_elara_connection_verified": False}
+
+    app.state.central_provider_store = UnverifiedProviderStore()
+    response = TestClient(app).post("/v1/auth/guest")
+    assert response.status_code == 423
+    assert "owner completes AI provider setup" in response.json()["detail"]
+
+
 def test_google_oauth_links_existing_guest_and_preserves_guest_data_owner(tmp_path, monkeypatch):
     import pytest
     from fastapi import HTTPException
@@ -493,6 +541,7 @@ def test_google_oauth_links_existing_guest_and_preserves_guest_data_owner(tmp_pa
     from elara.api import auth_routes as auth
 
     monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_GUEST_ACCESS_ENABLED", "true")
     monkeypatch.setenv("ELARA_JWT_SECRET", "oauth-guest-link-secret-long-enough")
     monkeypatch.setenv("ELARA_GOOGLE_CLIENT_ID", "elara-test-client")
     monkeypatch.setenv("ELARA_GOOGLE_CLIENT_SECRET", "elara-test-secret")
@@ -535,6 +584,15 @@ def test_google_oauth_links_existing_guest_and_preserves_guest_data_owner(tmp_pa
 
     app = FastAPI()
     auth.register_routes(app)
+
+    class VerifiedProviderStore:
+        def list_providers(self):
+            return ["gemini"]
+
+        def get_provider(self, provider_name):
+            return {"_elara_connection_verified": True}
+
+    app.state.central_provider_store = VerifiedProviderStore()
     register_google_auth_routes(app)
     client = TestClient(app, base_url="https://elara.example.test", follow_redirects=False)
 
@@ -571,3 +629,227 @@ def test_google_oauth_links_existing_guest_and_preserves_guest_data_owner(tmp_pa
     assert current.status_code == 200
     assert current.json()["identity_type"] == "guest_linked"
     assert current.json()["email"] == "guest-owner@example.com"
+
+
+
+def test_dashboard_gate_requires_verified_provider_before_unlock():
+    auth_script = Path(__file__).resolve().parents[2] / "ui" / "scripts" / "auth.js"
+    api_script = Path(__file__).resolve().parents[2] / "ui" / "scripts" / "api.js"
+    auth_source = auth_script.read_text(encoding="utf-8")
+    api_source = api_script.read_text(encoding="utf-8")
+    assert "getSetupReadiness()" in auth_source
+    assert 'readiness.ready' in auth_source
+    assert 'readiness.role === "admin"' in auth_source
+    assert "showProviderSetup()" in auth_source
+    assert "testCentralProvider(provider)" in auth_source
+    assert 'field("elara-model", "Model", "text", "Model name")' in auth_source
+    assert 'config = { url: value("elara-url"), model: value("elara-model") }' in auth_source
+    assert '"/v1/setup/readiness"' in api_source
+    assert '"/test"' in api_source
+    assert 'resolveReady(false)' in auth_source
+    assert 'resolveReady(true)' in auth_source
+
+
+
+def test_google_oauth_cancellation_redirects_back_to_signin(monkeypatch, tmp_path):
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_GOOGLE_CLIENT_ID", "test-client")
+    monkeypatch.setenv("ELARA_GOOGLE_REDIRECT_URI", "https://elara.example.test/v1/auth/google/callback")
+    client = _client()
+    response = client.get(
+        "/v1/auth/google/callback",
+        params={"error": "access_denied"},
+    )
+    assert response.status_code == 303
+    assert response.headers["location"] == "/ui/?auth_error=google_cancelled"
+    assert "elara_oauth_state" in response.headers.get("set-cookie", "")
+
+
+def test_first_google_account_becomes_admin_when_only_legacy_local_admin_exists(monkeypatch, tmp_path):
+    from elara.api import auth_routes as auth
+
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(auth, "_users_loaded", False)
+    monkeypatch.setattr(auth, "_users", {})
+    connection = auth._connect_users_db()
+    try:
+        connection.execute(
+            """INSERT INTO users
+               (email, password, role, name, created_at, password_change_required,
+                migrated_from_default, account_status, google_verified)
+               VALUES (?, ?, ?, ?, ?, 0, 0, 'approved', 0)""",
+            ("legacy@example.com", "hashed-placeholder", "admin", "Legacy", "2026-01-01T00:00:00+00:00"),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+    first_google = auth._get_or_create_google_user("first-google@example.com", "First")
+    assert first_google["role"] == "admin"
+    connection = auth._connect_users_db()
+    try:
+        legacy_role = connection.execute(
+            "SELECT role FROM users WHERE email='legacy@example.com'"
+        ).fetchone()["role"]
+    finally:
+        connection.close()
+    assert legacy_role == "reader"
+
+
+def test_dashboard_html_starts_hidden_before_authentication():
+    ui_index = Path(__file__).resolve().parents[2] / "ui" / "index.html"
+    source = ui_index.read_text(encoding="utf-8")
+    assert '<div class="app" role="application" aria-label="ELARA Command Center" hidden>' in source
+
+
+def test_first_google_signin_promotes_existing_reader_when_no_verified_admin(monkeypatch, tmp_path):
+    from elara.api import auth_routes as auth
+
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(auth, "_users_loaded", False)
+    monkeypatch.setattr(auth, "_users", {})
+    connection = auth._connect_users_db()
+    try:
+        connection.execute(
+            """INSERT INTO users
+               (email, password, role, name, created_at, password_change_required,
+                migrated_from_default, account_status, google_verified)
+               VALUES (?, ?, ?, ?, ?, 0, 0, 'approved', 0)""",
+            ("legacy-reader@example.com", "hashed-placeholder", "reader", "Legacy Reader",
+             "2026-01-01T00:00:00+00:00"),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    first_google = auth._get_or_create_google_user("legacy-reader@example.com", "Legacy Reader")
+
+    assert first_google["role"] == "admin"
+    assert first_google["google_verified"] == 1
+    connection = auth._connect_users_db()
+    try:
+        stored = connection.execute(
+            "SELECT role, google_verified FROM users WHERE email='legacy-reader@example.com'"
+        ).fetchone()
+    finally:
+        connection.close()
+    assert stored["role"] == "admin"
+    assert stored["google_verified"] == 1
+
+
+def test_main_dashboard_initialization_waits_for_auth_readiness():
+    main_script = Path(__file__).resolve().parents[2] / "ui" / "scripts" / "main.js"
+    source = main_script.read_text(encoding="utf-8")
+    init_start = source.index("async function init()")
+    init_end = source.index("// Run on DOM ready", init_start)
+    init_source = source[init_start:init_end]
+    readiness_guard = "const authenticated = await window.ELARA_AUTH_READY;"
+    assert readiness_guard in init_source
+    assert "if (!authenticated) return;" in init_source
+    guard_position = init_source.index("if (!authenticated) return;")
+    for protected_startup in ("Settings.load();", "connectWS();", 'navigate("dashboard");'):
+        assert init_source.index(protected_startup) > guard_position
+
+
+def test_first_admin_ui_requires_provider_save_and_real_test_before_unlock():
+    auth_script = Path(__file__).resolve().parents[2] / "ui" / "scripts" / "auth.js"
+    source = auth_script.read_text(encoding="utf-8")
+    setup = source.split("function showProviderSetup()", 1)[1].split("async function init()", 1)[0]
+
+    for provider in ("gemini", "freellm", "magnitude", "ollama"):
+        assert f'<option value="{provider}">' in setup
+
+    save_at = setup.index("await api.saveCentralProvider(provider, config)")
+    test_at = setup.index("await api.testCentralProvider(provider)")
+    reload_at = setup.index("window.location.reload()")
+    assert save_at < test_at < reload_at
+    assert "Connection verified. Opening ELARA..." in setup
+
+
+def test_auth_ui_only_unhides_dashboard_after_server_reports_ready():
+    auth_script = Path(__file__).resolve().parents[2] / "ui" / "scripts" / "auth.js"
+    source = auth_script.read_text(encoding="utf-8")
+    ready_branch = source.split("if (readiness.ready)", 1)[1].split("} else if (readiness.role === \"admin\")", 1)[0]
+
+    assert 'if (app) app.hidden = false;' in ready_branch
+    assert "showProviderSetup();" in source
+    assert "showWaitingForAdmin();" in source
+
+
+
+def test_google_callback_verifies_nonce_and_disables_token_endpoint_redirects(
+    monkeypatch, tmp_path
+):
+    import time
+    from urllib.parse import parse_qs, urlparse
+
+    import requests
+    from elara.api import auth_routes as auth
+
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_JWT_SECRET", "test-jwt-secret-for-google-callback")
+    monkeypatch.setenv("ELARA_GOOGLE_CLIENT_ID", "test-client")
+    monkeypatch.setenv("ELARA_GOOGLE_CLIENT_SECRET", "test-secret")
+    monkeypatch.setenv(
+        "ELARA_GOOGLE_REDIRECT_URI",
+        "http://testserver/v1/auth/google/callback",
+    )
+    monkeypatch.setattr(auth, "_users_loaded", False)
+    monkeypatch.setattr(auth, "_users", {})
+
+    client = _client()
+    start = client.get("/v1/auth/google/start")
+    params = parse_qs(urlparse(start.headers["location"]).query)
+    state = params["state"][0]
+    nonce = params["nonce"][0]
+    calls = {}
+
+    class FakeResponse:
+        def __init__(self, payload):
+            self.payload = payload
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self.payload
+
+    def fake_post(url, *, data, timeout, allow_redirects):
+        calls["post"] = {
+            "url": url,
+            "data": data,
+            "timeout": timeout,
+            "allow_redirects": allow_redirects,
+        }
+        return FakeResponse({"id_token": "signed-google-id-token"})
+
+    def fake_get(url, *, params, timeout, allow_redirects):
+        calls["get"] = {
+            "url": url,
+            "params": params,
+            "timeout": timeout,
+            "allow_redirects": allow_redirects,
+        }
+        return FakeResponse({
+            "aud": "test-client",
+            "nonce": nonce,
+            "iss": "https://accounts.google.com",
+            "exp": str(int(time.time()) + 300),
+            "email": "first@example.com",
+            "email_verified": "true",
+        })
+
+    monkeypatch.setattr(requests, "post", fake_post)
+    monkeypatch.setattr(requests, "get", fake_get)
+
+    response = client.get(
+        "/v1/auth/google/callback",
+        params={"code": "authorization-code", "state": state},
+    )
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/ui/"
+    assert calls["post"]["allow_redirects"] is False
+    assert calls["get"]["allow_redirects"] is False
+    claims = auth._decode_access_token(response.cookies["elara_access_token"])
+    assert claims["sub"] == "first@example.com"
+    assert claims["role"] == "admin"

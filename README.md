@@ -16,7 +16,9 @@ curl -fsSL https://raw.githubusercontent.com/nomanahmedsalaar-ship-it/ELARA/main
 $installer = Join-Path $env:TEMP "elara-install.ps1"; Invoke-WebRequest "https://raw.githubusercontent.com/nomanahmedsalaar-ship-it/ELARA/main/install.ps1" -OutFile $installer; & $installer -Yes
 ```
 
-The current release requires Python 3.14.x and Git. See [the installation guide](docs/installation.md) for optional voice/vision setup, configuration, update, and uninstall details.
+The current release requires Python 3.14.x and Git. See [the installation guide](docs/installation.md) for optional voice/vision setup, configuration, current upgrade limitations, and uninstall details.
+
+For hosted deployments and first-run Google OAuth/admin/provider setup, see the [deployment guide](docs/deployment.md).
 
 ## Current status
 
@@ -38,7 +40,7 @@ ELARA is in the foundation and installer-hardening phase. Installer support is b
 
 - **Voice:** `--with-voice` installs the Piper TTS runtime (pinned to the compatible 1.x API) and downloads the default English voice model.
 - **Vision/OCR:** `--with-vision` installs the Python OCR integration and provisions or detects the Tesseract executable according to platform support.
-- **WhatsApp:** available as an optional Python dependency; pairing and runtime setup are separate from the core installation.
+- **WhatsApp:** available as an optional Python dependency; pairing and runtime setup are separate from the core installer.
 - **Browser automation:** browser dependencies are not installed by the core installer and require separate setup.
 
 ## Development

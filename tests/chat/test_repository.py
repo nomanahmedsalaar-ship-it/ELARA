@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import os
+import stat
+
+import pytest
+
 from elara.chat.repository import ConversationStore
 
 
@@ -70,3 +75,54 @@ def test_requires_nonempty_owner(tmp_path):
     store = ConversationStore(tmp_path / "chat.db")
     with pytest.raises(ValueError):
         store.create(" ")
+
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file mode bits are not enforced on Windows")
+def test_database_file_is_created_and_restricted_to_owner(tmp_path):
+    path = tmp_path / "chat.db"
+    path.write_bytes(b"")
+    path.chmod(0o644)
+
+    ConversationStore(path)
+
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX symlink protections differ on Windows")
+def test_database_path_rejects_symlink(tmp_path):
+    target = tmp_path / "real.db"
+    target.write_bytes(b"")
+    link = tmp_path / "chat.db"
+    link.symlink_to(target)
+
+    with pytest.raises(RuntimeError, match="cannot be a symlink"):
+        ConversationStore(link)
+
+    assert target.read_bytes() == b""
+
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX hard-link semantics differ on Windows")
+def test_database_path_rejects_hard_link(tmp_path):
+    target = tmp_path / "real.db"
+    target.write_bytes(b"")
+    linked = tmp_path / "chat.db"
+    os.link(target, linked)
+
+    with pytest.raises(RuntimeError, match="regular, unlinked file"):
+        ConversationStore(linked)
+
+    assert target.read_bytes() == b""
+
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX directory mode bits are not enforced on Windows")
+def test_default_chat_data_directory_is_private(tmp_path, monkeypatch):
+    data_dir = tmp_path / "elara-data"
+    data_dir.mkdir(mode=0o755)
+    monkeypatch.setenv("ELARA_DATA_DIR", str(data_dir))
+
+    ConversationStore()
+
+    assert stat.S_IMODE(data_dir.stat().st_mode) == 0o700

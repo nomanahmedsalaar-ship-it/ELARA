@@ -26,6 +26,11 @@ CORE_TESTS = [
     "tests/test_provider_factory.py",
     "tests/test_sessions.py",
     "tests/test_account_provider_config.py",
+    "tests/test_provider_outbound_http.py",
+    "tests/test_freellm_provider.py",
+    "tests/test_freellm_streaming.py",
+    "tests/test_ollama_provider.py",
+    "tests/test_magnitude_provider.py",
     "tests/test_cli_lifecycle.py",
 ]
 SECURITY_TESTS = [
@@ -37,6 +42,13 @@ SECURITY_TESTS = [
     "tests/test_safety_policy.py",
 ]
 API_TESTS = ["tests/api", "tests/chat", "tests/tasks"]
+CHAT_TESTS = [
+    "tests/chat",
+    "tests/security/test_account_backup.py",
+    "tests/api/test_account_backup_routes.py",
+    "tests/test_chat_persistence_e2e.py",
+    "tests/test_ci_test_selector.py",
+]
 
 DOC_PREFIXES = ("docs/",)
 DOC_FILES = {"README.md", "CHANGELOG.md", "CONTRIBUTING.md"}
@@ -62,8 +74,17 @@ def select_tests(paths: Iterable[str]) -> dict[str, object]:
                 full = True
         elif path.startswith("src/elara/channels/whatsapp/"):
             selected.update(WHATSAPP_TESTS)
+        elif path.startswith("src/elara/chat/"):
+            selected.update(CHAT_TESTS)
         elif path == "src/elara/data_migration.py":
             selected.add("tests/security/test_data_migration.py")
+        elif path in {"ui/index.html", "ui/scripts/auth.js", "ui/scripts/main.js", "ui/scripts/api.js"}:
+            selected.add("tests/api/test_google_auth_routes.py")
+            selected.add("tests/ui/test_first_run_browser.py")
+        elif path == "src/elara/api/central_provider_routes.py":
+            selected.add("tests/api/test_central_provider_routes.py")
+        elif path == "src/elara/api/server.py":
+            selected.add("tests/test_central_provider_chat_e2e.py")
         elif path.startswith(("src/elara/api/", "src/elara/security/", "src/elara/tasks/")):
             selected.update(API_TESTS)
             selected.update(SECURITY_TESTS)

@@ -91,7 +91,7 @@ Options:
     --uninstall           Remove ELARA installation
     --quiet               Suppress info logs
     --verbose             Enable debug output
-    --install-dir DIR     Custom install directory (default: ~/.local/share/elara)
+    --install-dir DIR     Custom install directory (default: ~/.local/opt/elara)
     --bin-dir DIR         Custom bin directory (default: ~/.local/bin)
     --branch BRANCH       Git branch to install (default: main)
     --help                Show this help
@@ -407,7 +407,7 @@ ${BOLD}Optional:${NC}
   • Voice models:    $([[ "$WITH_VOICE" == true ]] && echo "Installed" || echo "Run with --with-voice")
   • Vision (OCR):    $([[ "$WITH_VISION" == true ]] && echo "Installed" || echo "Run with --with-vision")
 
-${BOLD}Update:${NC}         elara update  (or re-run this installer)
+${BOLD}Update:${NC}         elara update --check  (read-only; in-place upgrades are currently disabled)
 ${BOLD}Uninstall:${NC}      curl -fsSL $GITHUB_RAW/install.sh | bash -s -- --uninstall
 
 ${BOLD}Documentation:${NC}  https://github.com/${REPO_OWNER}/${REPO_NAME}/blob/${REPO_BRANCH}/docs/installation.md
@@ -446,12 +446,31 @@ uninstall_elara() {
             ;;
     esac
 
-    # Stop server only after proving that the removal target cannot contain data.
-    if [[ -f "$HOME/.elara/server.pid" ]]; then
-        local pid
-        pid=$(cat "$HOME/.elara/server.pid" 2>/dev/null)
-        if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
-            kill "$pid" 2>/dev/null && log "Stopped ELARA server (PID: $pid)"
+    # Stop only a process whose command line identifies the ELARA server.
+    # PID files can outlive a crashed server and the OS may later reuse that PID.
+    local runtime_dir="${ELARA_RUNTIME_DIR:-$HOME/.elara}"
+    local pid_file="$runtime_dir/server.pid"
+    if [[ -f "$pid_file" ]]; then
+        local pid process_command
+        pid="$(cat "$pid_file" 2>/dev/null || true)"
+        if [[ "$pid" =~ ^[1-9][0-9]*$ ]] && kill -0 "$pid" 2>/dev/null; then
+            process_command="$(ps -p "$pid" -o args= 2>/dev/null || true)"
+            case " $process_command " in
+                *" -m elara.pc_server "*)
+                    if kill -TERM "$pid" 2>/dev/null; then
+                        log "Sent shutdown signal to ELARA server (PID: $pid)"
+                        for _ in {1..50}; do
+                            kill -0 "$pid" 2>/dev/null || break
+                            sleep 0.1
+                        done
+                    else
+                        warn "Could not stop ELARA server PID $pid; continuing without signaling another process."
+                    fi
+                    ;;
+                *)
+                    warn "PID file does not identify an ELARA server process; leaving PID $pid untouched."
+                    ;;
+            esac
         fi
     fi
 

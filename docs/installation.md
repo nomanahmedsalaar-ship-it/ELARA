@@ -1,11 +1,11 @@
 # ELARA installation guide
 
-ELARA supports installation on Linux, macOS, and Windows. The application requires **Python 3.14.x** and **Git**; on Windows, the installer can install both automatically through WinGet.
+ELARA supports installation on Linux, macOS, and Windows. The application requires **Python 3.14.x** and **Git**. On Linux/macOS, Python 3.14.x must already be installed before starting the installer; the Unix installer can install Git and native build dependencies through the detected package manager. On Windows, the installer can install Git and Python 3.14.x automatically through WinGet.
 
 ## Requirements
 
-- Linux: a supported package manager (APT, DNF, Pacman, Zypper, or APK), Python 3.14.x, and Git.
-- macOS: Python 3.14.x and Git. Homebrew is used by the installer when system dependencies are requested.
+- Linux: Python 3.14.x must be available as `python3.14` (or selected with `ELARA_PYTHON`), plus a supported package manager (APT, DNF, Pacman, Zypper, or APK). Git and native build dependencies can be installed by the installer.
+- macOS: Python 3.14.x must be available before the installer starts. Homebrew can install Git and native dependencies.
 - Windows 10/11: WinGet is recommended for automatic installation of Git and Python 3.14.x. If both are already installed, the installer reuses them.
 
 Check the versions before installing:
@@ -99,23 +99,11 @@ The application checkout is kept separate from persistent user data so that unin
 
 Older Unix installations may have used `~/.local/share/elara` for both application and data. The installer now refuses to uninstall overlapping paths rather than risk deleting user data. Back up and migrate legacy installations before removing that directory.
 
-## Upgrade
+## Upgrade status
 
-Re-run the installer using the same install directory and branch. If the existing installation is a clean Git checkout, the installer fetches the selected branch and performs a fast-forward-only update before refreshing the Python environment and package.
+**In-place upgrades are currently disabled.** Both platform installers deliberately refuse to run when the target application directory already exists; they do not fetch, overwrite, or update an existing checkout. This is a data-safety measure while transactional backup, migration handling, health checks, and rollback are being completed.
 
-Linux/macOS:
-
-```bash
-bash install.sh --yes
-```
-
-Windows PowerShell:
-
-```powershell
-.\install.ps1 -Yes
-```
-
-If the install directory contains local Git changes, the installer stops rather than overwriting them. Back up or commit those changes before retrying. Keep a separate backup of important user data before upgrading.
+The `elara update --check` command is read-only and can check for an available update; it does not install it. Do not re-run the installer over an existing installation and do not delete the application directory as an upgrade workaround. Keep a verified backup of persistent data before any future migration or upgrade.
 
 ## Uninstall
 

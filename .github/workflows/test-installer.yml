@@ -7,7 +7,7 @@ concurrency:
 on:
   workflow_call:
   push:
-    branches: [security/p0-milestone, implementation/m1-security-hardening, implementation/m1-runtime-completion, main]
+    branches: [security/p0-milestone, implementation/m1-security-hardening, implementation/m1-runtime-completion, fix/first-run-google-onboarding, main]
     paths:
       - 'install.sh'
       - 'install.ps1'
@@ -18,6 +18,7 @@ on:
     paths:
       - 'install.sh'
       - 'install.ps1'
+      - 'docs/installation.md'
       - '.github/workflows/test-installer.yml'
   workflow_dispatch:
     inputs:
@@ -162,6 +163,19 @@ jobs:
             echo "Installer PATH entry was not removed from .bashrc"
             exit 1
           fi
+          # A stale/reused PID must never cause uninstall to signal an unrelated process.
+          guard_root="$RUNNER_TEMP/elara-uninstall-pid-guard"
+          guard_install="$guard_root/app"
+          guard_bin="$guard_root/bin"
+          guard_runtime="$guard_root/runtime"
+          mkdir -p "$guard_install" "$guard_bin" "$guard_runtime"
+          printf '#!/bin/sh\n' > "$guard_bin/elara"
+          guard_pid="$BASHPID"
+          printf '%s\n' "$guard_pid" > "$guard_runtime/server.pid"
+          ELARA_RUNTIME_DIR="$guard_runtime" bash install.sh --yes --uninstall --install-dir "$guard_install" --bin-dir "$guard_bin"
+          kill -0 "$guard_pid"
+          test ! -d "$guard_install"
+          echo "Uninstall left unrelated PID $guard_pid untouched"
 
   test-windows:
     name: Windows

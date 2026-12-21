@@ -404,7 +404,10 @@ def set_central_provider(request: Request, body: CentralProviderRequest) -> dict
     if claims.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Administrator role required")
     try:
-        _central_provider_store.set_provider(body.provider, body.config)
+        clean_config = dict(body.config)
+        # Verification is server-owned: only the real provider test route may set it.
+        clean_config.pop("_elara_connection_verified", None)
+        _central_provider_store.set_provider(body.provider, clean_config)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     get_user_core.cache_clear()
@@ -596,15 +599,24 @@ def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
     claims = get_current_user(http_request)
     authenticated_user_id = str(claims["sub"])
     conversation_id = request.conversation_id
-    if conversation_id:
-        if conversation_store.get(authenticated_user_id, conversation_id) is None:
-            raise HTTPException(status_code=404, detail="Conversation not found")
-    else:
-        conversation_id = conversation_store.create(authenticated_user_id)["id"]
+    if conversation_id and conversation_store.get(authenticated_user_id, conversation_id) is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
 
     message = request.message.strip()
     if not message:
         raise HTTPException(status_code=422, detail="Message must not be empty")
+
+    verified_provider = any(
+        (_central_provider_store.get_provider(name) or {}).get("_elara_connection_verified") is True
+        for name in _central_provider_store.list_providers()
+    )
+    if not verified_provider:
+        raise HTTPException(
+            status_code=423,
+            detail="ELARA setup is incomplete. An administrator must verify an AI provider before chat is available.",
+        )
+    if not conversation_id:
+        conversation_id = conversation_store.create(authenticated_user_id)["id"]
     prior_messages = conversation_store.list_messages(
         authenticated_user_id, conversation_id
     ) or []
