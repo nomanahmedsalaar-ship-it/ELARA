@@ -42,7 +42,7 @@ curl -fsSL https://raw.githubusercontent.com/nomanahmedsalaar-ship-it/ELARA/main
 curl -fsSL https://raw.githubusercontent.com/nomanahmedsalaar-ship-it/ELARA/main/install.sh | bash
 ```
 
-If dependencies are already installed, add `--skip-system-deps`. The installer supports `--skip-shell-rc` to avoid editing shell startup files.
+On a clean Mac, the installer asks permission before installing the official Homebrew package manager, then uses it to install Git and Python 3.14.x. Homebrew may request your macOS administrator password and Apple Command Line Tools. If Homebrew, Git, and Python 3.14.x are already installed, the installer reuses them. If dependencies are already installed, add `--skip-system-deps`. The installer supports `--skip-shell-rc` to avoid editing shell startup files.
 
 ### Windows PowerShell
 
