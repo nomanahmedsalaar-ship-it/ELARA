@@ -488,6 +488,9 @@ main() {
     
     detect_os
     detect_package_manager
+    # Install/bootstrap platform dependencies (including Homebrew Python on macOS)
+    # before resolving the required interpreter.
+    install_system_deps
     find_python
     
     log "Installing ELARA ($REPO_BRANCH) to $INSTALL_DIR"
@@ -495,7 +498,6 @@ main() {
         confirm "Proceed with installation?" || exit 0
     fi
     
-    install_system_deps
     clone_repo
     create_venv
     install_elara
