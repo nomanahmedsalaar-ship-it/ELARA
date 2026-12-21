@@ -903,7 +903,32 @@ def require_household_guest_access_ready() -> None:
     if not configured:
         raise HTTPException(status_code=403, detail="ELARA household setup is not complete. The administrator must configure an AI provider first.")
 
+def get_household_setup_status() -> dict[str, bool]:
+    """Expose only non-sensitive bootstrap state for the LAN welcome screen."""
+    connection = _connect_users_db()
+    try:
+        admin = connection.execute(
+            "SELECT 1 FROM users WHERE role='admin' AND google_verified=1 AND account_status='approved' LIMIT 1"
+        ).fetchone()
+    finally:
+        connection.close()
+    try:
+        from elara.providers import CentralProviderConfigStore
+        provider_configured = bool(CentralProviderConfigStore().list_providers())
+    except Exception:
+        logger.exception("Could not inspect household provider setup status")
+        provider_configured = False
+    admin_configured = admin is not None
+    return {
+        "admin_configured": admin_configured,
+        "provider_configured": provider_configured,
+        "guest_access_enabled": admin_configured and provider_configured,
+    }
+
 def register_routes(app: FastAPI) -> None:
+    @app.get("/v1/auth/household-status")
+    def household_status() -> dict[str, bool]:
+        return get_household_setup_status()
     @app.post("/v1/auth/guest", status_code=status.HTTP_201_CREATED)
     def create_guest(request: Request, response: Response) -> dict[str, Any]:
         """Create a durable, isolated local identity without requiring Google."""
