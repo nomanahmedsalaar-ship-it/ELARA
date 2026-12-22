@@ -126,6 +126,8 @@ def register_routes(
             provider_store.set_provider(provider, body.config)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if on_change is not None:
+            on_change()
         return {
             "provider": provider.strip().lower(),
             "configured": True,
@@ -160,4 +162,6 @@ def register_routes(
             deleted = provider_store.delete_provider(provider)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if deleted and on_change is not None:
+            on_change()
         return {"provider": provider.strip().lower(), "deleted": deleted}
