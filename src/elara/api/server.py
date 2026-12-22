@@ -387,44 +387,6 @@ _central_provider_store = CentralProviderConfigStore()
 _account_event_buses = EventBusRegistry()
 
 
-class CentralProviderRequest(BaseModel):
-    provider: str = Field(min_length=1, max_length=32)
-    config: dict[str, Any]
-
-
-@app.get("/v1/admin/provider")
-def list_central_provider(request: Request) -> dict[str, Any]:
-    claims = get_current_user(request)
-    if claims.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="Administrator role required")
-    return {"providers": _central_provider_store.list_providers()}
-
-
-@app.put("/v1/admin/provider")
-def set_central_provider(request: Request, body: CentralProviderRequest) -> dict[str, str]:
-    claims = get_current_user(request)
-    if claims.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="Administrator role required")
-    try:
-        _central_provider_store.set_provider(body.provider, body.config)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    get_user_core.cache_clear()
-    return {"message": "Central provider configuration saved"}
-
-
-@app.delete("/v1/admin/provider/{provider}")
-def delete_central_provider(request: Request, provider: str) -> dict[str, Any]:
-    claims = get_current_user(request)
-    if claims.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="Administrator role required")
-    try:
-        deleted = _central_provider_store.delete_provider(provider)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    get_user_core.cache_clear()
-    return {"deleted": deleted}
-
 register_auth_routes(app)  # noqa: E402
 register_google_auth_routes(app)  # noqa: E402
 from elara.api.account_backup_routes import register_routes as register_account_backup_routes  # noqa: E402
