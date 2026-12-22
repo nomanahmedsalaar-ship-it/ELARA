@@ -751,6 +751,15 @@
         provider.addEventListener("change", updateFields);
       }
       updateFields();
+      const setupButton = $("#btnOpenAdminProviderSetup");
+      if (setupButton && !setupButton.dataset.bound) {
+        setupButton.dataset.bound = "1";
+        setupButton.addEventListener("click", () => {
+          navigate("settings");
+          const category = $(".setting-category[data-category='admin-provider']");
+          category?.click();
+        });
+      }
       if (!save.dataset.bound) {
         save.dataset.bound = "1";
         save.addEventListener("click", async () => {
@@ -816,10 +825,14 @@
       try {
         const result = await ELARA.get("/v1/admin/provider");
         const providers = Array.isArray(result.configured_providers) ? result.configured_providers : [];
+        const notice = $("#adminProviderSetupNotice");
+        if (notice) notice.hidden = providers.length > 0;
         status.textContent = providers.length
           ? "Configured provider(s): " + providers.join(", ") + ". Credentials are hidden."
           : "No shared AI provider configured yet. Add one above before testing chat.";
       } catch (err) {
+        const notice = $("#adminProviderSetupNotice");
+        if (notice) notice.hidden = true;
         status.textContent = err.status === 403
           ? "Administrator permission required."
           : "Provider status unavailable: " + err.message;
