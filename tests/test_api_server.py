@@ -482,9 +482,9 @@ def test_chat_rejects_another_users_conversation(tmp_path, monkeypatch) -> None:
 
 
 def test_chat_provider_failure_keeps_user_message_without_assistant(
-    _enable_configured_test_provider(monkeypatch)
     tmp_path, monkeypatch
 ) -> None:
+    _enable_configured_test_provider(monkeypatch)
     from fastapi import HTTPException
     from elara.api import chat_routes
     from elara.chat.repository import ConversationStore
