@@ -310,3 +310,20 @@ def test_gemini_model_is_applied_to_gemini_settings(tmp_path):
     settings = store.build_account_settings("household", ElaraSettings())
 
     assert settings.gemini_model == "gemini-2.5-pro"
+
+def test_central_provider_replacement_keeps_exactly_one_household_provider(tmp_path):
+    from elara.providers.account_config import CentralProviderConfigStore
+
+    central = CentralProviderConfigStore(store=_store(tmp_path))
+    central.set_provider("gemini", {"api_key": "first-key"})
+    central.set_provider(
+        "freellm",
+        {
+            "base_url": "https://llm.example.test/v1",
+            "model": "household-model",
+        },
+    )
+
+    assert central.list_providers() == ["freellm"]
+    assert central.get_provider("gemini") is None
+    assert central.get_provider("freellm")["model"] == "household-model"
