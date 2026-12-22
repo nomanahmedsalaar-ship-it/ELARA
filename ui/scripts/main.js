@@ -742,7 +742,13 @@
         const modelGroup = $("#centralProviderModelGroup");
         if (keyGroup) keyGroup.hidden = !needsKey;
         if (urlGroup) urlGroup.hidden = !needsUrl;
-        if (modelGroup) modelGroup.hidden = name === "magnitude";
+        if (modelGroup) modelGroup.hidden = false;
+        const modelInput = $("#centralProviderModel");
+        if (modelInput) {
+          modelInput.placeholder = name === "gemini" ? "gemini-2.5-flash" :
+            name === "ollama" ? "e.g. llama3.2:3b" :
+            name === "magnitude" ? "Magnitude model name" : "Provider model name";
+        }
         const url = $("#centralProviderBaseUrl");
         if (url) url.placeholder = name === "ollama" ? "http://127.0.0.1:11434" : name === "freellm" ? "https://your-freellm-api" : "https://your-magnitude-server";
       };
@@ -777,11 +783,11 @@
             config = { base_url: baseUrl, model };
             if (apiKey) config.api_key = apiKey;
           } else if (name === "ollama") {
-            config = { url: baseUrl || "http://127.0.0.1:11434" };
-            if (model) config.model = model;
+            if (!model) { Toast.show("Ollama model zaroori hai, misal: llama3.2:3b.", "error"); return; }
+            config = { url: baseUrl || "http://127.0.0.1:11434", model };
           } else if (name === "magnitude") {
-            if (!baseUrl) { Toast.show("Magnitude URL zaroori hai.", "error"); return; }
-            config = { url: baseUrl };
+            if (!baseUrl || !model) { Toast.show("Magnitude URL aur model dono zaroori hain.", "error"); return; }
+            config = { url: baseUrl, model };
           }
           save.disabled = true;
           try {
