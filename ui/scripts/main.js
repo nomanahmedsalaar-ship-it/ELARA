@@ -788,6 +788,26 @@
           }
         });
       }
+      const test = $("#btnTestCentralProvider");
+      if (test && !test.dataset.bound) {
+        test.dataset.bound = "1";
+        test.addEventListener("click", async () => {
+          const name = provider.value;
+          const status = $("#centralProviderStatus");
+          test.disabled = true;
+          if (status) status.textContent = "Testing the shared provider connection…";
+          try {
+            await ELARA.post("/v1/admin/provider/" + encodeURIComponent(name) + "/test");
+            if (status) status.textContent = name + " connection successful. Shared provider is responding.";
+            Toast.show("Provider connection successful.", "success");
+          } catch (err) {
+            if (status) status.textContent = "Connection test failed. Check provider settings and server connectivity.";
+            Toast.show("Provider connection test failed: " + err.message, "error");
+          } finally {
+            test.disabled = false;
+          }
+        });
+      }
     },
     async loadCentralProviderStatus() {
       const status = $("#centralProviderStatus");
