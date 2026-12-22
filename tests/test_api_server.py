@@ -534,3 +534,16 @@ def test_dashboard_http_entry_is_reachable_without_credentials():
 
     protected_api = client.get("/v1/system/status")
     assert protected_api.status_code == 401
+
+
+def test_central_provider_status_route_is_registered_once():
+    """The dashboard contract must not be shadowed by the legacy status route."""
+    matching = [
+        route
+        for route in server.app.routes
+        if getattr(route, "path", None) == "/v1/admin/provider"
+        and "GET" in getattr(route, "methods", set())
+    ]
+
+    assert len(matching) == 1
+    assert matching[0].endpoint.__name__ == "provider_status"
