@@ -192,6 +192,7 @@ async def test_public_auth_allowlist_is_exact_not_a_broad_prefix() -> None:
         "/onboarding/",
         "/v1/auth/login",
         "/v1/auth/register",
+        "/v1/auth/household-status",
         "/v1/auth/change-password",
         "/api/help/docs",
     ):
