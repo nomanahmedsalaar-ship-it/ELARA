@@ -15,6 +15,17 @@ from elara.visuals.engine import EngineConfig, register
 register("three", EngineConfig(name="three", version="15.0.3"))
 
 
+class _ConfiguredTestProviderStore:
+    def list_providers(self):
+        return ["test-provider"]
+
+
+def _enable_configured_test_provider(monkeypatch):
+    # These tests exercise chat persistence/dispatch with a fake Core; they do
+    # not exercise provider configuration, so model the new household-ready gate.
+    monkeypatch.setattr(server, "_central_provider_store", _ConfiguredTestProviderStore())
+
+
 def test_health() -> None:
     response = server.health()
 
@@ -110,6 +121,7 @@ def test_settings_loads_gemini_live_model(monkeypatch) -> None:
 
 
 def test_chat_returns_response(monkeypatch) -> None:
+    _enable_configured_test_provider(monkeypatch)
     class FakeResponse:
         content = "Hello from ELARA"
         provider = "ollama"
@@ -389,6 +401,7 @@ def test_chat_rejects_whitespace_only_message(tmp_path, monkeypatch) -> None:
 
 
 def test_chat_second_turn_receives_persisted_history(tmp_path, monkeypatch) -> None:
+    _enable_configured_test_provider(monkeypatch)
     from elara.api import chat_routes
     from elara.chat.repository import ConversationStore
 
@@ -469,6 +482,7 @@ def test_chat_rejects_another_users_conversation(tmp_path, monkeypatch) -> None:
 
 
 def test_chat_provider_failure_keeps_user_message_without_assistant(
+    _enable_configured_test_provider(monkeypatch)
     tmp_path, monkeypatch
 ) -> None:
     from fastapi import HTTPException
