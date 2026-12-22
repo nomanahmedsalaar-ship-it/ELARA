@@ -394,10 +394,24 @@ register_account_backup_routes(app)  # noqa: E402
 from elara.api.google_drive_backup_routes import register_routes as register_google_drive_backup_routes  # noqa: E402
 register_google_drive_backup_routes(app)  # noqa: E402
 from elara.api.central_provider_routes import register_routes as register_central_provider_routes  # noqa: E402
+def _test_central_provider_connection(user_id: str, provider: str):
+    """Send a minimal real request through one configured shared provider."""
+    from elara.brain import BrainRequest
+
+    core = get_user_core(user_id)
+    return core.provider_router.get(provider).generate(
+        BrainRequest(
+            message="Reply with exactly: ELARA connection successful",
+            task_type="normal_chat",
+        )
+    )
+
+
 register_central_provider_routes(  # noqa: E402
     app,
     _central_provider_store,
     on_change=lambda: get_user_core.cache_clear(),
+    test_connection=_test_central_provider_connection,
 )
 register_system_routes(app)  # noqa: E402
 register_agent_routes(app, event_bus_registry=_account_event_buses)  # noqa: E402
