@@ -6,6 +6,11 @@ from elara.api import chat_routes, server
 from elara.chat.repository import ConversationStore
 
 
+class _ConfiguredTestProviderStore:
+    def list_providers(self):
+        return ["test-provider"]
+
+
 def _request() -> Request:
     return Request({
         "type": "http",
@@ -25,6 +30,7 @@ def _request() -> Request:
 def test_chat_history_survives_store_recreation_and_is_reused(tmp_path, monkeypatch):
     """A server restart/store rebuild must retain messages and feed them to chat."""
     database = tmp_path / "conversations.db"
+    monkeypatch.setattr(server, "_central_provider_store", _ConfiguredTestProviderStore())
     monkeypatch.setattr(chat_routes, "_store", ConversationStore(database))
     monkeypatch.setattr(
         server,
