@@ -577,12 +577,18 @@ def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
     if conversation_id:
         if conversation_store.get(authenticated_user_id, conversation_id) is None:
             raise HTTPException(status_code=404, detail="Conversation not found")
-    else:
-        conversation_id = conversation_store.create(authenticated_user_id)["id"]
 
     message = request.message.strip()
     if not message:
         raise HTTPException(status_code=422, detail="Message must not be empty")
+    if not _central_provider_store.list_providers():
+        raise HTTPException(
+            status_code=503,
+            detail="The household AI provider has not been configured. Ask the ELARA administrator to finish provider setup.",
+        )
+    if not conversation_id:
+        conversation_id = conversation_store.create(authenticated_user_id)["id"]
+
     prior_messages = conversation_store.list_messages(
         authenticated_user_id, conversation_id
     ) or []
