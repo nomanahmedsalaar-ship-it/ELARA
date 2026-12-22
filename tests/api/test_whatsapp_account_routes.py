@@ -183,3 +183,32 @@ def test_qr_refresh_does_not_start_pairing_if_old_qr_cannot_be_cleared(monkeypat
 
     assert error.value.status_code == 502
     assert calls == [("GET", "/health"), ("POST", "/onboarding/clear_qr")]
+
+
+
+def test_whatsapp_owner_rejects_unlinked_guest_identity(monkeypatch):
+    monkeypatch.setattr(
+        routes,
+        "get_current_user",
+        lambda request: {"sub": "guest-123", "role": "reader", "identity_type": "guest"},
+    )
+    from elara.api import auth_routes
+    monkeypatch.setattr(auth_routes, "is_google_verified_user", lambda identity: False)
+
+    with pytest.raises(HTTPException) as error:
+        routes._owner(_request())
+
+    assert error.value.status_code == 403
+    assert "verified Google account" in str(error.value.detail)
+
+
+def test_whatsapp_owner_uses_verified_google_identity(monkeypatch):
+    monkeypatch.setattr(
+        routes,
+        "get_current_user",
+        lambda request: {"sub": "member@example.com", "role": "reader", "identity_type": "google"},
+    )
+    from elara.api import auth_routes
+    monkeypatch.setattr(auth_routes, "is_google_verified_user", lambda identity: identity == "member@example.com")
+
+    assert routes._owner(_request()) == "member@example.com"
