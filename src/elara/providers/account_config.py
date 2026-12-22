@@ -341,7 +341,13 @@ class CentralProviderConfigStore:
         self._store = store or AccountProviderConfigStore(**store_kwargs)
 
     def set_provider(self, provider: str, config: dict[str, Any]) -> None:
-        self._store.set_provider(CENTRAL_PROVIDER_OWNER, provider, config)
+        name = str(provider or "").strip().lower()
+        # Home mode intentionally has exactly one active provider for everyone.
+        # Validate and persist the replacement before removing any previous one.
+        self._store.set_provider(CENTRAL_PROVIDER_OWNER, name, config)
+        for previous in self._store.list_providers(CENTRAL_PROVIDER_OWNER):
+            if previous != name:
+                self._store.delete_provider(CENTRAL_PROVIDER_OWNER, previous)
 
     def get_provider(self, provider: str) -> dict[str, Any] | None:
         return self._store.get_provider(CENTRAL_PROVIDER_OWNER, provider)
