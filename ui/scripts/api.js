@@ -164,6 +164,7 @@
     listAdminUsers() { return this.get("/v1/admin/users"); }
     getCentralProviderStatus() { return this.get("/v1/admin/provider"); }
     saveCentralProvider(provider, config) { return this.put("/v1/admin/provider/" + encodeURIComponent(provider), { body: { config } }); }
+    testCentralProvider(provider) { return this.post("/v1/admin/provider/" + encodeURIComponent(provider) + "/test"); }
     approveUser(email) { return this.post("/v1/admin/users/approve", { body: { email } }); }
     disableUser(email) { return this.post("/v1/admin/users/disable", { body: { email } }); }
     enableUser(email) { return this.post("/v1/admin/users/enable", { body: { email } }); }
