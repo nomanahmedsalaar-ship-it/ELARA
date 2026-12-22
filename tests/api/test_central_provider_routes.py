@@ -140,3 +140,28 @@ def test_provider_connection_test_rejects_unconfigured_provider(tmp_path, monkey
     result = TestClient(app).post("/v1/admin/provider/gemini/test")
 
     assert result.status_code == 404
+
+def test_provider_save_and_delete_invalidate_cached_cores(tmp_path, monkeypatch):
+    store = _store(tmp_path)
+    monkeypatch.setattr(
+        central_provider_routes,
+        "get_current_user",
+        lambda _request: _identity("admin"),
+    )
+    invalidations = []
+    app = FastAPI()
+    central_provider_routes.register_routes(
+        app, store=store, on_change=lambda: invalidations.append("changed")
+    )
+    client = TestClient(app)
+
+    saved = client.put(
+        "/v1/admin/provider/gemini",
+        json={"config": {"api_key": "test-secret"}},
+    )
+    assert saved.status_code == 200
+    assert invalidations == ["changed"]
+
+    deleted = client.delete("/v1/admin/provider/gemini")
+    assert deleted.status_code == 200
+    assert invalidations == ["changed", "changed"]
