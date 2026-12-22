@@ -982,6 +982,7 @@ def register_routes(app: FastAPI) -> None:
     @app.post("/v1/auth/guest/recover")
     def recover_guest(request: Request, response: Response, body: GuestRecoveryRequest) -> dict[str, Any]:
         """Consume a one-time recovery code and issue a fresh guest session."""
+        require_household_guest_access_ready()
         code_hash = hashlib.sha256(body.recovery_code.encode("utf-8")).hexdigest()
         connection = _connect_users_db()
         try:
