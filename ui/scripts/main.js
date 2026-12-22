@@ -126,7 +126,22 @@
   const PanelDashboard = {
     async load() {
       this.renderConnection();
-      await this.loadStats();
+      await Promise.all([this.loadStats(), this.loadAdminProviderSetup()]);
+    },
+    async loadAdminProviderSetup() {
+      const notice = $("#adminProviderSetupNotice");
+      if (!notice || !ELARA) return;
+      try {
+        const auth = await ELARA.authCheck();
+        if (auth?.role !== "admin") {
+          notice.hidden = true;
+          return;
+        }
+        PanelSettings.bindCentralProviderControls();
+        await PanelSettings.loadCentralProviderStatus();
+      } catch (_) {
+        notice.hidden = true;
+      }
     },
     renderConnection() {
       const host = els.app?.dataset.host;
