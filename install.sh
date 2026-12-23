@@ -430,7 +430,7 @@ ${BOLD}Optional:${NC}
   • Voice models:    $([[ "$WITH_VOICE" == true ]] && echo "Installed" || echo "Run with --with-voice")
   • Vision (OCR):    $([[ "$WITH_VISION" == true ]] && echo "Installed" || echo "Run with --with-vision")
 
-${BOLD}Update:${NC}         elara update
+${BOLD}Update check:${NC}  elara update --check (read-only; applying updates is not available yet)
 ${BOLD}Uninstall:${NC}      curl -fsSL $GITHUB_RAW/install.sh | bash -s -- --uninstall
 
 ${BOLD}Documentation:${NC}  https://github.com/${REPO_OWNER}/${REPO_NAME}/blob/${REPO_BRANCH}/docs/installation.md
