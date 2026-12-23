@@ -20,3 +20,10 @@ def test_unix_installer_installs_dependencies_before_python_detection():
     main = script.split("main() {", 1)[1].split("\n}", 1)[0]
 
     assert main.index("install_system_deps") < main.index("find_python")
+
+def test_installer_help_documents_actual_default_install_path_and_update_command():
+    script = (ROOT / "install.sh").read_text(encoding="utf-8")
+
+    assert 'INSTALL_DIR="${ELARA_INSTALL_DIR:-$HOME/.local/opt/elara}"' in script
+    assert "default: ~/.local/opt/elara" in script
+    assert "elara update  (or re-run this installer)" not in script
