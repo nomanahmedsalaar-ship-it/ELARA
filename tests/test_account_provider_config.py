@@ -327,3 +327,18 @@ def test_central_provider_replacement_keeps_exactly_one_household_provider(tmp_p
     assert central.list_providers() == ["freellm"]
     assert central.get_provider("gemini") is None
     assert central.get_provider("freellm")["model"] == "household-model"
+
+
+def test_magnitude_model_is_applied_to_provider_settings(tmp_path):
+    from elara.config import ElaraSettings
+
+    store = _store(tmp_path)
+    store.set_provider(
+        "household",
+        "magnitude",
+        {"url": "http://127.0.0.1:8080", "model": "magnitude-test-model"},
+    )
+    settings = store.build_account_settings("household", ElaraSettings())
+
+    assert settings.magnitude_url == "http://127.0.0.1:8080"
+    assert settings.default_model == "magnitude-test-model"
