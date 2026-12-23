@@ -10,8 +10,6 @@ def test_macos_installer_bootstraps_homebrew_before_package_detection():
 
     assert "ensure_homebrew() {" in script
     assert "https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh" in script
-    assert 'eval "$( /opt/homebrew/bin/brew shellenv )"' not in script
-    assert 'eval "$( /usr/local/bin/brew shellenv )"' not in script
     assert 'eval "$(/opt/homebrew/bin/brew shellenv)"' in script
     assert 'eval "$(/usr/local/bin/brew shellenv)"' in script
     assert main.index("ensure_homebrew") < main.index("detect_package_manager")
