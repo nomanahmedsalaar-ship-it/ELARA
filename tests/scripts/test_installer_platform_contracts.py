@@ -27,3 +27,12 @@ def test_installer_help_documents_actual_default_install_path_and_update_command
     assert 'INSTALL_DIR="${ELARA_INSTALL_DIR:-$HOME/.local/opt/elara}"' in script
     assert "default: ~/.local/opt/elara" in script
     assert "elara update  (or re-run this installer)" not in script
+
+def test_update_documentation_matches_safe_current_update_behavior():
+    docs = (ROOT / "docs" / "installation.md").read_text(encoding="utf-8")
+    installer = (ROOT / "install.sh").read_text(encoding="utf-8")
+
+    assert "Automatic in-place updates are **not available yet**" in docs
+    assert "elara update --check" in docs
+    assert "elara update --check (read-only; applying updates is not available yet)" in installer
+    assert "rerun the installer" not in docs.lower()
