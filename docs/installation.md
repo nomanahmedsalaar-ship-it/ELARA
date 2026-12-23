@@ -99,23 +99,19 @@ The application checkout is kept separate from persistent user data so that unin
 
 Older Unix installations may have used `~/.local/share/elara` for both application and data. The installer now refuses to uninstall overlapping paths rather than risk deleting user data. Back up and migrate legacy installations before removing that directory.
 
-## Upgrade
+## Updates
 
-Re-run the installer using the same install directory and branch. If the existing installation is a clean Git checkout, the installer fetches the selected branch and performs a fast-forward-only update before refreshing the Python environment and package.
+Automatic in-place updates are **not available yet**. The updater deliberately fails closed until transactional backup, integrity verification, and rollback are implemented.
 
-Linux/macOS:
+Check for a published stable release without changing the installation:
 
 ```bash
-bash install.sh --yes
+elara update --check
 ```
 
-Windows PowerShell:
+The command `elara update` currently reports that applying updates is unavailable; it does not modify the application or stop the server. The installer also refuses to reuse an existing application directory. Do not rerun the installer over an existing installation or delete that directory to force an update. Keep the current installation and its data intact until a verified update procedure is provided.
 
-```powershell
-.\install.ps1 -Yes
-```
-
-If the install directory contains local Git changes, the installer stops rather than overwriting them. Back up or commit those changes before retrying. Keep a separate backup of important user data before upgrading.
+When update support is ready, this section will be replaced with the tested upgrade procedure.
 
 ## Uninstall
 
