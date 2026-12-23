@@ -91,7 +91,7 @@ Options:
     --uninstall           Remove ELARA installation
     --quiet               Suppress info logs
     --verbose             Enable debug output
-    --install-dir DIR     Custom install directory (default: ~/.local/share/elara)
+    --install-dir DIR     Custom install directory (default: ~/.local/opt/elara)
     --bin-dir DIR         Custom bin directory (default: ~/.local/bin)
     --branch BRANCH       Git branch to install (default: main)
     --help                Show this help
@@ -430,7 +430,7 @@ ${BOLD}Optional:${NC}
   • Voice models:    $([[ "$WITH_VOICE" == true ]] && echo "Installed" || echo "Run with --with-voice")
   • Vision (OCR):    $([[ "$WITH_VISION" == true ]] && echo "Installed" || echo "Run with --with-vision")
 
-${BOLD}Update:${NC}         elara update  (or re-run this installer)
+${BOLD}Update:${NC}         elara update
 ${BOLD}Uninstall:${NC}      curl -fsSL $GITHUB_RAW/install.sh | bash -s -- --uninstall
 
 ${BOLD}Documentation:${NC}  https://github.com/${REPO_OWNER}/${REPO_NAME}/blob/${REPO_BRANCH}/docs/installation.md
