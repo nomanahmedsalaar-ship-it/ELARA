@@ -410,13 +410,13 @@ EOF
 
 get_data_dir() {
     if [[ -n "${ELARA_DATA_DIR:-}" ]]; then
-        printf '%s\\n' "${ELARA_DATA_DIR/#\\~/$HOME}"
+        printf '%s\n' "${ELARA_DATA_DIR/#\~/$HOME}"
     elif [[ "${OS:-}" == "macos" ]]; then
-        printf '%s\\n' "$HOME/Library/Application Support/ELARA"
+        printf '%s\n' "$HOME/Library/Application Support/ELARA"
     elif [[ -n "${XDG_DATA_HOME:-}" ]]; then
-        printf '%s\\n' "$XDG_DATA_HOME/elara"
+        printf '%s\n' "$XDG_DATA_HOME/elara"
     else
-        printf '%s\\n' "$HOME/.local/share/elara"
+        printf '%s\n' "$HOME/.local/share/elara"
     fi
 }
 
