@@ -408,7 +408,21 @@ EOF
     fi
 }
 
+get_data_dir() {
+    if [[ -n "${ELARA_DATA_DIR:-}" ]]; then
+        printf '%s\\n' "${ELARA_DATA_DIR/#\\~/$HOME}"
+    elif [[ "${OS:-}" == "macos" ]]; then
+        printf '%s\\n' "$HOME/Library/Application Support/ELARA"
+    elif [[ -n "${XDG_DATA_HOME:-}" ]]; then
+        printf '%s\\n' "$XDG_DATA_HOME/elara"
+    else
+        printf '%s\\n' "$HOME/.local/share/elara"
+    fi
+}
+
 print_summary() {
+    local data_dir
+    data_dir="$(get_data_dir)"
     cat <<EOF
 
 ${GREEN}${BOLD}═══════════════════════════════════════════════════════════${NC}
@@ -417,8 +431,8 @@ ${GREEN}${BOLD}═════════════════════�
 
 ${BOLD}Install Location:${NC} $INSTALL_DIR
 ${BOLD}Binary Link:${NC}    $BIN_DIR/elara
-${BOLD}Data Directory:${NC} $HOME/.local/share/elara
-${BOLD}Logs:${NC}           $HOME/.local/share/elara/logs/
+${BOLD}Data Directory:${NC} $data_dir
+${BOLD}Logs:${NC}           $data_dir/logs/
 
 ${BOLD}Next Steps:${NC}
   1. Restart your shell or run: source ~/.bashrc (or .zshrc/.config/fish/config.fish)
