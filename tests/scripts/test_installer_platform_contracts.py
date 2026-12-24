@@ -38,3 +38,17 @@ def test_update_documentation_matches_safe_current_update_behavior():
     assert "elara update --check" in docs
     assert "elara update --check (read-only; applying updates is not available yet)" in installer
     assert "do not rerun the installer over an existing installation" in docs.lower()
+
+
+
+def test_installer_summary_uses_platform_specific_persistent_data_directory():
+    script = (ROOT / "install.sh").read_text(encoding="utf-8")
+
+    assert "get_data_dir() {" in script
+    assert 'if [[ -n "${ELARA_DATA_DIR:-}" ]]; then' in script
+    assert '$HOME/Library/Application Support/ELARA' in script
+    assert '"$XDG_DATA_HOME/elara"' in script
+    assert '"$HOME/.local/share/elara"' in script
+    assert 'data_dir="$(get_data_dir)"' in script
+    assert '${BOLD}Data Directory:${NC} $data_dir' in script
+    assert '${BOLD}Logs:${NC}           $data_dir/logs/' in script
