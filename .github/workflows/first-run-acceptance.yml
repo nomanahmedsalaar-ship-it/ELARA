@@ -19,7 +19,7 @@ jobs:
     timeout-minutes: 45
     env:
       PYTHONPATH: src
-      ELARA_DATA_DIR: ${{ runner.temp }}/elara-acceptance-data
+      ELARA_DATA_DIR: /tmp/elara-acceptance-data
       ELARA_JWT_SECRET: github-acceptance-only-secret-not-for-production
       ELARA_ENV: test
     steps:
