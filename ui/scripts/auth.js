@@ -63,7 +63,7 @@
     gate.id = "elara-auth-gate";
     gate.style.cssText = "min-height:100vh;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 20%,#173448 0%,#0b0f14 58%);color:#e8edf5;font:16px system-ui;padding:24px;box-sizing:border-box";
     gate.innerHTML = '<section style="width:min(520px,100%);padding:clamp(22px,5vw,38px);border:1px solid #294354;border-radius:22px;background:linear-gradient(145deg,#142330f5,#101720f5);box-shadow:0 24px 90px #0009">' +
-      '<div aria-hidden="true" style="width:66px;height:66px;border-radius:50%;margin:0 auto 18px;background:radial-gradient(circle at 35% 30%,#b6ffff,#39bfd0 34%,#176078 68%,#102a3b);box-shadow:0 0 36px #36c6df66;animation:elaraPulse 3s ease-in-out infinite"></div>' +
+      '<canvas id="elara-particle-entity" width="360" height="220" role="img" aria-label="ELARA particle entity, a living constellation of light particles" style="display:block;width:min(100%,360px);height:220px;margin:0 auto 8px;touch-action:pan-y"></canvas><p id="elara-entity-state" role="status" aria-live="polite" style="text-align:center;color:#79ddeb;font-size:11px;letter-spacing:2px;margin:0 0 18px">ELARA • PARTICLE ENTITY</p>' +
       '<div style="text-align:center;font-size:12px;letter-spacing:5px;color:#79ddeb;margin-bottom:10px">◈ ELARA</div>' +
       '<h1 id="elara-welcome-title" style="text-align:center;font-size:30px;margin:0 0 10px"></h1>' +
       '<p id="elara-welcome-intro" style="text-align:center;color:#b2c3d0;line-height:1.6;margin:0 0 22px"></p>' +
@@ -83,6 +83,64 @@
       '<p id="elara-auth-error" role="alert" style="color:#ff9d9d;min-height:22px;margin-bottom:0"></p></section>' +
       '<style>@keyframes elaraPulse{0%,100%{transform:scale(1);filter:brightness(1)}50%{transform:scale(1.07);filter:brightness(1.18)}}@media(prefers-reduced-motion:reduce){#elara-auth-gate *{animation:none!important;transition:none!important}}</style>';
     document.body.appendChild(gate);
+
+    // Lightweight 2D particle entity: no WebGL dependency, with reduced-motion support.
+    const canvas = gate.querySelector("#elara-particle-entity");
+    const ctx = canvas.getContext("2d");
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const particles = Array.from({ length: 176 }, (_, i) => ({
+      angle: Math.random() * Math.PI * 2,
+      orbit: 24 + Math.random() * 72,
+      speed: (Math.random() - 0.5) * 0.012,
+      size: 0.7 + Math.random() * 1.8,
+      phase: Math.random() * Math.PI * 2,
+      layer: i % 3
+    }));
+    let entityFrame = 0;
+    let entityPointer = null;
+    function drawEntity() {
+      const w = canvas.width, h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+      const cx = w / 2, cy = h / 2 - 2;
+      const pulse = reducedMotion ? 0 : Math.sin(entityFrame * 0.025) * 3;
+      const px = entityPointer ? (entityPointer.x - cx) * 0.12 : 0;
+      const py = entityPointer ? (entityPointer.y - cy) * 0.12 : 0;
+      const points = particles.map(p => {
+        if (!reducedMotion) p.angle += p.speed;
+        const r = p.orbit + pulse + Math.sin(p.phase + entityFrame * 0.012) * 5;
+        return { x: cx + px + Math.cos(p.angle) * r, y: cy + py + Math.sin(p.angle) * r * 0.66, size: p.size, layer: p.layer };
+      });
+      ctx.globalCompositeOperation = "lighter";
+      points.forEach((p, i) => {
+        if (i % 3 === 0) {
+          const q = points[(i + 17) % points.length];
+          const dx = p.x - q.x, dy = p.y - q.y;
+          if (dx * dx + dy * dy < 2500) {
+            ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y);
+            ctx.strokeStyle = "rgba(88,220,245,0.10)"; ctx.lineWidth = 0.7; ctx.stroke();
+          }
+        }
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fillStyle = p.layer === 0 ? "rgba(195,255,255,.95)" : "rgba(67,205,239,.72)"; ctx.fill();
+      });
+      const glow = ctx.createRadialGradient(cx, cy, 3, cx, cy, 44);
+      glow.addColorStop(0, "rgba(205,255,255,.95)");
+      glow.addColorStop(.22, "rgba(65,211,235,.72)");
+      glow.addColorStop(1, "rgba(20,93,135,0)");
+      ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(cx, cy, 44, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(cx, cy, 13, 0, Math.PI * 2);
+      ctx.fillStyle = "#d9ffff"; ctx.shadowColor = "#58eaff"; ctx.shadowBlur = 24; ctx.fill(); ctx.shadowBlur = 0;
+      ctx.globalCompositeOperation = "source-over";
+      entityFrame += 1;
+      if (!reducedMotion) requestAnimationFrame(drawEntity);
+    }
+    drawEntity();
+    canvas.addEventListener("pointermove", event => {
+      const rect = canvas.getBoundingClientRect();
+      entityPointer = { x: (event.clientX - rect.left) * canvas.width / rect.width, y: (event.clientY - rect.top) * canvas.height / rect.height };
+      if (reducedMotion) drawEntity();
+    });
+    canvas.addEventListener("pointerleave", () => { entityPointer = null; if (reducedMotion) drawEntity(); });
 
     const select = gate.querySelector("#elara-language");
     const guideSteps = gate.querySelector("#elara-guide-steps");
