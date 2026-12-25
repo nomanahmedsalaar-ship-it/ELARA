@@ -67,41 +67,44 @@ def test_no_default_admin_at_import():
 
 
 # ---------------------------------------------------------------------------
-# A2 — admin registration forbidden without authorization
-# ---------------------------------------------------------------------------
+# A2 — password registration cannot claim the first administrator role
 
-def test_first_registration_bootstraps_admin_without_auth(api_client):
-    # The persistent store is empty in the isolated test database. The first
-    # registration must atomically become the initial administrator.
+def test_first_password_registration_requires_verified_google_admin(api_client, tmp_path, monkeypatch):
+    """A fresh install reserves its first admin for verified Google OAuth."""
+    monkeypatch.setattr(auth_routes, "_users_db_path", lambda: tmp_path / "auth_users.db")
+    monkeypatch.setattr(auth_routes, "_users_loaded", False)
+    with _users_lock:
+        _users.clear()
+    api_client.cookies.clear()
+
     response = api_client.post(
         "/v1/auth/register",
-        json={"email": "firstadmin@example.com", "password": "Str0ng!Passw0rd"},
+        json={"email": "password-first@example.com", "password": "Str0ng!Passw0rd"},
     )
-    assert response.status_code == 201
-    assert response.json()["role"] == "admin"
-    login = api_client.post(
-        "/v1/auth/login",
-        json={"email": "firstadmin@example.com", "password": "Str0ng!Passw0rd"},
-    )
-    assert login.status_code == 200
-    assert login.json()["role"] == "admin"
 
-
-def test_later_admin_registration_forbidden_without_auth(api_client):
-    api_client.cookies.clear()  # Prior bootstrap registration now creates a browser session.
-    response = api_client.post(
-        "/v1/auth/register",
-        json={"email": "secondadmin@example.com", "password": "Str0ng!Passw0rd", "role": "admin"},
-    )
     assert response.status_code == 403
-    assert "requires existing admin authorization" in response.json()["detail"]
+    assert "verified Google identity" in response.json()["detail"]
+    connection = auth_routes._connect_users_db()
+    try:
+        assert connection.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0
+    finally:
+        connection.close()
+
+    verified_google_user = auth_routes._get_or_create_google_user(
+        "verified-google@example.com", "Verified Google"
+    )
+    assert verified_google_user["role"] == "admin"
+    assert verified_google_user["google_verified"] == 1
 
 
-# ---------------------------------------------------------------------------
 # A2b — editor role cannot be self-assigned during public registration
 # ---------------------------------------------------------------------------
 
-def test_editor_registration_forbidden_without_auth(api_client):
+def test_editor_registration_forbidden_without_auth(api_client, tmp_path, monkeypatch):
+    monkeypatch.setattr(auth_routes, "_users_db_path", lambda: tmp_path / "auth_users.db")
+    monkeypatch.setattr(auth_routes, "_users_loaded", False)
+    with _users_lock:
+        _users.clear()
     api_client.cookies.clear()
     response = api_client.post(
         "/v1/auth/register",
@@ -112,7 +115,7 @@ def test_editor_registration_forbidden_without_auth(api_client):
         },
     )
     assert response.status_code == 403
-    assert "Elevated-role registration requires existing admin authorization" in response.json()["detail"]
+    assert "verified Google identity" in response.json()["detail"]
     assert "self-promoted-editor@example.com" not in _users
 
 
@@ -120,16 +123,15 @@ def test_editor_registration_forbidden_without_auth(api_client):
 # A3 — admin creation requires an existing admin (registered admin may)
 # ---------------------------------------------------------------------------
 
-def test_admin_creation_requires_existing_admin(api_client):
-    # A seeded existing admin (real data, no mocks)
-    _seed_admin("admin@example.com", "Str0ng!Passw0rd")
-
-    login = api_client.post(
-        "/v1/auth/login",
-        json={"email": "admin@example.com", "password": "Str0ng!Passw0rd"},
-    )
-    assert login.status_code == 200
-    admin_jwt = login.json()["access_token"]
+def test_admin_creation_requires_existing_admin(api_client, tmp_path, monkeypatch):
+    monkeypatch.setattr(auth_routes, "_users_db_path", lambda: tmp_path / "auth_users.db")
+    monkeypatch.setattr(auth_routes, "_users_loaded", False)
+    with _users_lock:
+        _users.clear()
+    # The first administrator is created through the verified-Google path.
+    admin = auth_routes._get_or_create_google_user("admin@example.com", "Admin")
+    assert admin["google_verified"] == 1
+    admin_jwt = auth_routes._create_access_token("admin@example.com", "admin")
 
     response = api_client.post(
         "/v1/auth/register",
@@ -201,3 +203,30 @@ def test_verified_google_account_bootstrap_is_atomic_and_persistent(tmp_path, mo
         ("second-google@example.com", "reader"),
     ]
 
+
+
+def test_concurrent_verified_google_bootstrap_creates_exactly_one_admin(tmp_path, monkeypatch):
+    """Parallel first Google sign-ins must not produce multiple administrators."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    monkeypatch.setattr(auth_routes, "_users_db_path", lambda: tmp_path / "auth_users.db")
+    monkeypatch.setattr(auth_routes, "_users_loaded", False)
+    with _users_lock:
+        _users.clear()
+
+    emails = [f"parallel-{index}@example.com" for index in range(8)]
+    with ThreadPoolExecutor(max_workers=len(emails)) as executor:
+        users = list(executor.map(
+            lambda email: auth_routes._get_or_create_google_user(email, "Parallel User"),
+            emails,
+        ))
+
+    assert sum(user["role"] == "admin" for user in users) == 1
+    connection = auth_routes._connect_users_db()
+    try:
+        assert connection.execute(
+            "SELECT COUNT(*) FROM users WHERE role='admin'"
+        ).fetchone()[0] == 1
+        assert connection.execute("SELECT COUNT(*) FROM users").fetchone()[0] == len(emails)
+    finally:
+        connection.close()

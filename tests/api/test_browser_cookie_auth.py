@@ -5,20 +5,38 @@ from fastapi.testclient import TestClient
 from elara.api import auth_routes
 
 
+def _seed_verified_google_user(email: str, password: str) -> None:
+    user = auth_routes._get_or_create_google_user(email, email.split("@")[0])
+    password_hash = auth_routes._hash_password(password)
+    connection = auth_routes._connect_users_db()
+    try:
+        connection.execute(
+            "UPDATE users SET password=? WHERE email=? COLLATE NOCASE",
+            (password_hash, email),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+    with auth_routes._users_lock:
+        auth_routes._users[email]["password"] = password_hash
+
+
 def test_browser_login_cookie_and_logout_revokes_session(tmp_path, monkeypatch):
     monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("ELARA_JWT_SECRET", "browser-cookie-test-secret")
+    monkeypatch.setattr(auth_routes, "_users_db_path", lambda: tmp_path / "auth_users.db")
     monkeypatch.setattr(auth_routes, "_users_loaded", False)
     monkeypatch.setattr(auth_routes, "_users", {})
 
+    _seed_verified_google_user("cookie@example.com", "Strong!Pass123")
     app = FastAPI()
     auth_routes.register_routes(app)
     with TestClient(app) as client:
         registered = client.post(
-            "/v1/auth/register",
+            "/v1/auth/login",
             json={"email": "cookie@example.com", "password": "Strong!Pass123"},
         )
-        assert registered.status_code == 201
+        assert registered.status_code == 200
         cookie = registered.cookies.get("elara_access_token")
         assert cookie
         set_cookie = registered.headers.get("set-cookie", "").lower()
@@ -56,13 +74,10 @@ def test_login_sets_secure_cookie_on_https(tmp_path, monkeypatch):
     monkeypatch.setattr(auth_routes, "_users_loaded", False)
     auth_routes._users.clear()
 
+    _seed_verified_google_user("secure@example.com", "Strong!Pass123")
     app = FastAPI()
     auth_routes.register_routes(app)
     with TestClient(app, base_url="https://elara.test") as client:
-        client.post(
-            "/v1/auth/register",
-            json={"email": "secure@example.com", "password": "Strong!Pass123"},
-        )
         login = client.post(
             "/v1/auth/login",
             json={"email": "secure@example.com", "password": "Strong!Pass123"},
@@ -77,15 +92,13 @@ def test_admin_cookie_registration_requires_same_origin(tmp_path, monkeypatch):
     monkeypatch.setattr(auth_routes, "_users_loaded", False)
     monkeypatch.setattr(auth_routes, "_users", {})
 
+    admin = auth_routes._get_or_create_google_user("first-admin@example.com", "First Admin")
+    assert admin["role"] == "admin"
+    admin_token = auth_routes._create_access_token("first-admin@example.com", "admin")
     app = FastAPI()
     auth_routes.register_routes(app)
     with TestClient(app) as client:
-        first = client.post(
-            "/v1/auth/register",
-            json={"email": "first-admin@example.com", "password": "Strong!Pass123"},
-        )
-        assert first.status_code == 201
-        assert first.json()["role"] == "admin"
+        client.cookies.set("elara_access_token", admin_token)
 
         blocked = client.post(
             "/v1/auth/register",

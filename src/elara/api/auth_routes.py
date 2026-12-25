@@ -1033,14 +1033,19 @@ def register_routes(app: FastAPI) -> None:
                 "SELECT COUNT(*) FROM users"
             ).fetchone()[0]
             if account_count == 0:
-                assigned_role = "admin"
-            else:
-                if body.role in {"admin", "editor"} and not admin_authorized:
-                    raise HTTPException(
-                        status_code=status.HTTP_403_FORBIDDEN,
-                        detail="Elevated-role registration requires existing admin authorization. Contact an administrator.",
-                    )
-                assigned_role = body.role
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=(
+                        "The first administrator must sign in with a verified Google identity. "
+                        "Password registration cannot create the initial administrator."
+                    ),
+                )
+            if body.role in {"admin", "editor"} and not admin_authorized:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Elevated-role registration requires existing admin authorization. Contact an administrator.",
+                )
+            assigned_role = body.role
 
             user = {
                 "email": email,
