@@ -1528,6 +1528,30 @@
     const beginGoogleLink = () => window.location.assign("/v1/auth/google/start");
     $("#menuLinkGoogle")?.addEventListener("click", beginGoogleLink);
     $("#menuLinkGoogleDesktop")?.addEventListener("click", beginGoogleLink);
+    const dialog = $("#guestRecoveryDialog");
+    const recoveryDisplay = $("#guestRecoveryDisplay");
+    const saved = $("#guestRecoverySaved");
+    const closeRecovery = $("#guestRecoveryClose");
+    const copyRecovery = $("#guestRecoveryCopy");
+    let recoveryCode = "";
+    saved?.addEventListener("change", () => {
+      if (closeRecovery) closeRecovery.disabled = !saved.checked;
+    });
+    closeRecovery?.addEventListener("click", () => {
+      if (saved.checked) dialog.close();
+    });
+    dialog?.addEventListener("cancel", event => {
+      if (!saved?.checked) event.preventDefault();
+    });
+    copyRecovery?.addEventListener("click", async () => {
+      if (!recoveryCode) return;
+      try {
+        await navigator.clipboard.writeText(recoveryCode);
+        Toast.show("Recovery code copied. Keep it private.", "success");
+      } catch (_) {
+        Toast.show("Copy unavailable. Select and copy the code manually.", "error");
+      }
+    });
     try {
       const currentIdentity = await ELARA.authCheck();
       const canLinkGoogle = currentIdentity?.identity_type === "guest";
@@ -1541,7 +1565,11 @@
         item?.addEventListener("click", async () => {
           try {
             const result = await ELARA.createGuestRecoveryCode();
-            window.prompt("Save this new recovery code securely. It replaces your previous code:", result.recovery_code);
+            recoveryCode = result.recovery_code;
+            if (recoveryDisplay) recoveryDisplay.textContent = recoveryCode;
+            if (saved) saved.checked = false;
+            if (closeRecovery) closeRecovery.disabled = true;
+            if (dialog && !dialog.open) dialog.showModal();
           } catch (err) {
             Toast.show("Could not create recovery code: " + err.message, "error");
           }
