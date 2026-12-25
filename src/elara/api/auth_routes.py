@@ -128,6 +128,14 @@ def _connect_users_db() -> sqlite3.Connection:
         )"""
     )
     connection.execute(
+        """CREATE TABLE IF NOT EXISTS household_settings (
+            setting_key TEXT PRIMARY KEY,
+            setting_value TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            updated_by TEXT NOT NULL
+        )"""
+    )
+    connection.execute(
         """CREATE TABLE IF NOT EXISTS users (
             email TEXT PRIMARY KEY COLLATE NOCASE,
             password TEXT NOT NULL,
@@ -152,6 +160,51 @@ def _connect_users_db() -> sqlite3.Connection:
         pass
     return connection
 
+
+
+def _guest_mode_enabled() -> bool:
+    """Guest access is opt-in and remains off until a verified household Admin enables it."""
+    connection = _connect_users_db()
+    try:
+        admin = connection.execute(
+            "SELECT 1 FROM users WHERE role='admin' AND google_verified=1 AND account_status='approved' LIMIT 1"
+        ).fetchone()
+        if admin is None:
+            return False
+        row = connection.execute(
+            "SELECT setting_value FROM household_settings WHERE setting_key='guest_mode_enabled'"
+        ).fetchone()
+        return bool(row and row["setting_value"] == "true")
+    finally:
+        connection.close()
+
+
+def _set_guest_mode_enabled(enabled: bool, updated_by: str) -> None:
+    """Persist the Admin-controlled Guest Mode flag; absence of a row means disabled."""
+    connection = _connect_users_db()
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+        admin = connection.execute(
+            "SELECT 1 FROM users WHERE email=? COLLATE NOCASE AND role='admin' AND google_verified=1 AND account_status='approved'",
+            (updated_by.strip().lower(),),
+        ).fetchone()
+        if admin is None:
+            raise HTTPException(status_code=403, detail="Verified household Admin required")
+        connection.execute(
+            """INSERT INTO household_settings(setting_key, setting_value, updated_at, updated_by)
+               VALUES ('guest_mode_enabled', ?, ?, ?)
+               ON CONFLICT(setting_key) DO UPDATE SET
+                 setting_value=excluded.setting_value,
+                 updated_at=excluded.updated_at,
+                 updated_by=excluded.updated_by""",
+            ("true" if enabled else "false", datetime.now(timezone.utc).isoformat(), updated_by.strip().lower()),
+        )
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
 
 
 def is_google_verified_user(identity: str) -> bool:
@@ -648,6 +701,10 @@ class ChangePasswordRequest(BaseModel):
     current_password: str = Field(min_length=1)
     new_password: str = Field(min_length=1)
 
+class GuestModeRequest(BaseModel):
+    enabled: bool
+
+
 class GuestRecoveryRequest(BaseModel):
     recovery_code: str = Field(min_length=32, max_length=128)
 
@@ -689,6 +746,8 @@ def validate_active_user_claims(claims: dict[str, Any]) -> dict[str, Any]:
             if int(claims.get("ver", 0)) != int(guest["token_version"]):
                 raise HTTPException(status_code=401, detail="This ELARA guest session has been revoked")
             if identity_type == "guest":
+                if not _guest_mode_enabled():
+                    raise HTTPException(status_code=401, detail="Guest Mode is disabled by the household administrator")
                 if guest["linked_google_email"]:
                     raise HTTPException(status_code=401, detail="This guest session has been linked to a Google account")
                 return {**claims, "sub": subject, "role": "reader", "identity_type": "guest"}
@@ -883,7 +942,9 @@ def require_voice_role(request: Request) -> None:
 def register_routes(app: FastAPI) -> None:
     @app.post("/v1/auth/guest", status_code=status.HTTP_201_CREATED)
     def create_guest(request: Request, response: Response) -> dict[str, Any]:
-        """Create a durable, isolated local identity without requiring Google."""
+        """Create a durable, isolated local identity only when the Admin enabled Guest Mode."""
+        if not _guest_mode_enabled():
+            raise HTTPException(status_code=403, detail="Guest Mode is disabled by the household administrator")
         guest_id = uuid.uuid4().hex
         created_at = datetime.now(timezone.utc).isoformat()
         connection = _connect_users_db()
@@ -943,6 +1004,8 @@ def register_routes(app: FastAPI) -> None:
     @app.post("/v1/auth/guest/recover")
     def recover_guest(request: Request, response: Response, body: GuestRecoveryRequest) -> dict[str, Any]:
         """Consume a one-time recovery code and issue a fresh guest session."""
+        if not _guest_mode_enabled():
+            raise HTTPException(status_code=403, detail="Guest Mode is disabled by the household administrator")
         code_hash = hashlib.sha256(body.recovery_code.encode("utf-8")).hexdigest()
         connection = _connect_users_db()
         try:
@@ -1174,6 +1237,36 @@ def register_routes(app: FastAPI) -> None:
             role=user["role"],
             created_at=user["created_at"],
         )
+
+    @app.get("/v1/auth/household-status")
+    def household_status() -> dict[str, bool]:
+        connection = _connect_users_db()
+        try:
+            admin = connection.execute(
+                "SELECT 1 FROM users WHERE role='admin' AND google_verified=1 AND account_status='approved' LIMIT 1"
+            ).fetchone()
+            admin_configured = admin is not None
+        finally:
+            connection.close()
+        return {
+            "admin_configured": admin_configured,
+            "guest_mode_enabled": _guest_mode_enabled() if admin_configured else False,
+        }
+
+    @app.get("/v1/admin/guest-mode")
+    def get_guest_mode(request: Request) -> dict[str, bool]:
+        current = get_current_user(request)
+        if current.role != "admin":
+            raise HTTPException(status_code=403, detail="Administrator role required")
+        return {"enabled": _guest_mode_enabled()}
+
+    @app.put("/v1/admin/guest-mode")
+    def set_guest_mode(request: Request, body: GuestModeRequest) -> dict[str, bool]:
+        current = get_current_user(request)
+        if current.role != "admin":
+            raise HTTPException(status_code=403, detail="Administrator role required")
+        _set_guest_mode_enabled(body.enabled, current.email)
+        return {"enabled": _guest_mode_enabled()}
 
     @app.post(
         "/v1/auth/change-password",
