@@ -15,6 +15,9 @@
       google: "Continue with Google",
       firstAdmin: "No household Admin exists yet. The first verified Google account will become the Admin.",
       adminReady: "The household Admin is already configured. Sign in with your own Google account.",
+      guest: "Continue as Guest",
+      guestDisabled: "Guest access is disabled by the household Admin.",
+      guestFailed: "Guest access could not start. Please try again.",
       checking: "Checking household setup…",
       error: "Could not check household setup. Please retry.",
       recovery: "Recover an existing guest profile",
@@ -36,6 +39,9 @@
       google: "Google ke saath continue karein",
       firstAdmin: "Abhi household Admin maujood nahi. Pehla verified Google account Admin banega.",
       adminReady: "Household Admin pehle se configure hai. Apne Google account se sign in karein.",
+      guest: "Guest ke taur par continue karein",
+      guestDisabled: "Guest access household Admin ne band ki hui hai.",
+      guestFailed: "Guest session shuru nahi ho saka. Dobara koshish karein.",
       checking: "Household setup check ho raha hai…",
       error: "Household setup check nahi ho saka. Dobara koshish karein.",
       recovery: "Purana guest profile recover karein",
@@ -85,6 +91,7 @@
       '<div id="elara-guide-steps" hidden style="margin:18px 0;padding:14px;border:1px solid #303030;border-radius:12px;background:#050505;line-height:1.8;color:#d0d0d0"></div>' +
       '<p id="elara-household-status" role="status" style="color:#b7c8d5;line-height:1.55;margin:18px 0 10px"></p>' +
       '<button id="elara-google-signin" type="button" style="width:100%;padding:14px;border:0;border-radius:10px;background:#f2f2f2;color:#080808;font-weight:750;cursor:pointer">Continue with Google</button>' +
+      '<button id="elara-guest-continue" type="button" hidden style="width:100%;padding:13px;margin-top:9px;border:1px solid #454545;border-radius:10px;background:#050505;color:#f2f2f2;font-weight:650;cursor:pointer">Continue as Guest</button>' +
       '<p id="elara-auth-required" style="font-size:12px;color:#a8a8a8;line-height:1.55;margin:12px 0 0"></p>' +
       '<details style="margin-top:18px"><summary id="elara-recovery-summary" style="color:#ddd;cursor:pointer"></summary><form id="elara-guest-recover-form" style="margin-top:12px">' +
       '<label id="elara-recovery-label" for="elara-guest-recovery-code" style="display:block;margin-bottom:7px"></label>' +
@@ -133,6 +140,18 @@
     gate.querySelector("#elara-google-signin").addEventListener("click", () => {
       window.location.assign("/v1/auth/google/start");
     });
+    gate.querySelector("#elara-guest-continue").addEventListener("click", async event => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      error.textContent = "";
+      try {
+        await api.createGuestIdentity();
+        finishAuth(gate);
+      } catch (_) {
+        error.textContent = copy[language()].guestFailed;
+        button.disabled = false;
+      }
+    });
     gate.querySelector("#elara-guest-recover-form").addEventListener("submit", async event => {
       event.preventDefault();
       error.textContent = "";
@@ -164,6 +183,11 @@
       status.textContent = household.admin_configured
         ? copy[language()].adminReady
         : copy[language()].firstAdmin;
+      const guestButton = gate.querySelector("#elara-guest-continue");
+      guestButton.hidden = !(household.admin_configured && household.guest_mode_enabled);
+      if (household.admin_configured && !household.guest_mode_enabled) {
+        status.textContent += " " + copy[language()].guestDisabled;
+      }
     } catch (_) {
       status.textContent = copy[language()].error;
     }
