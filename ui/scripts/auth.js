@@ -66,7 +66,13 @@
       '<canvas id="elara-particle-entity" width="360" height="220" role="img" aria-label="ELARA particle entity, a living constellation of light particles" style="display:block;width:min(100%,360px);height:220px;margin:0 auto 8px;touch-action:pan-y"></canvas><p id="elara-entity-state" role="status" aria-live="polite" style="text-align:center;color:#79ddeb;font-size:11px;letter-spacing:2px;margin:0 0 18px">ELARA • PARTICLE ENTITY</p>' +
       '<div style="text-align:center;font-size:12px;letter-spacing:5px;color:#79ddeb;margin-bottom:10px">◈ ELARA</div>' +
       '<h1 id="elara-welcome-title" style="text-align:center;font-size:30px;margin:0 0 10px"></h1>' +
-      '<p id="elara-welcome-intro" style="text-align:center;color:#b2c3d0;line-height:1.6;margin:0 0 22px"></p>' +
+      '<p id="elara-welcome-intro" style="text-align:center;color:#b2c3d0;line-height:1.6;margin:0 0 16px"></p>' +
+      '<div id="elara-entity-powers" aria-label="Explore ELARA capabilities" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 10px">' +
+      '<button type="button" data-entity-power="secure" style="padding:10px;border:1px solid #345568;border-radius:10px;background:#10212d;color:#d9f8ff">◈ Security</button>' +
+      '<button type="button" data-entity-power="intelligence" style="padding:10px;border:1px solid #345568;border-radius:10px;background:#10212d;color:#d9f8ff">✧ Intelligence</button>' +
+      '<button type="button" data-entity-power="voice" style="padding:10px;border:1px solid #345568;border-radius:10px;background:#10212d;color:#d9f8ff">◉ Voice</button>' +
+      '<button type="button" data-entity-power="backup" style="padding:10px;border:1px solid #345568;border-radius:10px;background:#10212d;color:#d9f8ff">⌁ Backup</button></div>' +
+      '<p id="elara-entity-explanation" role="status" aria-live="polite" style="min-height:42px;text-align:center;color:#9fbacb;font-size:13px;line-height:1.5;margin:0 0 18px">Hover, focus, or tap a capability to meet that part of ELARA.</p>' +
       '<label for="elara-language" style="display:block;color:#c5d2dc;font-size:13px;margin-bottom:7px" id="elara-language-label"></label>' +
       '<select id="elara-language" style="width:100%;padding:12px;border:1px solid #43596a;border-radius:10px;background:#0c151e;color:#fff;margin-bottom:16px"><option value="en">English</option><option value="roman">Roman Urdu</option></select>' +
       '<div id="elara-guide-choice" style="display:grid;gap:9px">' +
@@ -98,13 +104,44 @@
     }));
     let entityFrame = 0;
     let entityPointer = null;
+    let selectedPower = null;
+    const powerCopy = {
+      en: {
+        secure: "Security Guardian protects accounts and checks permissions. Sensitive actions must follow approval rules.",
+        intelligence: "ELARA connects to your chosen primary AI provider only after the Admin saves it and a real connection test succeeds.",
+        voice: "Voice features become available only when their real microphone and speech services are configured and permission is granted.",
+        backup: "Google Drive backup is optional. You choose when to connect it and what ELARA data is backed up."
+      },
+      roman: {
+        secure: "Security Guardian accounts aur permissions ki hifazat karta hai. Sensitive actions approval ke baghair nahi chalne chahiye.",
+        intelligence: "ELARA aap ke muntakhib primary AI provider se tab connect hogi jab Admin save karke real connection test pass karega.",
+        voice: "Voice features tabhi chalenge jab microphone aur speech services waqai configure hon aur permission mile.",
+        backup: "Google Drive backup optional hai. Aap khud choose karenge ke kab connect karna hai aur kya backup hoga."
+      }
+    };
+    gate.querySelectorAll("[data-entity-power]").forEach(button => {
+      const activate = () => {
+        selectedPower = button.dataset.entityPower;
+        gate.querySelector("#elara-entity-explanation").textContent = powerCopy[language()][selectedPower];
+        gate.querySelector("#elara-entity-state").textContent = "ELARA • " + selectedPower.toUpperCase();
+        gate.querySelectorAll("[data-entity-power]").forEach(item => {
+          item.style.borderColor = item === button ? "#79e6f1" : "#345568";
+          item.setAttribute("aria-pressed", item === button ? "true" : "false");
+        });
+        if (reducedMotion) drawEntity();
+      };
+      button.addEventListener("pointerenter", activate);
+      button.addEventListener("focus", activate);
+      button.addEventListener("click", activate);
+    });
     function drawEntity() {
       const w = canvas.width, h = canvas.height;
       ctx.clearRect(0, 0, w, h);
       const cx = w / 2, cy = h / 2 - 2;
       const pulse = reducedMotion ? 0 : Math.sin(entityFrame * 0.025) * 3;
-      const px = entityPointer ? (entityPointer.x - cx) * 0.12 : 0;
-      const py = entityPointer ? (entityPointer.y - cy) * 0.12 : 0;
+      const powerOffset = selectedPower ? ({ secure: [-32, -10], intelligence: [32, -10], voice: [-32, 12], backup: [32, 12] }[selectedPower]) : [0, 0];
+      const px = (entityPointer ? (entityPointer.x - cx) * 0.12 : 0) + powerOffset[0] * (reducedMotion ? 1 : 0.65);
+      const py = (entityPointer ? (entityPointer.y - cy) * 0.12 : 0) + powerOffset[1] * (reducedMotion ? 1 : 0.65);
       const points = particles.map(p => {
         if (!reducedMotion) p.angle += p.speed;
         const r = p.orbit + pulse + Math.sin(p.phase + entityFrame * 0.012) * 5;
