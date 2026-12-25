@@ -13,6 +13,7 @@
       skip: "I know the setup — skip the guide",
       steps: ["1. Sign in with your Google account.", "2. The first verified account becomes the household Admin.", "3. The Admin configures and tests the shared AI provider."],
       google: "Continue with Google",
+      signup: "Create household with Google",
       firstAdmin: "No household Admin exists yet. The first verified Google account will become the Admin.",
       adminReady: "The household Admin is already configured. Sign in with your own Google account.",
       guest: "Continue as Guest",
@@ -37,6 +38,7 @@
       skip: "Mujhe setup aata hai — guide skip karein",
       steps: ["1. Apne Google account se sign in karein.", "2. Pehla verified account household Admin banega.", "3. Admin shared AI provider configure karke connection test karega."],
       google: "Google ke saath continue karein",
+      signup: "Google se household banayein",
       firstAdmin: "Abhi household Admin maujood nahi. Pehla verified Google account Admin banega.",
       adminReady: "Household Admin pehle se configure hai. Apne Google account se sign in karein.",
       guest: "Guest ke taur par continue karein",
@@ -91,6 +93,7 @@
       '<div id="elara-guide-steps" hidden style="margin:18px 0;padding:14px;border:1px solid #303030;border-radius:12px;background:#050505;line-height:1.8;color:#d0d0d0"></div>' +
       '<p id="elara-household-status" role="status" style="color:#b7c8d5;line-height:1.55;margin:18px 0 10px"></p>' +
       '<button id="elara-google-signin" type="button" style="width:100%;padding:14px;border:0;border-radius:10px;background:#f2f2f2;color:#080808;font-weight:750;cursor:pointer">Continue with Google</button>' +
+      '<button id="elara-google-signup" type="button" hidden style="width:100%;padding:13px;margin-top:9px;border:1px solid #454545;border-radius:10px;background:#050505;color:#f2f2f2;font-weight:650;cursor:pointer">Create household with Google</button>' +
       '<button id="elara-guest-continue" type="button" hidden style="width:100%;padding:13px;margin-top:9px;border:1px solid #454545;border-radius:10px;background:#050505;color:#f2f2f2;font-weight:650;cursor:pointer">Continue as Guest</button>' +
       '<p id="elara-auth-required" style="font-size:12px;color:#a8a8a8;line-height:1.55;margin:12px 0 0"></p>' +
       '<details style="margin-top:18px"><summary id="elara-recovery-summary" style="color:#ddd;cursor:pointer"></summary><form id="elara-guest-recover-form" style="margin-top:12px">' +
@@ -112,6 +115,7 @@
       gate.querySelector("#elara-guide-start").textContent = t.guided;
       gate.querySelector("#elara-guide-skip").textContent = t.skip;
       gate.querySelector("#elara-google-signin").textContent = t.google;
+      gate.querySelector("#elara-google-signup").textContent = t.signup;
       gate.querySelector("#elara-guest-continue").textContent = t.guest;
       gate.querySelector("#elara-auth-required").textContent = t.required;
       gate.querySelector("#elara-recovery-summary").textContent = t.recovery;
@@ -138,9 +142,9 @@
       guideSteps.hidden = true;
       gate.querySelector("#elara-guide-choice").hidden = true;
     });
-    gate.querySelector("#elara-google-signin").addEventListener("click", () => {
-      window.location.assign("/v1/auth/google/start");
-    });
+    const startGoogle = () => window.location.assign("/v1/auth/google/start");
+    gate.querySelector("#elara-google-signin").addEventListener("click", startGoogle);
+    gate.querySelector("#elara-google-signup").addEventListener("click", startGoogle);
     gate.querySelector("#elara-guest-continue").addEventListener("click", async event => {
       const button = event.currentTarget;
       button.disabled = true;
@@ -186,6 +190,7 @@
         : copy[language()].firstAdmin;
       const guestButton = gate.querySelector("#elara-guest-continue");
       guestButton.hidden = !(household.admin_configured && household.guest_mode_enabled);
+      gate.querySelector("#elara-google-signup").hidden = Boolean(household.admin_configured);
       if (household.admin_configured && !household.guest_mode_enabled) {
         status.textContent += " " + copy[language()].guestDisabled;
       }
