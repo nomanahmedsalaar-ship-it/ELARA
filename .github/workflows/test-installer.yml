@@ -11,6 +11,7 @@ on:
     paths:
       - 'install.sh'
       - 'install.ps1'
+      - 'scripts/install/**'
       - 'docs/installation.md'
       - 'src/elara/cli/**'
       - '.github/workflows/test-installer.yml'
@@ -18,6 +19,7 @@ on:
     paths:
       - 'install.sh'
       - 'install.ps1'
+      - 'scripts/install/**'
       - '.github/workflows/test-installer.yml'
   workflow_dispatch:
     inputs:
