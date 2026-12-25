@@ -776,7 +776,7 @@
           }
           save.disabled = true;
           try {
-            await ELARA.put("/v1/admin/provider/" + encodeURIComponent(name), { body: { config } });
+            await ELARA.put("/v1/admin/provider", { body: { provider: name, config } });
             const key = $("#centralProviderApiKey");
             if (key) key.value = "";
             Toast.show("Shared AI provider securely save ho gaya.", "success");
@@ -795,7 +795,7 @@
       status.textContent = "Checking encrypted provider configuration…";
       try {
         const result = await ELARA.get("/v1/admin/provider");
-        const providers = Array.isArray(result.configured_providers) ? result.configured_providers : [];
+        const providers = Array.isArray(result.providers) ? result.providers : [];
         status.textContent = providers.length
           ? "Configured provider(s): " + providers.join(", ") + ". Credentials are hidden."
           : "No shared AI provider configured yet. Add one above before testing chat.";
