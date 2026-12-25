@@ -70,21 +70,15 @@ def test_no_default_admin_at_import():
 # A2 — admin registration forbidden without authorization
 # ---------------------------------------------------------------------------
 
-def test_first_registration_bootstraps_admin_without_auth(api_client):
-    # The persistent store is empty in the isolated test database. The first
-    # registration must atomically become the initial administrator.
+def test_first_registration_requires_verified_google_admin(api_client):
+    # Password registration must never bootstrap the household administrator.
     response = api_client.post(
         "/v1/auth/register",
         json={"email": "firstadmin@example.com", "password": "Str0ng!Passw0rd"},
     )
-    assert response.status_code == 201
-    assert response.json()["role"] == "admin"
-    login = api_client.post(
-        "/v1/auth/login",
-        json={"email": "firstadmin@example.com", "password": "Str0ng!Passw0rd"},
-    )
-    assert login.status_code == 200
-    assert login.json()["role"] == "admin"
+    assert response.status_code == 403
+    assert "Google sign-in is required" in response.json()["detail"]
+    assert "firstadmin@example.com" not in _users
 
 
 def test_later_admin_registration_forbidden_without_auth(api_client):
