@@ -649,12 +649,16 @@
       this.renderVersion();
       const adminNav = $("#adminUsersNavItem");
       const providerNav = $("#adminProviderNavItem");
+      const guestModeNav = $("#adminGuestModeNavItem");
       if (adminNav) adminNav.hidden = auth?.role !== "admin";
       if (providerNav) providerNav.hidden = auth?.role !== "admin";
+      if (guestModeNav) guestModeNav.hidden = auth?.role !== "admin";
       this.bindAdminApprovalControls();
       if (auth?.role === "admin") {
         this.bindCentralProviderControls();
         this.loadCentralProviderStatus();
+        this.bindGuestModeControls();
+        this.loadGuestModeStatus();
       }
       this.bindGoogleDriveBackupControls();
       const query = new URLSearchParams(window.location.search);
@@ -727,6 +731,49 @@
       if (refresh && !refresh.dataset.bound) {
         refresh.dataset.bound = "1";
         refresh.addEventListener("click", () => this.loadPendingUsers());
+      }
+    },
+    bindGuestModeControls() {
+      const toggle = $("#settingGuestMode");
+      const status = $("#guestModeStatus");
+      if (!toggle || toggle.dataset.bound) return;
+      toggle.dataset.bound = "1";
+      toggle.addEventListener("change", async () => {
+        const requested = toggle.checked;
+        toggle.disabled = true;
+        if (status) status.textContent = "Saving Guest Mode setting…";
+        try {
+          const result = await ELARA.setGuestMode(requested);
+          toggle.checked = Boolean(result.enabled);
+          if (status) status.textContent = result.enabled
+            ? "Guest Mode is ON. The login screen now offers an explicit guest option."
+            : "Guest Mode is OFF. New guest sessions and existing unlinked guest sessions are blocked.";
+          Toast.show(result.enabled ? "Guest Mode enabled." : "Guest Mode disabled.", "success");
+        } catch (err) {
+          toggle.checked = !requested;
+          if (status) status.textContent = "Guest Mode setting could not be saved: " + err.message;
+          Toast.show("Guest Mode update failed: " + err.message, "error");
+        } finally {
+          toggle.disabled = false;
+        }
+      });
+    },
+    async loadGuestModeStatus() {
+      const toggle = $("#settingGuestMode");
+      const status = $("#guestModeStatus");
+      if (!toggle) return;
+      toggle.disabled = true;
+      if (status) status.textContent = "Checking Guest Mode…";
+      try {
+        const result = await ELARA.getGuestMode();
+        toggle.checked = Boolean(result.enabled);
+        if (status) status.textContent = result.enabled
+          ? "Guest Mode is ON. Guests can choose to continue explicitly."
+          : "Guest Mode is OFF. This is the secure default.";
+      } catch (err) {
+        if (status) status.textContent = "Guest Mode status unavailable: " + err.message;
+      } finally {
+        toggle.disabled = false;
       }
     },
     bindCentralProviderControls() {
