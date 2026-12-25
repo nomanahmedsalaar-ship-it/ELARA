@@ -203,3 +203,30 @@ def test_verified_google_account_bootstrap_is_atomic_and_persistent(tmp_path, mo
         ("second-google@example.com", "reader"),
     ]
 
+
+
+def test_concurrent_verified_google_bootstrap_creates_exactly_one_admin(tmp_path, monkeypatch):
+    """Parallel first Google sign-ins must not produce multiple administrators."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    monkeypatch.setattr(auth_routes, "_users_db_path", lambda: tmp_path / "auth_users.db")
+    monkeypatch.setattr(auth_routes, "_users_loaded", False)
+    with _users_lock:
+        _users.clear()
+
+    emails = [f"parallel-{index}@example.com" for index in range(8)]
+    with ThreadPoolExecutor(max_workers=len(emails)) as executor:
+        users = list(executor.map(
+            lambda email: auth_routes._get_or_create_google_user(email, "Parallel User"),
+            emails,
+        ))
+
+    assert sum(user["role"] == "admin" for user in users) == 1
+    connection = auth_routes._connect_users_db()
+    try:
+        assert connection.execute(
+            "SELECT COUNT(*) FROM users WHERE role='admin'"
+        ).fetchone()[0] == 1
+        assert connection.execute("SELECT COUNT(*) FROM users").fetchone()[0] == len(emails)
+    finally:
+        connection.close()
