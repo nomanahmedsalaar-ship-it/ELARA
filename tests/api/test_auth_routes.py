@@ -39,6 +39,9 @@ def _seed_admin(email: str, password: str, **extra: object) -> None:
             "created_at": "2026-01-01T00:00:00+00:00",
             **extra,
         }
+    # The registration endpoint checks the persisted account count under
+    # BEGIN IMMEDIATE; an in-memory-only fixture does not represent a real Admin.
+    auth_routes._persist_user(_users[email])
 
 
 @pytest.fixture(scope="session")
@@ -109,7 +112,7 @@ def test_editor_registration_forbidden_without_auth(api_client):
         },
     )
     assert response.status_code == 403
-    assert "Elevated-role registration requires existing admin authorization" in response.json()["detail"]
+    assert "Google sign-in is required" in response.json()["detail"]
     assert "self-promoted-editor@example.com" not in _users
 
 
