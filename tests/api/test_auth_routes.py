@@ -100,7 +100,11 @@ def test_first_password_registration_requires_verified_google_admin(api_client, 
 # A2b — editor role cannot be self-assigned during public registration
 # ---------------------------------------------------------------------------
 
-def test_editor_registration_forbidden_without_auth(api_client):
+def test_editor_registration_forbidden_without_auth(api_client, tmp_path, monkeypatch):
+    monkeypatch.setattr(auth_routes, "_users_db_path", lambda: tmp_path / "auth_users.db")
+    monkeypatch.setattr(auth_routes, "_users_loaded", False)
+    with _users_lock:
+        _users.clear()
     api_client.cookies.clear()
     response = api_client.post(
         "/v1/auth/register",
@@ -111,7 +115,7 @@ def test_editor_registration_forbidden_without_auth(api_client):
         },
     )
     assert response.status_code == 403
-    assert "Elevated-role registration requires existing admin authorization" in response.json()["detail"]
+    assert "verified Google identity" in response.json()["detail"]
     assert "self-promoted-editor@example.com" not in _users
 
 
@@ -119,16 +123,15 @@ def test_editor_registration_forbidden_without_auth(api_client):
 # A3 — admin creation requires an existing admin (registered admin may)
 # ---------------------------------------------------------------------------
 
-def test_admin_creation_requires_existing_admin(api_client):
-    # A seeded existing admin (real data, no mocks)
-    _seed_admin("admin@example.com", "Str0ng!Passw0rd")
-
-    login = api_client.post(
-        "/v1/auth/login",
-        json={"email": "admin@example.com", "password": "Str0ng!Passw0rd"},
-    )
-    assert login.status_code == 200
-    admin_jwt = login.json()["access_token"]
+def test_admin_creation_requires_existing_admin(api_client, tmp_path, monkeypatch):
+    monkeypatch.setattr(auth_routes, "_users_db_path", lambda: tmp_path / "auth_users.db")
+    monkeypatch.setattr(auth_routes, "_users_loaded", False)
+    with _users_lock:
+        _users.clear()
+    # The first administrator is created through the verified-Google path.
+    admin = auth_routes._get_or_create_google_user("admin@example.com", "Admin")
+    assert admin["google_verified"] == 1
+    admin_jwt = auth_routes._create_access_token("admin@example.com", "admin")
 
     response = api_client.post(
         "/v1/auth/register",
