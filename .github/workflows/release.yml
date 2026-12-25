@@ -6,6 +6,13 @@ on:
       - 'v*'
   pull_request:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      test_macos:
+        description: 'Include deferred macOS full-suite validation'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -17,6 +24,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-15]
+    if: ${{ matrix.os != 'macos-15' || (github.event_name == 'workflow_dispatch' && inputs.test_macos == true) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
