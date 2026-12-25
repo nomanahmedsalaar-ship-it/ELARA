@@ -15,26 +15,24 @@ A single PowerShell install starts the ELARA server and opens the ELARA app in C
 9. **Ready** — show a clear completion state and launch ELARA chat. Keep setup progress visible and allow Admin to revisit settings.
 
 ## Visual and interaction direction
-- Onboarding is a first-class ELARA experience, not a generic HTML form or detached installer wizard.
-- Use ELARA's existing 3D/visual identity as a restrained interactive guide: a central ELARA presence/avatar, animated step transitions, clear progress, contextual prompts, and visible actionable controls.
-- 3D must degrade gracefully on low-end hardware or disabled WebGL: the same guided flow remains fully usable as a lightweight 2D experience.
-- Do not make controls decorative: every button must work, keyboard and mobile navigation must work, and errors must be understandable.
-- The language selector and guide-skip choice must be visible before Google sign-in.
 
-## ELARA particle entity and speaking-orb experience
+- The entire ELARA application, not only onboarding, uses a true AMOLED-black foundation (`#000000`): navigation, dashboard, chat, settings, memory, notifications and security screens.
+- Panels remain near-black; typography and controls use restrained white, silver and neutral-grey contrast. Avoid bright colored gradients and decorative neon.
+- ELARA's visual identity is slow, natural white smoke on black. It must look like soft, realistic smoke drifting and gently dissolving, never a geometric logo or rigid animated shape.
+- Smoke is not a round orb, circle, ring, wave, waveform, particle field, constellation or collection of dots. Do not add particle effects or particle morphing.
+- Keep smoke movement very slow, subtle and low-cost. Respect reduced-motion preferences and provide a static smoke appearance when motion is disabled or performance is constrained.
+- Smoke is decorative and must never cover, intercept or reduce the contrast of actual controls. All buttons, language selection, guidance and authentication remain accessible by keyboard, touch and screen readers.
+- Onboarding remains a first-class ELARA experience with clear progress, contextual instructions and visible actionable controls; the smoke does not replace functional guidance.
+- English and Roman Urdu onboarding copy must remain available. Skipping the explanatory guide never skips authentication, Admin setup, provider readiness or security gates.
 
-ELARA's visual identity is a living particle entity, not a static mascot or a collection of unrelated onboarding illustrations.
+## ELARA smoke identity
 
-- **Home form:** a recognizable central orb made from many luminous particles, with a stable ELARA symbol/core so users recognize the same entity through every transformation.
-- **Particle field:** abundant but purposeful particles orbit, stream, cluster, disperse and reform around the orb. Motion must remain smooth and restrained; provide reduced-motion and low-performance modes.
-- **Hover-to-explain:** hovering or keyboard-focusing a capability, setup step or relevant control sends a small stream of particles from the central entity toward that item. ELARA forms a contextual visual/icon there and explains that capability in the selected language. On touch screens, tapping the item triggers the same explanation; no hover-only information.
-- **Transformations:** particles may assemble into meaningful representations of capabilities (for example a shield for security, connected nodes for providers, a chat symbol for conversation, a microphone for voice, or a WhatsApp/backup symbol when those integrations are presented). They then return to the central orb. These are visual explanations, not claims that a feature is configured or available.
-- **Guided presence:** during each step, the entity points to the actual control the user needs, gives a short instruction, and reacts to success, validation errors and waiting states. It must never cover or intercept the real controls.
-- **Skip path:** skipping the explanatory tour bypasses narration/animations only; all mandatory Google authentication, Admin establishment and provider readiness gates remain enforced.
-- **Activation gate:** the final speaking orb is NOT marked active merely because the page loaded or Google login succeeded. Only after the selected primary provider passes its real connection test does the entity gather its particles, settle into its final orb form and show “ELARA Speaking Orb — Activated”. If provider setup/test fails, it stays in a clear setup/error state and offers retry/change provider.
-- **Live orb states:** after activation, the same orb is the actual assistant presence: idle, listening, thinking, speaking, reconnecting and error states must be distinguishable through motion/visual feedback and accessible text labels. Voice interaction is enabled only if the corresponding voice capability is implemented and permission is granted; do not fake microphone or speech behavior.
-- **Continuity:** the orb remains available in the main ELARA app after onboarding; it is not a one-time splash-screen animation. The same entity can visually transform in later features while preserving its recognizable particle core.
-- **Accessibility/performance:** support keyboard focus, touch, screen readers, reduced motion, mobile layouts, and fallback 2D rendering when WebGL is unavailable. Never make hover the only way to discover or operate a feature.
+- Use only natural-looking white/silver smoke against pure AMOLED black.
+- The smoke drifts slowly, changes density softly, and fades/dissolves naturally. Avoid fast turbulence, sharp edges, hard geometry, symmetrical rings, circular cores and wave-like bands.
+- No central orb, no circular bot icon, no waves, no particles, no particle trails, and no particle-based capability transformations.
+- Keep the smoke presence consistent across the app without turning it into a button or implying that voice is active.
+- Any future voice/listening/speaking status must be communicated with accessible text and real implemented microphone/speech behavior, not fabricated smoke states.
+- Respect reduced motion and low-end hardware; no WebGL requirement for this effect.
 
 ## Security and acceptance gates
 - First-admin assignment is based only on the first verified Google OAuth identity and is concurrency-safe.
