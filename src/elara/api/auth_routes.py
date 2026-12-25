@@ -1033,7 +1033,10 @@ def register_routes(app: FastAPI) -> None:
                 "SELECT COUNT(*) FROM users"
             ).fetchone()[0]
             if account_count == 0:
-                assigned_role = "admin"
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Google sign-in is required to establish the first household Admin.",
+                )
             else:
                 if body.role in {"admin", "editor"} and not admin_authorized:
                     raise HTTPException(
