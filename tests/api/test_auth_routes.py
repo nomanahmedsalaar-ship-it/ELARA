@@ -39,6 +39,9 @@ def _seed_admin(email: str, password: str, **extra: object) -> None:
             "created_at": "2026-01-01T00:00:00+00:00",
             **extra,
         }
+    # The registration endpoint checks the persisted account count under
+    # BEGIN IMMEDIATE; an in-memory-only fixture does not represent a real Admin.
+    auth_routes._persist_user(_users[email])
 
 
 @pytest.fixture(scope="session")
@@ -70,31 +73,28 @@ def test_no_default_admin_at_import():
 # A2 — admin registration forbidden without authorization
 # ---------------------------------------------------------------------------
 
-def test_first_registration_bootstraps_admin_without_auth(api_client):
-    # The persistent store is empty in the isolated test database. The first
-    # registration must atomically become the initial administrator.
+def test_first_registration_requires_verified_google_admin(api_client):
+    # Password registration must never bootstrap the household administrator.
     response = api_client.post(
         "/v1/auth/register",
         json={"email": "firstadmin@example.com", "password": "Str0ng!Passw0rd"},
     )
-    assert response.status_code == 201
-    assert response.json()["role"] == "admin"
-    login = api_client.post(
-        "/v1/auth/login",
-        json={"email": "firstadmin@example.com", "password": "Str0ng!Passw0rd"},
-    )
-    assert login.status_code == 200
-    assert login.json()["role"] == "admin"
+    assert response.status_code == 403
+    assert "Google sign-in is required" in response.json()["detail"]
+    assert "firstadmin@example.com" not in _users
 
 
 def test_later_admin_registration_forbidden_without_auth(api_client):
-    api_client.cookies.clear()  # Prior bootstrap registration now creates a browser session.
+    # Without an established verified Google Admin, public registration cannot
+    # create an administrator, even when the payload requests that role.
+    api_client.cookies.clear()
     response = api_client.post(
         "/v1/auth/register",
         json={"email": "secondadmin@example.com", "password": "Str0ng!Passw0rd", "role": "admin"},
     )
     assert response.status_code == 403
-    assert "requires existing admin authorization" in response.json()["detail"]
+    assert "Google sign-in is required" in response.json()["detail"]
+    assert "secondadmin@example.com" not in _users
 
 
 # ---------------------------------------------------------------------------
@@ -112,7 +112,7 @@ def test_editor_registration_forbidden_without_auth(api_client):
         },
     )
     assert response.status_code == 403
-    assert "Elevated-role registration requires existing admin authorization" in response.json()["detail"]
+    assert "Google sign-in is required" in response.json()["detail"]
     assert "self-promoted-editor@example.com" not in _users
 
 

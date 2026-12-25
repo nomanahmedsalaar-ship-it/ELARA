@@ -195,51 +195,48 @@ check_os() {
 
 check_python() {
     log_step "Checking Python version..."
-    if check_command python3.14; then
-        PYTHON_CMD="python3.14"
-    elif check_command python3; then
-        PYTHON_CMD="python3"
-        local version
-        version=$($PYTHON_CMD -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')")
-        if [[ "$version" < "3.14" ]]; then
-            log_warn "Python 3.14+ required, found $version"
-            if [[ "$AUTO_DEPS" == "true" ]]; then
-                install_python
-            else
-                die "Python 3.14+ required. Use --auto-deps to install."
-            fi
+    local candidate
+    for candidate in python3.15 python3.14 python3.13 python3.12 python3; do
+        if check_command "$candidate" && "$candidate" -c 'import sys; raise SystemExit(0 if (3, 12, 3) <= sys.version_info < (4, 0) else 1)' 2>/dev/null; then
+            PYTHON_CMD="$candidate"
+            break
         fi
-    else
-        log_warn "Python 3 not found"
+    done
+    if [[ -z "${PYTHON_CMD:-}" ]]; then
+        log_warn "Python >= 3.12.3 not found"
         if [[ "$AUTO_DEPS" == "true" ]]; then
             install_python
         else
-            die "Python 3.14+ required. Use --auto-deps to install."
+            die "Python >= 3.12.3 required. Use --auto-deps to install."
         fi
     fi
-    log_info "Using Python: $($PYTHON_CMD --version)"
+    "$PYTHON_CMD" -c 'import sys; raise SystemExit(0 if (3, 12, 3) <= sys.version_info < (4, 0) else 1)' 2>/dev/null \
+        || die "Python >= 3.12.3 required; found: $("$PYTHON_CMD" --version 2>&1)"
+    log_info "Using Python: $("$PYTHON_CMD" --version)"
 }
 
 install_python() {
-    log_step "Installing Python 3.14..."
+    log_step "Installing Python 3.12+ (minimum 3.12.3)..."
     case "$DISTRO_ID" in
         ubuntu|debian)
-            apt-get update && apt-get install -y python3.14 python3.14-venv
+            apt-get update && apt-get install -y python3 python3-venv
             ;;
         fedora|rhel|centos)
-            dnf install -y python3.14 python3.14-venv
+            dnf install -y python3
             ;;
         arch)
             pacman -S --noconfirm python
             ;;
         opensuse*)
-            zypper install -y python314 python314-venv
+            zypper install -y python3
             ;;
         *)
             die "Unsupported distribution for auto Python install: $DISTRO_ID"
             ;;
     esac
-    PYTHON_CMD="python3.14"
+    PYTHON_CMD="python3"
+    "$PYTHON_CMD" -c 'import sys; raise SystemExit(0 if (3, 12, 3) <= sys.version_info < (4, 0) else 1)' \
+        || die "Installed Python is older than 3.12.3; install a newer Python manually."
 }
 
 check_disk_space() {

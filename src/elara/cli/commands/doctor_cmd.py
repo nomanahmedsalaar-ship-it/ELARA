@@ -75,20 +75,19 @@ def _run_checks() -> list[dict[str, Any]]:
 def _check_python_version() -> dict[str, Any]:
     """Check Python version."""
     version = sys.version_info
-    minimum = (3, 14)
-    maximum_exclusive = (3, 15)
-    detected = (version.major, version.minor)
+    minimum = (3, 12, 3)
+    detected = (version.major, version.minor, version.micro)
     version_text = f"{version.major}.{version.minor}.{version.micro}"
-    if minimum <= detected < maximum_exclusive:
+    if minimum <= detected < (4, 0):
         return {
             "name": "Python version",
             "status": "OK",
-            "details": f"{version_text} (supported: >= 3.14, < 3.15)",
+            "details": f"{version_text} (supported: >= 3.12.3, < 4)",
         }
     return {
         "name": "Python version",
         "status": "FAIL",
-        "details": f"{version_text} (requires Python >= 3.14 and < 3.15)",
+        "details": f"{version_text} (requires Python >= 3.12.3 and < 4)",
     }
 
 

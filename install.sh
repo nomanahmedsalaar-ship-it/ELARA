@@ -23,7 +23,7 @@ REPO_NAME="ELARA"
 REPO_BRANCH="main"
 INSTALL_DIR="${ELARA_INSTALL_DIR:-$HOME/.local/opt/elara}"
 BIN_DIR="${ELARA_BIN_DIR:-$HOME/.local/bin}"
-PYTHON_MIN_VERSION="3.14"
+PYTHON_MIN_VERSION="3.12.3"
 GITHUB_RAW="https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/${REPO_BRANCH}"
 
 # Colors
@@ -185,19 +185,19 @@ find_python() {
     if [[ -n "${ELARA_PYTHON:-}" ]]; then
         candidate="$ELARA_PYTHON"
         command -v "$candidate" >/dev/null 2>&1 || die "Configured Python executable not found: $candidate"
-        "$candidate" -c 'import sys; raise SystemExit(0 if (3, 14) <= sys.version_info < (3, 15) else 1)' \
-            || die "Python $PYTHON_MIN_VERSION.x required; found: $("$candidate" --version 2>&1)"
+        "$candidate" -c 'import sys; raise SystemExit(0 if (3, 12, 3) <= sys.version_info < (4, 0) else 1)' \
+            || die "Python >= $PYTHON_MIN_VERSION required; found: $("$candidate" --version 2>&1)"
         PYTHON="$candidate"
     else
-        for candidate in python3.14 python3.13 python3.12 python3.11 python3.10 python3 python; do
+        for candidate in python3.15 python3.14 python3.13 python3.12 python3 python; do
             if command -v "$candidate" >/dev/null 2>&1 && \
-                "$candidate" -c 'import sys; raise SystemExit(0 if (3, 14) <= sys.version_info < (3, 15) else 1)' 2>/dev/null; then
+                "$candidate" -c 'import sys; raise SystemExit(0 if (3, 12, 3) <= sys.version_info < (4, 0) else 1)' 2>/dev/null; then
                 PYTHON="$candidate"
                 break
             fi
         done
     fi
-    [[ -n "${PYTHON:-}" ]] || die "Python $PYTHON_MIN_VERSION.x not found. Install Python $PYTHON_MIN_VERSION first."
+    [[ -n "${PYTHON:-}" ]] || die "Python >= $PYTHON_MIN_VERSION not found. Install Python $PYTHON_MIN_VERSION or newer."
     ok "Using Python: $("$PYTHON" --version 2>&1)"
 }
 

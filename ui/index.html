@@ -510,6 +510,7 @@
                   <li><button class="setting-category" data-category="advanced" role="listitem"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg> Advanced</button></li>
                   <li id="adminUsersNavItem" hidden><button class="setting-category" data-category="admin-users" role="listitem">User approvals</button></li>
                   <li id="adminProviderNavItem" hidden><button class="setting-category" data-category="admin-provider" role="listitem">AI Provider</button></li>
+                  <li id="adminGuestModeNavItem" hidden><button class="setting-category" data-category="admin-guest" role="listitem">Guest Access</button></li>
                 </ul>
               </nav>
             </aside>
@@ -802,6 +803,15 @@
                 </div>
                 <p class="setting-help">For this Beta setup, configure one provider. Other household members use the administrator's shared provider and do not need their own API key.</p>
               </div>
+              <div class="settings-panel" id="settings-admin-guest" role="tabpanel" aria-labelledby="cat-admin-guest" hidden>
+                <h3>Guest Access</h3>
+                <p class="setting-help">Guest Mode is OFF by default. Only the verified household Admin can enable it. When enabled, people on this local ELARA server can explicitly choose “Continue as Guest”; guest profiles remain separate from Google accounts.</p>
+                <div class="setting-group">
+                  <label for="settingGuestMode">Allow Guest Mode</label>
+                  <input type="checkbox" id="settingGuestMode">
+                  <p id="guestModeStatus" class="setting-help" role="status" aria-live="polite">Checking Guest Mode…</p>
+                </div>
+              </div>
               <div class="settings-panel" id="settings-admin-users" role="tabpanel" aria-labelledby="cat-admin-users" hidden>
                 <h3>Manage accounts</h3>
                 <p class="setting-help">Approve accounts, disable or re-enable access, and review safe deletion preparation. Preparation blocks access but does not erase personal data.</p>
@@ -898,6 +908,20 @@
       <div class="modal-footer" id="modalFooter"></div>
     </div>
   </div>
+
+  <dialog id="guestRecoveryDialog" aria-labelledby="guestRecoveryTitle" style="width:min(520px,calc(100% - 32px));border:1px solid #333;border-radius:16px;background:#050505;color:#f2f2f2;padding:24px">
+    <h3 id="guestRecoveryTitle">Guest recovery code</h3>
+    <p>Save this code somewhere private. It is shown only once and replaces your previous recovery code.</p>
+    <code id="guestRecoveryDisplay" style="display:block;overflow-wrap:anywhere;padding:14px;border:1px solid #333;border-radius:10px;background:#000;color:#fff"></code>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin:14px 0">
+      <button type="button" class="btn btn-secondary" id="guestRecoveryCopy">Copy recovery code</button>
+    </div>
+    <label style="display:flex;gap:9px;align-items:flex-start;margin:16px 0">
+      <input type="checkbox" id="guestRecoverySaved">
+      <span>I have saved this recovery code securely.</span>
+    </label>
+    <button type="button" class="btn btn-primary" id="guestRecoveryClose" disabled>Close</button>
+  </dialog>
 
   <!-- Toast Container -->
   <div class="toast-container" id="toastContainer" role="region" aria-label="Notifications" aria-live="polite"></div>
