@@ -79,14 +79,15 @@ def test_dashboard_offers_google_signup_and_continue_actions():
 
 
 def test_guest_recovery_code_is_shown_in_app_and_requires_user_confirmation():
-    auth_script = Path(__file__).resolve().parents[2] / "ui" / "scripts" / "auth.js"
-    source = auth_script.read_text(encoding="utf-8")
-    assert "window.prompt" not in source
-    assert 'id="elara-guest-recovery-display"' in source
-    assert 'navigator.clipboard.writeText(recoveryCode)' in source
-    assert 'id="elara-guest-recovery-saved"' in source
-    assert 'if (saved.checked) finishAuth(gate)' in source
-    assert "Retry recovery code" in source
+    root = Path(__file__).resolve().parents[2]
+    auth_source = (root / "ui" / "scripts" / "auth.js").read_text(encoding="utf-8")
+    main_source = (root / "ui" / "scripts" / "main.js").read_text(encoding="utf-8")
+    html_source = (root / "ui" / "index.html").read_text(encoding="utf-8")
+    assert "window.prompt" not in auth_source + main_source
+    assert 'id="guestRecoveryDisplay"' in html_source
+    assert 'navigator.clipboard.writeText(recoveryCode)' in main_source
+    assert 'id="guestRecoverySaved"' in html_source
+    assert 'if (saved.checked) dialog.close()' in main_source
 
 
 
@@ -536,6 +537,8 @@ def test_google_oauth_links_existing_guest_and_preserves_guest_data_owner(tmp_pa
     app = FastAPI()
     auth.register_routes(app)
     register_google_auth_routes(app)
+    admin = auth._get_or_create_google_user("guest-admin@example.com", "Guest Admin")
+    auth._set_guest_mode_enabled(True, admin["email"])
     client = TestClient(app, base_url="https://elara.example.test", follow_redirects=False)
 
     guest = client.post("/v1/auth/guest")
