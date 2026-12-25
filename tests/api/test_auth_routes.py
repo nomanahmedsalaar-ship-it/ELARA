@@ -82,7 +82,10 @@ def test_first_registration_requires_verified_google_admin(api_client):
 
 
 def test_later_admin_registration_forbidden_without_auth(api_client):
-    api_client.cookies.clear()  # Prior bootstrap registration now creates a browser session.
+    # Model an already-established household so this exercises privilege escalation,
+    # not the separate first-Google-Admin bootstrap rule.
+    _seed_admin("existing-admin@example.com", "Str0ng!Passw0rd")
+    api_client.cookies.clear()
     response = api_client.post(
         "/v1/auth/register",
         json={"email": "secondadmin@example.com", "password": "Str0ng!Passw0rd", "role": "admin"},
