@@ -187,3 +187,43 @@ def test_authenticated_chat_runs_real_core_and_configured_provider(
         assert "real-core-member@example.com" not in core.settings.memory_path
     finally:
         server.get_user_core.cache_clear()
+
+def test_chat_explains_when_household_provider_is_not_configured(tmp_path, monkeypatch):
+    from fastapi import HTTPException
+    import pytest
+
+    central_store = CentralProviderConfigStore(
+        store=AccountProviderConfigStore(
+            tmp_path / "empty-data",
+            vault_factory=lambda path: CredentialVault(
+                vault_path=path,
+                keyring_manager=KeyringManager(
+                    config_dir=tmp_path / "empty-keyring",
+                    prefer_fallback=True,
+                ),
+            ),
+        )
+    )
+    monkeypatch.setattr(server, "_central_provider_store", central_store)
+    monkeypatch.setattr(
+        server,
+        "get_current_user",
+        lambda _request: {"sub": "guest-household-user", "role": "reader"},
+    )
+    monkeypatch.setattr(
+        chat_routes,
+        "_store",
+        ConversationStore(tmp_path / "unconfigured-conversations.db"),
+    )
+    server.get_user_core.cache_clear()
+
+    try:
+        with pytest.raises(HTTPException) as error:
+            server.chat(
+                server.ChatRequest(message="Assalam o alaikum"),
+                _request(),
+            )
+        assert error.value.status_code == 503
+        assert "household AI provider has not been configured" in error.value.detail
+    finally:
+        server.get_user_core.cache_clear()

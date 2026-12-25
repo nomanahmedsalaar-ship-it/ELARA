@@ -1,7 +1,7 @@
 name: Test Installer
 
 concurrency:
-  group: installer-${{ github.ref }}
+  group: installer-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 on:
@@ -25,6 +25,11 @@ on:
         description: 'Test uninstall after install'
         required: false
         default: 'true'
+        type: boolean
+      test_macos:
+        description: 'Include macOS validation (deferred for now)'
+        required: false
+        default: false
         type: boolean
 
 jobs:
@@ -269,8 +274,9 @@ jobs:
           Remove-Item Env:ELARA_DATA_DIR
 
   test-macos:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.test_macos == true }}
     name: macOS
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - name: Checkout

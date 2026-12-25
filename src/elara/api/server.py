@@ -225,6 +225,8 @@ def _is_public_endpoint(path: str) -> bool:
         "/redoc",
         "/v1/auth/login",
         "/v1/auth/register",
+        # Public bootstrap status is needed before a browser has an ELARA session.
+        "/v1/auth/household-status",
         # Guest bootstrap and one-time recovery must be reachable before a
         # browser has an ELARA session. Recovery-code issuance remains protected.
         "/v1/auth/guest",
@@ -385,44 +387,6 @@ _central_provider_store = CentralProviderConfigStore()
 _account_event_buses = EventBusRegistry()
 
 
-class CentralProviderRequest(BaseModel):
-    provider: str = Field(min_length=1, max_length=32)
-    config: dict[str, Any]
-
-
-@app.get("/v1/admin/provider")
-def list_central_provider(request: Request) -> dict[str, Any]:
-    claims = get_current_user(request)
-    if claims.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="Administrator role required")
-    return {"providers": _central_provider_store.list_providers()}
-
-
-@app.put("/v1/admin/provider")
-def set_central_provider(request: Request, body: CentralProviderRequest) -> dict[str, str]:
-    claims = get_current_user(request)
-    if claims.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="Administrator role required")
-    try:
-        _central_provider_store.set_provider(body.provider, body.config)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    get_user_core.cache_clear()
-    return {"message": "Central provider configuration saved"}
-
-
-@app.delete("/v1/admin/provider/{provider}")
-def delete_central_provider(request: Request, provider: str) -> dict[str, Any]:
-    claims = get_current_user(request)
-    if claims.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="Administrator role required")
-    try:
-        deleted = _central_provider_store.delete_provider(provider)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    get_user_core.cache_clear()
-    return {"deleted": deleted}
-
 register_auth_routes(app)  # noqa: E402
 register_google_auth_routes(app)  # noqa: E402
 from elara.api.account_backup_routes import register_routes as register_account_backup_routes  # noqa: E402
@@ -430,10 +394,24 @@ register_account_backup_routes(app)  # noqa: E402
 from elara.api.google_drive_backup_routes import register_routes as register_google_drive_backup_routes  # noqa: E402
 register_google_drive_backup_routes(app)  # noqa: E402
 from elara.api.central_provider_routes import register_routes as register_central_provider_routes  # noqa: E402
+def _test_central_provider_connection(user_id: str, provider: str):
+    """Send a minimal real request through one configured shared provider."""
+    from elara.brain import BrainRequest
+
+    core = get_user_core(user_id)
+    return core.provider_router.get(provider).generate(
+        BrainRequest(
+            message="Reply with exactly: ELARA connection successful",
+            task_type="normal_chat",
+        )
+    )
+
+
 register_central_provider_routes(  # noqa: E402
     app,
     _central_provider_store,
     on_change=lambda: get_user_core.cache_clear(),
+    test_connection=_test_central_provider_connection,
 )
 register_system_routes(app)  # noqa: E402
 register_agent_routes(app, event_bus_registry=_account_event_buses)  # noqa: E402
@@ -599,12 +577,18 @@ def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
     if conversation_id:
         if conversation_store.get(authenticated_user_id, conversation_id) is None:
             raise HTTPException(status_code=404, detail="Conversation not found")
-    else:
-        conversation_id = conversation_store.create(authenticated_user_id)["id"]
 
     message = request.message.strip()
     if not message:
         raise HTTPException(status_code=422, detail="Message must not be empty")
+    if not _central_provider_store.list_providers():
+        raise HTTPException(
+            status_code=503,
+            detail="The household AI provider has not been configured. Ask the ELARA administrator to finish provider setup.",
+        )
+    if not conversation_id:
+        conversation_id = conversation_store.create(authenticated_user_id)["id"]
+
     prior_messages = conversation_store.list_messages(
         authenticated_user_id, conversation_id
     ) or []

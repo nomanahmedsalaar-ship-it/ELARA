@@ -306,3 +306,100 @@ def test_linked_google_guest_cannot_create_guest_recovery_code(tmp_path, monkeyp
         headers={"Origin": "http://testserver"},
     )
     assert denied.status_code == 403
+
+
+# Existing identity/linking tests exercise guest mechanics independently of the
+# household bootstrap gate. Dedicated tests below cover the real gate itself.
+_REAL_HOUSEHOLD_GATE = auth_routes.require_household_guest_access_ready
+
+
+@pytest.fixture(autouse=True)
+def _bypass_household_gate_for_identity_unit_tests(monkeypatch):
+    monkeypatch.setattr(auth_routes, "require_household_guest_access_ready", lambda: None)
+
+
+def test_household_guest_gate_rejects_before_first_verified_admin(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_JWT_SECRET", "test-household-gate-secret-long-enough")
+    with pytest.raises(HTTPException) as denied:
+        _REAL_HOUSEHOLD_GATE()
+    assert denied.value.status_code == 403
+    assert "first administrator" in denied.value.detail
+
+
+def test_household_guest_gate_opens_after_first_admin_even_before_provider_setup(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_JWT_SECRET", "test-household-gate-secret-long-enough")
+    monkeypatch.setattr(auth_routes, "_users_loaded", False)
+    monkeypatch.setattr(auth_routes, "_users", {})
+    admin = auth_routes._get_or_create_google_user("admin@example.com", "Admin")
+    assert admin["role"] == "admin"
+
+    # The user's requirement is explicit: LAN guest access turns on after
+    # the first verified Admin login, not after provider configuration.
+    _REAL_HOUSEHOLD_GATE()
+
+
+def test_household_status_exposes_only_setup_flags(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_JWT_SECRET", "test-household-status-secret-long")
+    client = _client()
+    response = client.get("/v1/auth/household-status")
+    assert response.status_code == 200
+    assert response.json() == {
+        "admin_configured": False,
+        "provider_configured": False,
+        "guest_access_enabled": False,
+    }
+
+    monkeypatch.setattr(auth_routes, "_users_loaded", False)
+    monkeypatch.setattr(auth_routes, "_users", {})
+    auth_routes._get_or_create_google_user("admin@example.com", "Admin")
+
+    class EmptyProviderStore:
+        def list_providers(self):
+            return []
+
+    monkeypatch.setattr(
+        "elara.providers.CentralProviderConfigStore",
+        EmptyProviderStore,
+    )
+    response = client.get("/v1/auth/household-status")
+    assert response.status_code == 200
+    assert response.json() == {
+        "admin_configured": True,
+        "provider_configured": False,
+        "guest_access_enabled": True,
+    }
+
+    class ConfiguredProviderStore:
+        def list_providers(self):
+            return ["gemini"]
+
+    monkeypatch.setattr(
+        "elara.providers.CentralProviderConfigStore",
+        ConfiguredProviderStore,
+    )
+    response = client.get("/v1/auth/household-status")
+    assert response.status_code == 200
+    assert response.json()["guest_access_enabled"] is True
+    assert response.json()["provider_configured"] is True
+
+
+def test_guest_creation_endpoint_is_blocked_until_first_admin_login(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_JWT_SECRET", "test-household-endpoint-secret-long")
+    monkeypatch.setattr(auth_routes, "require_household_guest_access_ready", _REAL_HOUSEHOLD_GATE)
+    client = _client()
+
+    denied = client.post("/v1/auth/guest")
+    assert denied.status_code == 403
+
+    monkeypatch.setattr(auth_routes, "_users_loaded", False)
+    monkeypatch.setattr(auth_routes, "_users", {})
+    admin = auth_routes._get_or_create_google_user("admin@example.com", "Admin")
+    assert admin["role"] == "admin"
+
+    allowed = client.post("/v1/auth/guest")
+    assert allowed.status_code == 201
+    assert allowed.json()["identity_type"] == "guest"

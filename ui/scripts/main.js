@@ -126,7 +126,22 @@
   const PanelDashboard = {
     async load() {
       this.renderConnection();
-      await this.loadStats();
+      await Promise.all([this.loadStats(), this.loadAdminProviderSetup()]);
+    },
+    async loadAdminProviderSetup() {
+      const notice = $("#adminProviderSetupNotice");
+      if (!notice || !ELARA) return;
+      try {
+        const auth = await ELARA.authCheck();
+        if (auth?.role !== "admin") {
+          notice.hidden = true;
+          return;
+        }
+        PanelSettings.bindCentralProviderControls();
+        await PanelSettings.loadCentralProviderStatus();
+      } catch (_) {
+        notice.hidden = true;
+      }
     },
     renderConnection() {
       const host = els.app?.dataset.host;
@@ -742,7 +757,13 @@
         const modelGroup = $("#centralProviderModelGroup");
         if (keyGroup) keyGroup.hidden = !needsKey;
         if (urlGroup) urlGroup.hidden = !needsUrl;
-        if (modelGroup) modelGroup.hidden = name === "magnitude";
+        if (modelGroup) modelGroup.hidden = false;
+        const modelInput = $("#centralProviderModel");
+        if (modelInput) {
+          modelInput.placeholder = name === "gemini" ? "gemini-2.5-flash" :
+            name === "ollama" ? "e.g. llama3.2:3b" :
+            name === "magnitude" ? "Magnitude model name" : "Provider model name";
+        }
         const url = $("#centralProviderBaseUrl");
         if (url) url.placeholder = name === "ollama" ? "http://127.0.0.1:11434" : name === "freellm" ? "https://your-freellm-api" : "https://your-magnitude-server";
       };
@@ -751,6 +772,15 @@
         provider.addEventListener("change", updateFields);
       }
       updateFields();
+      const setupButton = $("#btnOpenAdminProviderSetup");
+      if (setupButton && !setupButton.dataset.bound) {
+        setupButton.dataset.bound = "1";
+        setupButton.addEventListener("click", () => {
+          navigate("settings");
+          const category = $(".setting-category[data-category='admin-provider']");
+          category?.click();
+        });
+      }
       if (!save.dataset.bound) {
         save.dataset.bound = "1";
         save.addEventListener("click", async () => {
@@ -768,11 +798,11 @@
             config = { base_url: baseUrl, model };
             if (apiKey) config.api_key = apiKey;
           } else if (name === "ollama") {
-            config = { url: baseUrl || "http://127.0.0.1:11434" };
-            if (model) config.model = model;
+            if (!model) { Toast.show("Ollama model zaroori hai, misal: llama3.2:3b.", "error"); return; }
+            config = { url: baseUrl || "http://127.0.0.1:11434", model };
           } else if (name === "magnitude") {
-            if (!baseUrl) { Toast.show("Magnitude URL zaroori hai.", "error"); return; }
-            config = { url: baseUrl };
+            if (!baseUrl || !model) { Toast.show("Magnitude URL aur model dono zaroori hain.", "error"); return; }
+            config = { url: baseUrl, model };
           }
           save.disabled = true;
           try {
@@ -788,6 +818,26 @@
           }
         });
       }
+      const test = $("#btnTestCentralProvider");
+      if (test && !test.dataset.bound) {
+        test.dataset.bound = "1";
+        test.addEventListener("click", async () => {
+          const name = provider.value;
+          const status = $("#centralProviderStatus");
+          test.disabled = true;
+          if (status) status.textContent = "Testing the shared provider connection…";
+          try {
+            await ELARA.post("/v1/admin/provider/" + encodeURIComponent(name) + "/test");
+            if (status) status.textContent = name + " connection successful. Shared provider is responding.";
+            Toast.show("Provider connection successful.", "success");
+          } catch (err) {
+            if (status) status.textContent = "Connection test failed. Check provider settings and server connectivity.";
+            Toast.show("Provider connection test failed: " + err.message, "error");
+          } finally {
+            test.disabled = false;
+          }
+        });
+      }
     },
     async loadCentralProviderStatus() {
       const status = $("#centralProviderStatus");
@@ -796,10 +846,14 @@
       try {
         const result = await ELARA.get("/v1/admin/provider");
         const providers = Array.isArray(result.configured_providers) ? result.configured_providers : [];
+        const notice = $("#adminProviderSetupNotice");
+        if (notice) notice.hidden = providers.length > 0;
         status.textContent = providers.length
           ? "Configured provider(s): " + providers.join(", ") + ". Credentials are hidden."
           : "No shared AI provider configured yet. Add one above before testing chat.";
       } catch (err) {
+        const notice = $("#adminProviderSetupNotice");
+        if (notice) notice.hidden = true;
         status.textContent = err.status === 403
           ? "Administrator permission required."
           : "Provider status unavailable: " + err.message;

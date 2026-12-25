@@ -315,6 +315,9 @@ def test_google_oauth_callback_creates_session_without_email_otp(monkeypatch, tm
     monkeypatch.setenv("ELARA_GOOGLE_REDIRECT_URI", "https://elara.example.test/v1/auth/google/callback")
     monkeypatch.setattr(auth, "_users_loaded", False)
     monkeypatch.setattr(auth, "_users", {})
+    # This test isolates the OAuth guest-linking flow; household bootstrap gating
+    # is covered by dedicated tests in test_guest_identity.py.
+    monkeypatch.setattr(auth, "require_household_guest_access_ready", lambda: None)
 
     class FakeResponse:
         def __init__(self, payload):
@@ -502,6 +505,8 @@ def test_google_oauth_links_existing_guest_and_preserves_guest_data_owner(tmp_pa
     )
     monkeypatch.setattr(auth, "_users_loaded", False)
     monkeypatch.setattr(auth, "_users", {})
+    # This test verifies guest linking, not first-admin bootstrap eligibility.
+    monkeypatch.setattr(auth, "require_household_guest_access_ready", lambda: None)
 
     class FakeResponse:
         def __init__(self, payload):

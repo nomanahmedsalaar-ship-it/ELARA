@@ -79,3 +79,89 @@ def test_central_provider_routes_are_admin_only_and_never_return_secrets(
     assert deleted.status_code == 200
     assert deleted.json()["deleted"] is True
     assert store.list_providers() == []
+
+def test_provider_connection_test_is_admin_only_and_does_not_expose_provider_output(
+    tmp_path, monkeypatch
+):
+    store = _store(tmp_path)
+    role = {"value": "reader"}
+    calls = []
+
+    class FakeResponse:
+        content = "ELARA connection successful"
+
+    def test_connection(user_id, provider):
+        calls.append((user_id, provider))
+        return FakeResponse()
+
+    monkeypatch.setattr(
+        central_provider_routes,
+        "get_current_user",
+        lambda _request: _identity(role["value"]),
+    )
+    app = FastAPI()
+    central_provider_routes.register_routes(
+        app, store=store, test_connection=test_connection
+    )
+    client = TestClient(app)
+
+    assert client.post("/v1/admin/provider/gemini/test").status_code == 403
+    assert calls == []
+
+    role["value"] = "admin"
+    client.put(
+        "/v1/admin/provider/gemini",
+        json={"config": {"api_key": "test-secret", "model": "gemini-2.5-flash"}},
+    )
+    result = client.post("/v1/admin/provider/gemini/test")
+
+    assert result.status_code == 200
+    assert result.json() == {
+        "provider": "gemini",
+        "connected": True,
+        "secrets_exposed": False,
+    }
+    assert calls == [("admin@example.com", "gemini")]
+    assert "ELARA connection successful" not in result.text
+    assert "test-secret" not in result.text
+
+
+def test_provider_connection_test_rejects_unconfigured_provider(tmp_path, monkeypatch):
+    store = _store(tmp_path)
+    monkeypatch.setattr(
+        central_provider_routes,
+        "get_current_user",
+        lambda _request: _identity("admin"),
+    )
+    app = FastAPI()
+    central_provider_routes.register_routes(
+        app, store=store, test_connection=lambda *_: None
+    )
+    result = TestClient(app).post("/v1/admin/provider/gemini/test")
+
+    assert result.status_code == 404
+
+def test_provider_save_and_delete_invalidate_cached_cores(tmp_path, monkeypatch):
+    store = _store(tmp_path)
+    monkeypatch.setattr(
+        central_provider_routes,
+        "get_current_user",
+        lambda _request: _identity("admin"),
+    )
+    invalidations = []
+    app = FastAPI()
+    central_provider_routes.register_routes(
+        app, store=store, on_change=lambda: invalidations.append("changed")
+    )
+    client = TestClient(app)
+
+    saved = client.put(
+        "/v1/admin/provider/gemini",
+        json={"config": {"api_key": "test-secret"}},
+    )
+    assert saved.status_code == 200
+    assert invalidations == ["changed"]
+
+    deleted = client.delete("/v1/admin/provider/gemini")
+    assert deleted.status_code == 200
+    assert invalidations == ["changed", "changed"]

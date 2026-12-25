@@ -224,6 +224,11 @@
             </div>
           </div>
           <div class="panel-content">
+            <div class="dashboard-card full-width" id="adminProviderSetupNotice" hidden>
+              <h3>Finish household AI setup</h3>
+              <p class="setting-help">Guest access is active. Configure one shared AI provider so household members can use ELARA chat.</p>
+              <button class="btn btn-primary" id="btnOpenAdminProviderSetup" type="button">Configure shared AI provider</button>
+            </div>
             <div class="stats-grid" id="statsGrid" role="region" aria-label="System statistics"></div>
             <div class="dashboard-grid">
               <div class="dashboard-card">
@@ -799,6 +804,7 @@
                 <div class="setting-group">
                   <div id="centralProviderStatus" class="auth-status" role="status" aria-live="polite">Checking provider configuration…</div>
                   <button class="btn btn-primary" id="btnSaveCentralProvider">Save shared provider</button>
+                  <button class="btn btn-secondary" id="btnTestCentralProvider" type="button">Test connection</button>
                 </div>
                 <p class="setting-help">For this Beta setup, configure one provider. Other household members use the administrator's shared provider and do not need their own API key.</p>
               </div>

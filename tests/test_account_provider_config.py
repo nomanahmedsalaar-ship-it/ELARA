@@ -196,7 +196,7 @@ def test_central_provider_store_rejects_blank_user_identity(tmp_path):
     from elara.providers.account_config import CentralProviderConfigStore
 
     central = CentralProviderConfigStore(store=_store(tmp_path))
-    central.set_provider("ollama", {"url": "http://127.0.0.1:11434"})
+    central.set_provider("ollama", {"url": "http://127.0.0.1:11434", "model": "llama3.2:3b"})
     with pytest.raises(ValueError, match="Authenticated user ID"):
         central.build_user_settings("")
 
@@ -284,3 +284,61 @@ def test_portable_provider_export_aborts_when_any_config_is_unreadable(tmp_path,
 
     with pytest.raises(ValueError, match="decrypt failed"):
         store.export_backup_config(owner)
+
+@pytest.mark.parametrize(
+    ("provider", "config", "message"),
+    [
+        ("ollama", {"url": "http://127.0.0.1:11434"}, "Ollama model is required"),
+        ("magnitude", {"url": "https://magnitude.example.test"}, "Magnitude model is required"),
+    ],
+)
+def test_local_provider_config_requires_model(tmp_path, provider, config, message):
+    store = _store(tmp_path)
+    with pytest.raises(ValueError, match=message):
+        store.set_provider("household", provider, config)
+
+
+def test_gemini_model_is_applied_to_gemini_settings(tmp_path):
+    from elara.config import ElaraSettings
+
+    store = _store(tmp_path)
+    store.set_provider(
+        "household",
+        "gemini",
+        {"api_key": "shared-key", "model": "gemini-2.5-pro"},
+    )
+    settings = store.build_account_settings("household", ElaraSettings())
+
+    assert settings.gemini_model == "gemini-2.5-pro"
+
+def test_central_provider_replacement_keeps_exactly_one_household_provider(tmp_path):
+    from elara.providers.account_config import CentralProviderConfigStore
+
+    central = CentralProviderConfigStore(store=_store(tmp_path))
+    central.set_provider("gemini", {"api_key": "first-key"})
+    central.set_provider(
+        "freellm",
+        {
+            "base_url": "https://llm.example.test/v1",
+            "model": "household-model",
+        },
+    )
+
+    assert central.list_providers() == ["freellm"]
+    assert central.get_provider("gemini") is None
+    assert central.get_provider("freellm")["model"] == "household-model"
+
+
+def test_magnitude_model_is_applied_to_provider_settings(tmp_path):
+    from elara.config import ElaraSettings
+
+    store = _store(tmp_path)
+    store.set_provider(
+        "household",
+        "magnitude",
+        {"url": "http://127.0.0.1:8080", "model": "magnitude-test-model"},
+    )
+    settings = store.build_account_settings("household", ElaraSettings())
+
+    assert settings.magnitude_url == "http://127.0.0.1:8080"
+    assert settings.default_model == "magnitude-test-model"

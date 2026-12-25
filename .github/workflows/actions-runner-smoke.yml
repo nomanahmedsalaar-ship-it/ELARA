@@ -1,0 +1,19 @@
+name: ELARA Actions Runner Smoke Test
+
+on:
+  push:
+    branches:
+      - feat/lan-guest-access-after-admin
+
+permissions:
+  contents: read
+
+jobs:
+  runner-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm GitHub-hosted runner starts
+        run: |
+          echo "ELARA Actions runner started"
+          python --version
+          git --version

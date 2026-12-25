@@ -30,6 +30,7 @@ def register_routes(
     store: CentralProviderConfigStore | None = None,
     *,
     on_change=None,
+    test_connection=None,
 ) -> None:
     provider_store = store or CentralProviderConfigStore()
 
@@ -125,11 +126,34 @@ def register_routes(
             provider_store.set_provider(provider, body.config)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if on_change is not None:
+            on_change()
         return {
             "provider": provider.strip().lower(),
             "configured": True,
             "secrets_exposed": False,
         }
+
+    @app.post("/v1/admin/provider/{provider}/test")
+    def test_provider_connection(provider: str, request: Request) -> dict[str, Any]:
+        claims = require_admin(request)
+        name = str(provider or "").strip().lower()
+        if name not in provider_store.list_providers():
+            raise HTTPException(status_code=404, detail="Provider is not configured")
+        if test_connection is None:
+            raise HTTPException(status_code=503, detail="Provider connection testing is unavailable")
+        try:
+            result = test_connection(str(claims["sub"]), name)
+            if not getattr(result, "content", ""):
+                raise RuntimeError("Provider returned an empty response")
+        except Exception as exc:
+            # Never send provider exception text to the browser: it may contain
+            # request metadata or credential fragments from third-party SDKs.
+            raise HTTPException(
+                status_code=503,
+                detail="Provider connection test failed. Check the provider settings and server logs.",
+            ) from exc
+        return {"provider": name, "connected": True, "secrets_exposed": False}
 
     @app.delete("/v1/admin/provider/{provider}")
     def remove_provider(provider: str, request: Request) -> dict[str, Any]:
@@ -138,4 +162,6 @@ def register_routes(
             deleted = provider_store.delete_provider(provider)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if deleted and on_change is not None:
+            on_change()
         return {"provider": provider.strip().lower(), "deleted": deleted}

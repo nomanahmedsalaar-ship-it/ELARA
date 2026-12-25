@@ -91,7 +91,7 @@ Options:
     --uninstall           Remove ELARA installation
     --quiet               Suppress info logs
     --verbose             Enable debug output
-    --install-dir DIR     Custom install directory (default: ~/.local/share/elara)
+    --install-dir DIR     Custom install directory (default: ~/.local/opt/elara)
     --bin-dir DIR         Custom bin directory (default: ~/.local/bin)
     --branch BRANCH       Git branch to install (default: main)
     --help                Show this help
@@ -152,6 +152,29 @@ detect_os() {
     esac
     ARCH="$(uname -m)"
     verbose "Detected OS: $OS, Arch: $ARCH"
+}
+
+ensure_homebrew() {
+    [[ "$OS" != "macos" ]] && return
+    [[ "$SKIP_SYSTEM_DEPS" == true ]] && return
+    command -v brew >/dev/null 2>&1 && return
+
+    command -v curl >/dev/null 2>&1 || die "Homebrew is missing and curl is unavailable. Install Homebrew first: https://brew.sh/"
+    log "Homebrew is required on macOS to install Git and Python 3.14."
+    confirm "Homebrew is not installed. Install it using the official Homebrew installer?" || die "Homebrew is required. Install it from https://brew.sh/ and rerun ELARA installer."
+
+    /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" \
+        || die "Homebrew installation failed. Install it from https://brew.sh/ and rerun ELARA installer."
+
+    # Homebrew does not always modify PATH in the current non-interactive shell.
+    if [[ -x /opt/homebrew/bin/brew ]]; then
+        eval "$(/opt/homebrew/bin/brew shellenv)"
+    elif [[ -x /usr/local/bin/brew ]]; then
+        eval "$(/usr/local/bin/brew shellenv)"
+    fi
+
+    command -v brew >/dev/null 2>&1 || die "Homebrew installed but brew is not on PATH. Open a new terminal and rerun the installer."
+    ok "Homebrew is ready"
 }
 
 detect_package_manager() {
@@ -385,7 +408,21 @@ EOF
     fi
 }
 
+get_data_dir() {
+    if [[ -n "${ELARA_DATA_DIR:-}" ]]; then
+        printf '%s\n' "${ELARA_DATA_DIR/#\~/$HOME}"
+    elif [[ "${OS:-}" == "macos" ]]; then
+        printf '%s\n' "$HOME/Library/Application Support/ELARA"
+    elif [[ -n "${XDG_DATA_HOME:-}" ]]; then
+        printf '%s\n' "$XDG_DATA_HOME/elara"
+    else
+        printf '%s\n' "$HOME/.local/share/elara"
+    fi
+}
+
 print_summary() {
+    local data_dir
+    data_dir="$(get_data_dir)"
     cat <<EOF
 
 ${GREEN}${BOLD}═══════════════════════════════════════════════════════════${NC}
@@ -394,8 +431,8 @@ ${GREEN}${BOLD}═════════════════════�
 
 ${BOLD}Install Location:${NC} $INSTALL_DIR
 ${BOLD}Binary Link:${NC}    $BIN_DIR/elara
-${BOLD}Data Directory:${NC} $HOME/.local/share/elara
-${BOLD}Logs:${NC}           $HOME/.local/share/elara/logs/
+${BOLD}Data Directory:${NC} $data_dir
+${BOLD}Logs:${NC}           $data_dir/logs/
 
 ${BOLD}Next Steps:${NC}
   1. Restart your shell or run: source ~/.bashrc (or .zshrc/.config/fish/config.fish)
@@ -407,7 +444,7 @@ ${BOLD}Optional:${NC}
   • Voice models:    $([[ "$WITH_VOICE" == true ]] && echo "Installed" || echo "Run with --with-voice")
   • Vision (OCR):    $([[ "$WITH_VISION" == true ]] && echo "Installed" || echo "Run with --with-vision")
 
-${BOLD}Update:${NC}         elara update  (or re-run this installer)
+${BOLD}Update check:${NC}  elara update --check (read-only; applying updates is not available yet)
 ${BOLD}Uninstall:${NC}      curl -fsSL $GITHUB_RAW/install.sh | bash -s -- --uninstall
 
 ${BOLD}Documentation:${NC}  https://github.com/${REPO_OWNER}/${REPO_NAME}/blob/${REPO_BRANCH}/docs/installation.md
@@ -487,7 +524,10 @@ main() {
     fi
     
     detect_os
+    ensure_homebrew
     detect_package_manager
+    # Install platform dependencies before resolving the required interpreter.
+    install_system_deps
     find_python
     
     log "Installing ELARA ($REPO_BRANCH) to $INSTALL_DIR"
@@ -495,7 +535,6 @@ main() {
         confirm "Proceed with installation?" || exit 0
     fi
     
-    install_system_deps
     clone_repo
     create_venv
     install_elara

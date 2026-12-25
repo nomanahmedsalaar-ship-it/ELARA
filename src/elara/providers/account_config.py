@@ -59,10 +59,16 @@ class AccountProviderConfigStore:
         if name == "freellm":
             if not str(clean.get("base_url", "")).strip() or not str(clean.get("model", "")).strip():
                 raise ValueError("FreeLLM base_url and model are required")
-        if name == "magnitude" and not str(clean.get("url", "")).strip():
-            raise ValueError("Magnitude URL is required")
-        if name == "ollama" and not str(clean.get("url", "http://127.0.0.1:11434")).strip():
-            raise ValueError("Ollama URL is required")
+        if name == "magnitude":
+            if not str(clean.get("url", "")).strip():
+                raise ValueError("Magnitude URL is required")
+            if not str(clean.get("model", "")).strip():
+                raise ValueError("Magnitude model is required")
+        if name == "ollama":
+            if not str(clean.get("url", "http://127.0.0.1:11434")).strip():
+                raise ValueError("Ollama URL is required")
+            if not str(clean.get("model", "")).strip():
+                raise ValueError("Ollama model is required")
         return clean
 
     def _create_vault(self, path: Path) -> CredentialVault:
@@ -252,6 +258,7 @@ class AccountProviderConfigStore:
             "magnitude_url": "",
             "ollama_url": "http://127.0.0.1:11434",
             "default_model": "",
+            "gemini_model": base.gemini_model,
             "memory_path": str(account_dir / "memories.json"),
         }
 
@@ -260,13 +267,14 @@ class AccountProviderConfigStore:
             if provider == "gemini":
                 values["gemini_api_key"] = config.get("api_key", "")
                 if config.get("model"):
-                    values["default_model"] = config["model"]
+                    values["gemini_model"] = config["model"]
             elif provider == "freellm":
                 values["freellm_base_url"] = config.get("base_url", "")
                 values["freellm_model"] = config.get("model", "")
                 values["freellm_api_key"] = config.get("api_key", "")
             elif provider == "magnitude":
                 values["magnitude_url"] = config.get("url", "")
+                values["default_model"] = config.get("model", values["default_model"])
             elif provider == "ollama":
                 values["ollama_url"] = config.get("url", values["ollama_url"])
                 values["default_model"] = config.get("model", values["default_model"])
@@ -334,7 +342,13 @@ class CentralProviderConfigStore:
         self._store = store or AccountProviderConfigStore(**store_kwargs)
 
     def set_provider(self, provider: str, config: dict[str, Any]) -> None:
-        self._store.set_provider(CENTRAL_PROVIDER_OWNER, provider, config)
+        name = str(provider or "").strip().lower()
+        # Home mode intentionally has exactly one active provider for everyone.
+        # Validate and persist the replacement before removing any previous one.
+        self._store.set_provider(CENTRAL_PROVIDER_OWNER, name, config)
+        for previous in self._store.list_providers(CENTRAL_PROVIDER_OWNER):
+            if previous != name:
+                self._store.delete_provider(CENTRAL_PROVIDER_OWNER, previous)
 
     def get_provider(self, provider: str) -> dict[str, Any] | None:
         return self._store.get_provider(CENTRAL_PROVIDER_OWNER, provider)
