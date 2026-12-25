@@ -22,7 +22,9 @@
       recoverySubmit: "Restore profile",
       recoveryFailed: "Guest recovery failed. Check the code and try again.",
       secure: "Secure sign-in",
-      required: "Google sign-in is required. Skipping the guide never skips authentication or security setup."
+      required: "Google sign-in is required. Skipping the guide never skips authentication or security setup.",
+      powerLabels: ["Security", "Intelligence", "Voice", "Backup"],
+      powerHint: "Hover, focus, or tap a capability to meet that part of ELARA."
     },
     roman: {
       welcome: "ELARA mein khush aamdeed",
@@ -41,7 +43,9 @@
       recoverySubmit: "Profile restore karein",
       recoveryFailed: "Guest recovery nahi ho saki. Code check karke dobara koshish karein.",
       secure: "Mehfooz sign-in",
-      required: "Google sign-in zaroori hai. Guide skip karne se authentication ya security setup skip nahi hota."
+      required: "Google sign-in zaroori hai. Guide skip karne se authentication ya security setup skip nahi hota.",
+      powerLabels: ["Hifazat", "Zehanat", "Awaaz", "Backup"],
+      powerHint: "ELARA ke kisi hissa ko samajhne ke liye hover, focus ya tap karein."
     }
   };
 
@@ -195,6 +199,12 @@
       gate.querySelector("#elara-recovery-label").textContent = t.recoveryLabel;
       gate.querySelector("#elara-recovery-submit").textContent = t.recoverySubmit;
       guideSteps.innerHTML = t.steps.map(step => '<div>' + step + '</div>').join("");
+      gate.querySelectorAll("[data-entity-power]").forEach((button, index) => {
+        const symbols = ["◈ ", "✧ ", "◉ ", "⌁ "];
+        button.textContent = symbols[index] + t.powerLabels[index];
+      });
+      if (selectedPower) gate.querySelector("#elara-entity-explanation").textContent = powerCopy[language()][selectedPower];
+      else gate.querySelector("#elara-entity-explanation").textContent = t.powerHint;
     }
     select.value = language();
     select.addEventListener("change", () => {
