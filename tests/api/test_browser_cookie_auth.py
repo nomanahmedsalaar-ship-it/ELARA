@@ -24,6 +24,7 @@ def _seed_verified_google_user(email: str, password: str) -> None:
 def test_browser_login_cookie_and_logout_revokes_session(tmp_path, monkeypatch):
     monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("ELARA_JWT_SECRET", "browser-cookie-test-secret")
+    monkeypatch.setattr(auth_routes, "_users_db_path", lambda: tmp_path / "auth_users.db")
     monkeypatch.setattr(auth_routes, "_users_loaded", False)
     monkeypatch.setattr(auth_routes, "_users", {})
 
