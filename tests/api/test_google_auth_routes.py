@@ -571,3 +571,69 @@ def test_google_oauth_links_existing_guest_and_preserves_guest_data_owner(tmp_pa
     assert current.status_code == 200
     assert current.json()["identity_type"] == "guest_linked"
     assert current.json()["email"] == "guest-owner@example.com"
+
+
+def test_google_callback_rejects_unverified_email_without_bootstrapping_admin(monkeypatch, tmp_path):
+    """An OAuth identity with email_verified=false must never create the first admin."""
+    import requests
+    from urllib.parse import parse_qs, urlparse
+    from elara.api import auth_routes as auth
+
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_JWT_SECRET", "test-jwt-secret-for-unverified-google")
+    monkeypatch.setenv("ELARA_GOOGLE_CLIENT_ID", "elara-test-client")
+    monkeypatch.setenv("ELARA_GOOGLE_CLIENT_SECRET", "elara-test-secret")
+    monkeypatch.setenv("ELARA_GOOGLE_REDIRECT_URI", "https://elara.example.test/v1/auth/google/callback")
+    monkeypatch.setattr(auth, "_users_loaded", False)
+    monkeypatch.setattr(auth, "_users", {})
+
+    class FakeResponse:
+        def __init__(self, payload):
+            self._payload = payload
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self._payload
+
+    identity = {"nonce": ""}
+    monkeypatch.setattr(
+        requests,
+        "post",
+        lambda *args, **kwargs: FakeResponse({"id_token": "unverified-google-id-token"}),
+    )
+    monkeypatch.setattr(
+        requests,
+        "get",
+        lambda *args, **kwargs: FakeResponse({
+            "aud": "elara-test-client",
+            "iss": "https://accounts.google.com",
+            "exp": str(int(__import__("time").time()) + 600),
+            "email": "unverified@example.com",
+            "email_verified": "false",
+            "nonce": identity["nonce"],
+        }),
+    )
+
+    app = FastAPI()
+    auth.register_routes(app)
+    register_google_auth_routes(app)
+    client = TestClient(app, base_url="https://elara.example.test", follow_redirects=False)
+
+    start = client.get("/v1/auth/google/start")
+    oauth_query = parse_qs(urlparse(start.headers["location"]).query)
+    state = oauth_query["state"][0]
+    identity["nonce"] = oauth_query["nonce"][0]
+    callback = client.get(
+        "/v1/auth/google/callback",
+        params={"code": "unverified-code", "state": state},
+    )
+
+    assert callback.status_code == 403
+    assert callback.json()["detail"] == "A verified Google email is required"
+    connection = auth._connect_users_db()
+    try:
+        assert connection.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0
+    finally:
+        connection.close()
