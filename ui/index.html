@@ -909,6 +909,20 @@
     </div>
   </div>
 
+  <dialog id="guestRecoveryDialog" aria-labelledby="guestRecoveryTitle" style="width:min(520px,calc(100% - 32px));border:1px solid #333;border-radius:16px;background:#050505;color:#f2f2f2;padding:24px">
+    <h3 id="guestRecoveryTitle">Guest recovery code</h3>
+    <p>Save this code somewhere private. It is shown only once and replaces your previous recovery code.</p>
+    <code id="guestRecoveryDisplay" style="display:block;overflow-wrap:anywhere;padding:14px;border:1px solid #333;border-radius:10px;background:#000;color:#fff"></code>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin:14px 0">
+      <button type="button" class="btn btn-secondary" id="guestRecoveryCopy">Copy recovery code</button>
+    </div>
+    <label style="display:flex;gap:9px;align-items:flex-start;margin:16px 0">
+      <input type="checkbox" id="guestRecoverySaved">
+      <span>I have saved this recovery code securely.</span>
+    </label>
+    <button type="button" class="btn btn-primary" id="guestRecoveryClose" disabled>Close</button>
+  </dialog>
+
   <!-- Toast Container -->
   <div class="toast-container" id="toastContainer" role="region" aria-label="Notifications" aria-live="polite"></div>
 
