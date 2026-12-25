@@ -71,7 +71,7 @@ def test_no_default_admin_at_import():
 
 def test_first_password_registration_requires_verified_google_admin(api_client, tmp_path, monkeypatch):
     """A fresh install reserves its first admin for verified Google OAuth."""
-    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(auth_routes, "_users_db_path", lambda: tmp_path / "auth_users.db")
     monkeypatch.setattr(auth_routes, "_users_loaded", False)
     with _users_lock:
         _users.clear()
@@ -89,6 +89,12 @@ def test_first_password_registration_requires_verified_google_admin(api_client, 
         assert connection.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0
     finally:
         connection.close()
+
+    verified_google_user = auth_routes._get_or_create_google_user(
+        "verified-google@example.com", "Verified Google"
+    )
+    assert verified_google_user["role"] == "admin"
+    assert verified_google_user["google_verified"] == 1
 
 
 # A2b — editor role cannot be self-assigned during public registration
