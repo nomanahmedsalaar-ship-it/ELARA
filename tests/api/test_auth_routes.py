@@ -70,6 +70,27 @@ def test_no_default_admin_at_import():
 # A2 — admin registration forbidden without authorization
 # ---------------------------------------------------------------------------
 
+def test_password_registration_cannot_bootstrap_first_admin(api_client, tmp_path, monkeypatch):
+    """A fresh install must reserve the first admin role for verified Google OAuth."""
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(auth_routes, "_users_loaded", False)
+    with _users_lock:
+        _users.clear()
+
+    response = api_client.post(
+        "/v1/auth/register",
+        json={"email": "password-first@example.com", "password": "Str0ng!Passw0rd"},
+    )
+
+    assert response.status_code == 403
+    assert "Google" in response.json()["detail"]
+    connection = auth_routes._connect_users_db()
+    try:
+        assert connection.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0
+    finally:
+        connection.close()
+
+
 def test_first_registration_bootstraps_admin_without_auth(api_client):
     # The persistent store is empty in the isolated test database. The first
     # registration must atomically become the initial administrator.
