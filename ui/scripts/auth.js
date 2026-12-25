@@ -112,6 +112,7 @@
       gate.querySelector("#elara-guide-start").textContent = t.guided;
       gate.querySelector("#elara-guide-skip").textContent = t.skip;
       gate.querySelector("#elara-google-signin").textContent = t.google;
+      gate.querySelector("#elara-guest-continue").textContent = t.guest;
       gate.querySelector("#elara-auth-required").textContent = t.required;
       gate.querySelector("#elara-recovery-summary").textContent = t.recovery;
       gate.querySelector("#elara-recovery-label").textContent = t.recoveryLabel;
