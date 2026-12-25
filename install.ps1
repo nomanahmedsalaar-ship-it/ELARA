@@ -41,10 +41,8 @@ function Refresh-ProcessPath {
         (Join-Path $env:ProgramFiles "Git\\cmd"),
         (Join-Path $env:ProgramFiles "Git\\bin"),
         (Join-Path $env:LOCALAPPDATA "Programs\\Git\\cmd"),
-        (Join-Path $env:LOCALAPPDATA "Programs\\Python\\Python314"),
-        (Join-Path $env:LOCALAPPDATA "Programs\\Python\\Python314\\Scripts"),
-        (Join-Path $env:ProgramFiles "Python314"),
-        (Join-Path $env:ProgramFiles "Python314\\Scripts")
+        ((Get-ChildItem (Join-Path $env:LOCALAPPDATA "Programs\\Python") -Directory -Filter "Python3*" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName; Join-Path $_.FullName "Scripts" })),
+        ((Get-ChildItem $env:ProgramFiles -Directory -Filter "Python3*" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName; Join-Path $_.FullName "Scripts" }))
     ) | Where-Object { $_ -and (Test-Path $_) }
 
     $pathEntries = @($knownToolPaths) + @($machinePath -split ";") + @($userPath -split ";")
@@ -119,11 +117,25 @@ if ($Uninstall) {
     exit 0
 }
 Ensure-WindowsDependency -CommandName "git" -PackageId "Git.Git" -DisplayName "Git"
-Ensure-WindowsDependency -CommandName "python" -PackageId "Python.Python.3.14" -DisplayName "Python 3.14"
 $python = Get-Command python -ErrorAction SilentlyContinue
-if (-not $python) { throw "Python 3.14 is required. Install it from https://www.python.org/downloads/ and enable Add to PATH." }
-$version = & $python.Source -c "import sys; print(sys.version_info[0], sys.version_info[1], sep=chr(46))"
-if ($version -ne "3.14") { throw "ELARA currently requires Python 3.14; found Python $version." }
+$pythonIsSupported = $false
+if ($python) {
+    & $python.Source -c "import sys; raise SystemExit(0 if (3, 12, 3) <= sys.version_info < (4, 0) else 1)" 2>$null
+    $pythonIsSupported = ($LASTEXITCODE -eq 0)
+}
+if (-not $pythonIsSupported) {
+    if ($SkipSystemDeps) { throw "Python >= 3.12.3 is required. Install it manually or rerun without -SkipSystemDeps." }
+    $winget = Get-Command winget -ErrorAction SilentlyContinue
+    if (-not $winget) { throw "Python >= 3.12.3 is required. Install it from https://www.python.org/downloads/." }
+    Write-Host "Installing Python 3.12 (minimum supported version: 3.12.3)"
+    & $winget.Source install --id Python.Python.3.12 --exact --silent --accept-package-agreements --accept-source-agreements
+    if ($LASTEXITCODE -ne 0) { throw "winget could not install Python 3.12. Install Python >= 3.12.3 manually." }
+    Refresh-ProcessPath
+    $python = Get-Command python -ErrorAction SilentlyContinue
+    if (-not $python) { throw "Python was installed but is not available in PATH. Open a new PowerShell window and rerun." }
+    & $python.Source -c "import sys; raise SystemExit(0 if (3, 12, 3) <= sys.version_info < (4, 0) else 1)" 2>$null
+    if ($LASTEXITCODE -ne 0) { throw "Python >= 3.12.3 is required; the selected Python is still too old." }
+}
 if (-not $Yes) {
     $answer = Read-Host "Install ELARA into $InstallDir? [y/N]"
     if ($answer -notmatch '^[Yy]$') { exit 0 }
