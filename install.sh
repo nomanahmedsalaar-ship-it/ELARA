@@ -191,7 +191,7 @@ find_python() {
     else
         for candidate in python3.15 python3.14 python3.13 python3.12 python3 python; do
             if command -v "$candidate" >/dev/null 2>&1 && \
-                "$candidate" -c 'import sys; raise SystemExit(0 if (3, 14) <= sys.version_info < (3, 15) else 1)' 2>/dev/null; then
+                "$candidate" -c 'import sys; raise SystemExit(0 if (3, 12, 3) <= sys.version_info < (4, 0) else 1)' 2>/dev/null; then
                 PYTHON="$candidate"
                 break
             fi
