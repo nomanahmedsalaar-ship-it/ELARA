@@ -21,6 +21,21 @@ A single PowerShell install starts the ELARA server and opens the ELARA app in C
 - Do not make controls decorative: every button must work, keyboard and mobile navigation must work, and errors must be understandable.
 - The language selector and guide-skip choice must be visible before Google sign-in.
 
+## ELARA particle entity and speaking-orb experience
+
+ELARA's visual identity is a living particle entity, not a static mascot or a collection of unrelated onboarding illustrations.
+
+- **Home form:** a recognizable central orb made from many luminous particles, with a stable ELARA symbol/core so users recognize the same entity through every transformation.
+- **Particle field:** abundant but purposeful particles orbit, stream, cluster, disperse and reform around the orb. Motion must remain smooth and restrained; provide reduced-motion and low-performance modes.
+- **Hover-to-explain:** hovering or keyboard-focusing a capability, setup step or relevant control sends a small stream of particles from the central entity toward that item. ELARA forms a contextual visual/icon there and explains that capability in the selected language. On touch screens, tapping the item triggers the same explanation; no hover-only information.
+- **Transformations:** particles may assemble into meaningful representations of capabilities (for example a shield for security, connected nodes for providers, a chat symbol for conversation, a microphone for voice, or a WhatsApp/backup symbol when those integrations are presented). They then return to the central orb. These are visual explanations, not claims that a feature is configured or available.
+- **Guided presence:** during each step, the entity points to the actual control the user needs, gives a short instruction, and reacts to success, validation errors and waiting states. It must never cover or intercept the real controls.
+- **Skip path:** skipping the explanatory tour bypasses narration/animations only; all mandatory Google authentication, Admin establishment and provider readiness gates remain enforced.
+- **Activation gate:** the final speaking orb is NOT marked active merely because the page loaded or Google login succeeded. Only after the selected primary provider passes its real connection test does the entity gather its particles, settle into its final orb form and show “ELARA Speaking Orb — Activated”. If provider setup/test fails, it stays in a clear setup/error state and offers retry/change provider.
+- **Live orb states:** after activation, the same orb is the actual assistant presence: idle, listening, thinking, speaking, reconnecting and error states must be distinguishable through motion/visual feedback and accessible text labels. Voice interaction is enabled only if the corresponding voice capability is implemented and permission is granted; do not fake microphone or speech behavior.
+- **Continuity:** the orb remains available in the main ELARA app after onboarding; it is not a one-time splash-screen animation. The same entity can visually transform in later features while preserving its recognizable particle core.
+- **Accessibility/performance:** support keyboard focus, touch, screen readers, reduced motion, mobile layouts, and fallback 2D rendering when WebGL is unavailable. Never make hover the only way to discover or operate a feature.
+
 ## Security and acceptance gates
 - First-admin assignment is based only on the first verified Google OAuth identity and is concurrency-safe.
 - Legacy password registration cannot bootstrap or elevate an Admin.
