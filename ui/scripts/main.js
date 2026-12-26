@@ -779,7 +779,32 @@
     bindCentralProviderControls() {
       const provider = $("#centralProviderName");
       const save = $("#btnSaveCentralProvider");
+      const test = $("#btnTestCentralProvider");
       if (!provider || !save) return;
+      const readConfig = () => {
+        const name = provider.value;
+        const apiKey = $("#centralProviderApiKey")?.value.trim() || "";
+        const baseUrl = $("#centralProviderBaseUrl")?.value.trim() || "";
+        const model = $("#centralProviderModel")?.value.trim() || "";
+        let config = {};
+        if (name === "gemini") {
+          if (!apiKey) throw new Error("Gemini API key zaroori hai.");
+          config = { api_key: apiKey };
+          if (model) config.model = model;
+        } else if (name === "freellm") {
+          if (!baseUrl || !model) throw new Error("FreeLLM ke liye Base URL aur Model dono zaroori hain.");
+          config = { base_url: baseUrl, model };
+          if (apiKey) config.api_key = apiKey;
+        } else if (name === "ollama") {
+          config = { url: baseUrl || "http://127.0.0.1:11434" };
+          if (!model) throw new Error("Ollama model name zaroori hai.");
+          config.model = model;
+        } else if (name === "magnitude") {
+          if (!baseUrl || !model) throw new Error("Magnitude ke liye URL aur Model dono zaroori hain.");
+          config = { url: baseUrl, model };
+        }
+        return { name, config };
+      };
       const updateFields = () => {
         const name = provider.value;
         const needsKey = name === "gemini" || name === "freellm";
@@ -789,9 +814,9 @@
         const modelGroup = $("#centralProviderModelGroup");
         if (keyGroup) keyGroup.hidden = !needsKey;
         if (urlGroup) urlGroup.hidden = !needsUrl;
-        if (modelGroup) modelGroup.hidden = name === "magnitude";
+        if (modelGroup) modelGroup.hidden = false;
         const url = $("#centralProviderBaseUrl");
-        if (url) url.placeholder = name === "ollama" ? "http://127.0.0.1:11434" : name === "freellm" ? "https://your-freellm-api" : "https://your-magnitude-server";
+        if (url) url.placeholder = name === "ollama" ? "http://127.0.0.1:11434" : name === "freellm" ? "https://your-openai-compatible-api/v1" : "https://your-magnitude-server";
       };
       if (!provider.dataset.bound) {
         provider.dataset.bound = "1";
@@ -801,29 +826,11 @@
       if (!save.dataset.bound) {
         save.dataset.bound = "1";
         save.addEventListener("click", async () => {
-          const name = provider.value;
-          const apiKey = $("#centralProviderApiKey")?.value.trim() || "";
-          const baseUrl = $("#centralProviderBaseUrl")?.value.trim() || "";
-          const model = $("#centralProviderModel")?.value.trim() || "";
-          let config = {};
-          if (name === "gemini") {
-            if (!apiKey) { Toast.show("Gemini API key zaroori hai.", "error"); return; }
-            config = { api_key: apiKey };
-            if (model) config.model = model;
-          } else if (name === "freellm") {
-            if (!baseUrl || !model) { Toast.show("FreeLLM ke liye Base URL aur Model dono zaroori hain.", "error"); return; }
-            config = { base_url: baseUrl, model };
-            if (apiKey) config.api_key = apiKey;
-          } else if (name === "ollama") {
-            config = { url: baseUrl || "http://127.0.0.1:11434" };
-            if (model) config.model = model;
-          } else if (name === "magnitude") {
-            if (!baseUrl) { Toast.show("Magnitude URL zaroori hai.", "error"); return; }
-            config = { url: baseUrl };
-          }
+          let selected;
+          try { selected = readConfig(); } catch (err) { Toast.show(err.message, "error"); return; }
           save.disabled = true;
           try {
-            await ELARA.put("/v1/admin/provider", { body: { provider: name, config } });
+            await ELARA.saveCentralProvider(selected.name, selected.config);
             const key = $("#centralProviderApiKey");
             if (key) key.value = "";
             Toast.show("Shared AI provider securely save ho gaya.", "success");
@@ -835,6 +842,29 @@
           }
         });
       }
+      if (test && !test.dataset.bound) {
+        test.dataset.bound = "1";
+        test.addEventListener("click", async () => {
+          let selected;
+          try { selected = readConfig(); } catch (err) { Toast.show(err.message, "error"); return; }
+          test.disabled = true;
+          const status = $("#centralProviderStatus");
+          if (status) status.textContent = "Testing live provider connection…";
+          try {
+            const result = await ELARA.post(
+              "/v1/admin/provider/" + encodeURIComponent(selected.name) + "/test",
+              { body: { config: selected.config } }
+            );
+            if (status) status.textContent = "Connection successful: " + result.provider + (result.model ? " / " + result.model : "") + ". Credentials were not saved.";
+            Toast.show("Provider connection successful. Ab Save shared provider karein.", "success");
+          } catch (err) {
+            if (status) status.textContent = "Connection failed. Check provider URL, model, credentials and network.";
+            Toast.show("Provider connection test fail: " + err.message, "error");
+          } finally {
+            test.disabled = false;
+          }
+        });
+      }
     },
     async loadCentralProviderStatus() {
       const status = $("#centralProviderStatus");
@@ -842,10 +872,10 @@
       status.textContent = "Checking encrypted provider configuration…";
       try {
         const result = await ELARA.get("/v1/admin/provider");
-        const providers = Array.isArray(result.providers) ? result.providers : [];
+        const providers = Array.isArray(result.configured_providers) ? result.configured_providers : [];
         status.textContent = providers.length
           ? "Configured provider(s): " + providers.join(", ") + ". Credentials are hidden."
-          : "No shared AI provider configured yet. Add one above before testing chat.";
+          : "No shared AI provider configured yet. Test and save a provider before using chat.";
       } catch (err) {
         status.textContent = err.status === 403
           ? "Administrator permission required."
