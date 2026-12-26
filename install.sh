@@ -374,7 +374,9 @@ install_local_brain() {
     log "Testing ELARA local brain..."
     local reply
     reply="$(ollama run "$model" "Reply with exactly: ELARA local brain ready." 2>&1)" || die "Ollama model test failed. Run 'ollama run $model' to diagnose, then rerun."
-    [[ "$reply" == *"ELARA local brain ready"* ]] || die "Ollama model responded unexpectedly. Check the model with 'ollama run $model', then rerun."
+    # Models may paraphrase the requested phrase; readiness means generation
+    # completed successfully and returned non-whitespace content.
+    [[ -n "${reply//[[:space:]]/}" ]] || die "Ollama returned an empty response. Check the model with 'ollama run $model', then rerun."
     ok "ELARA local brain verified: $model"
 }
 
