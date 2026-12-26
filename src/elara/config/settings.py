@@ -28,7 +28,7 @@ class ElaraSettings:
     ollama_url: str = "http://127.0.0.1:11434"
     ollama_timeout: int = 180
     magnitude_url: str = ""
-    default_model: str = ""
+    default_model: str = "qwen2.5:1.5b"
 
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
