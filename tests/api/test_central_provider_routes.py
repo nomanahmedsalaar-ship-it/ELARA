@@ -142,7 +142,7 @@ def test_provider_connection_failure_does_not_echo_provider_exception_or_secret(
             pass
 
         def generate(self, _request):
-            raise RuntimeError("authorization failed: leaked-provider-secret")
+            raise ValueError("authorization failed: leaked-provider-secret")
 
     monkeypatch.setattr(central_provider_routes, "GeminiProvider", BrokenGemini)
     app = FastAPI()
