@@ -215,19 +215,19 @@ install_system_deps() {
     case "$PM" in
         apt)
             sudo apt-get update -qq
-            local packages=(git python3 python3-venv python3-pip build-essential libssl-dev libffi-dev python3-dev pkg-config)
+            local packages=(git curl python3 python3-venv python3-pip build-essential libssl-dev libffi-dev python3-dev pkg-config)
             [[ "$WITH_VISION" == true ]] && packages+=(tesseract-ocr)
             [[ "$WITH_VOICE" == true ]] && packages+=(libasound2-dev)
             sudo apt-get install -y -qq "${packages[@]}"
             ;;
         dnf)
-            local packages=(git python3 python3-pip gcc gcc-c++ make openssl-devel libffi-devel python3-devel pkgconfig)
+            local packages=(git curl python3 python3-pip gcc gcc-c++ make openssl-devel libffi-devel python3-devel pkgconfig)
             [[ "$WITH_VISION" == true ]] && packages+=(tesseract)
             [[ "$WITH_VOICE" == true ]] && packages+=(alsa-lib-devel)
             sudo dnf install -y "${packages[@]}"
             ;;
         pacman)
-            local packages=(git python python-pip base-devel openssl libffi pkgconf)
+            local packages=(git curl python python-pip base-devel openssl libffi pkgconf)
             [[ "$WITH_VISION" == true ]] && packages+=(tesseract)
             [[ "$WITH_VOICE" == true ]] && packages+=(alsa-lib)
             sudo pacman -S --noconfirm --needed "${packages[@]}"
@@ -239,7 +239,7 @@ install_system_deps() {
             brew install "${packages[@]}"
             ;;
         apk)
-            local packages=(git python3 py3-pip build-base openssl-dev libffi-dev python3-dev pkgconfig)
+            local packages=(git curl python3 py3-pip build-base openssl-dev libffi-dev python3-dev pkgconfig)
             [[ "$WITH_VISION" == true ]] && packages+=(tesseract-ocr)
             [[ "$WITH_VOICE" == true ]] && packages+=(alsa-lib-dev)
             apk add --no-cache "${packages[@]}"
@@ -326,6 +326,9 @@ install_local_brain() {
     if [[ -n "$free_kb" && "$free_kb" -lt 3145728 ]]; then
         die "At least 3 GB free disk space is required for Ollama and ELARA's starter model. Free disk space and rerun."
     fi
+
+    command -v curl >/dev/null 2>&1 || die "curl is required to verify and download the ELARA local brain."
+    mkdir -p "$HOME/.elara"
 
     if ! command -v ollama >/dev/null 2>&1; then
         log "Installing Ollama local AI runtime..."
