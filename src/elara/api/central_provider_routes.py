@@ -4,8 +4,8 @@ Secrets are accepted only on writes and are never returned by these routes.
 """
 from __future__ import annotations
 
-from typing import Any
 from dataclasses import replace
+from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import Response
@@ -123,27 +123,43 @@ def register_routes(
         name = provider.strip().lower()
         try:
             config = provider_store._store._validate(name, body.config)
-            base = ElaraSettings()
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+        base = ElaraSettings()
+        try:
             if name == "gemini":
-                settings = replace(base, gemini_api_key=config["api_key"],
-                                   gemini_model=config.get("model") or base.gemini_model)
+                settings = replace(
+                    base,
+                    gemini_api_key=config["api_key"],
+                    gemini_model=config.get("model") or base.gemini_model,
+                )
                 instance = GeminiProvider(settings)
             elif name == "freellm":
-                settings = replace(base, freellm_base_url=config["base_url"].rstrip("/"),
-                                   freellm_model=config["model"],
-                                   freellm_api_key=config.get("api_key", ""))
+                settings = replace(
+                    base,
+                    freellm_base_url=config["base_url"].rstrip("/"),
+                    freellm_model=config["model"],
+                    freellm_api_key=config.get("api_key", ""),
+                )
                 instance = FreeLLMAPIProvider(settings)
             elif name == "magnitude":
-                settings = replace(base, magnitude_url=config["url"].rstrip("/"),
-                                   default_model=config.get("model") or base.default_model)
+                settings = replace(
+                    base,
+                    magnitude_url=config["url"].rstrip("/"),
+                    default_model=config.get("model") or base.default_model,
+                )
                 instance = MagnitudeProvider(settings)
             elif name == "ollama":
-                settings = replace(base,
-                                   ollama_url=config.get("url", "http://127.0.0.1:11434").rstrip("/"),
-                                   default_model=config.get("model", ""))
+                settings = replace(
+                    base,
+                    ollama_url=config.get("url", "http://127.0.0.1:11434").rstrip("/"),
+                    default_model=config.get("model", ""),
+                )
                 instance = OllamaProvider(settings)
             else:
-                raise ValueError("Unsupported AI provider")
+                raise HTTPException(status_code=422, detail="Unsupported AI provider")
+
             response = instance.generate(
                 BrainRequest(message="Reply with exactly: ELARA connection successful.")
             )
@@ -152,11 +168,13 @@ def register_routes(
             return {
                 "provider": name,
                 "connected": True,
-                "model": config.get("model") or (settings.gemini_model if name == "gemini" else ""),
+                "model": config.get("model") or (
+                    settings.gemini_model if name == "gemini" else ""
+                ),
                 "secrets_exposed": False,
             }
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except HTTPException:
+            raise
         except Exception as exc:
             # Provider exceptions can contain request headers or credentials.
             # Never echo their text into an API response.
