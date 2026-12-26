@@ -7,21 +7,12 @@ from elara.providers.ollama import OllamaProvider
 from elara.providers.router import AIProviderRouter
 
 
-def _validate_provider_availability(provider: str, settings: ElaraSettings) -> bool:
-    """Check if a provider has all required configuration."""
-    if provider == "freellm":
-        return bool(settings.freellm_base_url and settings.freellm_model)
-    if provider == "magnitude":
-        return bool(settings.magnitude_url)
-    if provider == "ollama":
-        return True  # Ollama can be configured after first-run installation.
-    if provider == "gemini":
-        return bool(settings.gemini_api_key)
-    return False
-
-
 def create_provider_router(settings: ElaraSettings) -> AIProviderRouter:
-    """Build the configured provider router with safe task fallbacks."""
+    """Build a router only when an explicit primary provider is configured.
+
+    Ollama is registered only when explicitly selected as the fallback. It is
+    never auto-selected as primary, and no cloud provider is silently preferred.
+    """
     providers: dict[str, BrainProvider] = {}
 
     if settings.freellm_base_url and settings.freellm_model:
@@ -30,41 +21,54 @@ def create_provider_router(settings: ElaraSettings) -> AIProviderRouter:
     if settings.magnitude_url:
         providers["magnitude"] = MagnitudeProvider(settings)
 
-    # Keep Ollama available as the local first-run default. A missing model
-    # produces a clear provider error when the user actually sends a prompt.
-    providers["ollama"] = OllamaProvider(settings)
-
     if settings.gemini_api_key:
         providers["gemini"] = GeminiProvider(settings)
 
-    if settings.default_provider:
-        default = settings.default_provider.strip().lower()
-        if default not in providers or not _validate_provider_availability(default, settings):
-            raise ValueError(f"Unknown default AI provider: {default}")
-    else:
-        default = next(
-            (name for name in ("freellm", "magnitude", "ollama", "gemini") if name in providers),
-            "ollama",
-        )
+    primary = (
+        (settings.primary_provider or settings.default_provider or "")
+        .strip()
+        .lower()
+    )
+    fallback = (settings.fallback_provider or "").strip().lower()
 
-    task_providers = {
-        "tool_execution": default,
-        "developer_task": default,
-        "private_task": default,
-        "agent_task": default,
-        "voice_chat": "gemini" if "gemini" in providers else default,
-    }
-    # If a task prefers a non-default provider, retry through the default
-    # provider after a transient outage or provider-side error.
-    fallback_providers = {
-        task: default
-        for task, selected in task_providers.items()
-        if selected != default
-    }
+    if not primary:
+        raise ValueError(
+            "No primary AI provider is configured. Ask the household Admin to select one."
+        )
+    if primary == "ollama":
+        raise ValueError(
+            "Ollama is a backup provider and cannot be selected as the primary provider."
+        )
+    if primary not in providers:
+        raise ValueError(f"Configured primary AI provider is unavailable: {primary}")
+
+    if fallback:
+        if fallback == primary:
+            raise ValueError("Primary and fallback AI providers must be different.")
+        if fallback == "ollama":
+            if not settings.default_model:
+                raise ValueError(
+                    "Ollama fallback requires an explicitly configured local model."
+                )
+            providers["ollama"] = OllamaProvider(settings)
+        elif fallback not in providers:
+            raise ValueError(f"Configured fallback AI provider is unavailable: {fallback}")
+
+    task_types = (
+        "tool_execution",
+        "developer_task",
+        "private_task",
+        "agent_task",
+        "voice_chat",
+    )
+    task_providers = {task: primary for task in task_types}
+    fallback_providers = (
+        {task: fallback for task in task_types} if fallback else {}
+    )
 
     return AIProviderRouter(
         providers=providers,
-        default_provider=default,
+        default_provider=primary,
         task_providers=task_providers,
         fallback_providers=fallback_providers,
     )
