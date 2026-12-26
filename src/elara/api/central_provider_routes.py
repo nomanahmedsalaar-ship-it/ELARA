@@ -5,13 +5,22 @@ Secrets are accepted only on writes and are never returned by these routes.
 from __future__ import annotations
 
 from typing import Any
+from dataclasses import replace
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from elara.api.auth_routes import get_current_user
-from elara.providers import CentralProviderConfigStore
+from elara.brain import BrainRequest
+from elara.config import ElaraSettings
+from elara.providers import (
+    CentralProviderConfigStore,
+    FreeLLMAPIProvider,
+    GeminiProvider,
+    MagnitudeProvider,
+    OllamaProvider,
+)
 from elara.providers.account_config import CENTRAL_PROVIDER_OWNER
 
 _MAX_BACKUP_UPLOAD_BYTES = 512 * 1024 * 1024 + 128
@@ -103,6 +112,58 @@ def register_routes(
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         except OSError as exc:
             raise HTTPException(status_code=500, detail="Central provider backup could not be restored") from exc
+
+    @app.post("/v1/admin/provider/{provider}/test")
+    def test_provider_connection(
+        provider: str,
+        body: ProviderConfigRequest,
+        request: Request,
+    ) -> dict[str, Any]:
+        require_admin(request)
+        name = provider.strip().lower()
+        try:
+            config = provider_store._store._validate(name, body.config)
+            base = ElaraSettings()
+            if name == "gemini":
+                settings = replace(base, gemini_api_key=config["api_key"],
+                                   gemini_model=config.get("model") or base.gemini_model)
+                instance = GeminiProvider(settings)
+            elif name == "freellm":
+                settings = replace(base, freellm_base_url=config["base_url"].rstrip("/"),
+                                   freellm_model=config["model"],
+                                   freellm_api_key=config.get("api_key", ""))
+                instance = FreeLLMAPIProvider(settings)
+            elif name == "magnitude":
+                settings = replace(base, magnitude_url=config["url"].rstrip("/"),
+                                   default_model=config.get("model") or base.default_model)
+                instance = MagnitudeProvider(settings)
+            elif name == "ollama":
+                settings = replace(base,
+                                   ollama_url=config.get("url", "http://127.0.0.1:11434").rstrip("/"),
+                                   default_model=config.get("model", ""))
+                instance = OllamaProvider(settings)
+            else:
+                raise ValueError("Unsupported AI provider")
+            response = instance.generate(
+                BrainRequest(message="Reply with exactly: ELARA connection successful.")
+            )
+            if not response.content or not response.content.strip():
+                raise RuntimeError("Provider returned an empty response")
+            return {
+                "provider": name,
+                "connected": True,
+                "model": config.get("model") or (settings.gemini_model if name == "gemini" else ""),
+                "secrets_exposed": False,
+            }
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except Exception as exc:
+            # Provider exceptions can contain request headers or credentials.
+            # Never echo their text into an API response.
+            raise HTTPException(
+                status_code=502,
+                detail="Provider connection failed. Check the endpoint, model, credentials, and network.",
+            ) from exc
 
     @app.get("/v1/admin/provider")
     def provider_status(request: Request) -> dict[str, Any]:
