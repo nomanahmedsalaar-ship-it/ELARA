@@ -1,17 +1,17 @@
 # ELARA installation guide
 
-ELARA supports installation on Linux, macOS, and Windows. The application requires **Python 3.14.x** and **Git**; on Windows, the installer can install both automatically through WinGet.
+ELARA supports installation on Linux, macOS, and Windows. The application requires **Python 3.12.3 or newer** and **Git**; on Windows, the installer can install both automatically through WinGet.
 
 ## Requirements
 
-- Linux: a supported package manager (APT, DNF, Pacman, Zypper, or APK), Python 3.14.x, and Git.
-- macOS: Python 3.14.x and Git. Homebrew is used by the installer when system dependencies are requested.
-- Windows 10/11: WinGet is recommended for automatic installation of Git and Python 3.14.x. If both are already installed, the installer reuses them.
+- Linux: a supported package manager (APT, DNF, Pacman, Zypper, or APK), Python 3.12.3 or newer, and Git.
+- macOS: Python 3.12.3 or newer and Git. Homebrew is used by the installer when system dependencies are requested.
+- Windows 10/11: WinGet is recommended for automatic installation of Git and Python 3.12.3 or newer. If both are already installed, the installer reuses them.
 
 Check the versions before installing:
 
 ```bash
-python3.14 --version
+python3 --version
 git --version
 ```
 
@@ -52,7 +52,7 @@ Fresh Windows 10/11 par PowerShell mein sirf yeh command chalayein:
 irm https://raw.githubusercontent.com/nomanahmedsalaar-ship-it/ELARA/main/install.ps1 | iex
 ```
 
-Installer missing Git aur Python 3.14.x ko WinGet se install karne ki koshish karega, current PowerShell session ka PATH refresh karega, phir ELARA aur uski Python dependencies install aur verify karega. Aap se installation ki confirmation li jayegi. Agar Git aur Python pehle se installed hain to installer unhein reuse karega.
+Installer missing Git aur Python 3.12.3 or newer ko WinGet se install karne ki koshish karega, current PowerShell session ka PATH refresh karega, phir ELARA aur uski Python dependencies install aur verify karega. Aap se installation ki confirmation li jayegi. Agar Git aur Python pehle se installed hain to installer unhein reuse karega.
 
 Agar WinGet Windows ke Lite/custom edition mein maujood nahi hai, installer required dependency aur uski wajah clearly batayega; aise system ke liye standalone bootstrap fallback abhi supported nahi hai.
 
@@ -139,4 +139,4 @@ The Unix installer accepts `--install-dir DIR` and `--bin-dir DIR`. It also acce
 
 The Windows installer accepts `-InstallDir`, `-BinDir`, `-Branch`, `-SkipSystemDeps`, and `-Help`.
 
-If Python is missing or the wrong version is selected, install Python 3.14.x and ensure it is available on PATH. On Windows, open a new PowerShell window after installing Git or Python. For Unix installer diagnostics, rerun with `--verbose`. Do not delete an existing install directory to work around an update error: first preserve local changes and user data.
+If Python is missing or the wrong version is selected, install Python 3.12.3 or newer and ensure it is available on PATH. On Windows, open a new PowerShell window after installing Git or Python. For Unix installer diagnostics, rerun with `--verbose`. Do not delete an existing install directory to work around an update error: first preserve local changes and user data.

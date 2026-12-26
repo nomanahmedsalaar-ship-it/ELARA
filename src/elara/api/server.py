@@ -225,6 +225,7 @@ def _is_public_endpoint(path: str) -> bool:
         "/redoc",
         "/v1/auth/login",
         "/v1/auth/register",
+        "/v1/auth/household-status",
         # Guest bootstrap and one-time recovery must be reachable before a
         # browser has an ELARA session. Recovery-code issuance remains protected.
         "/v1/auth/guest",

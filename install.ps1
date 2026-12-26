@@ -17,8 +17,8 @@
 [CmdletBinding()]
 param(
     [switch]$Yes,
-    [string]$InstallDir = (Join-Path $env:LOCALAPPDATA "Programs\ELARA\app"),
-    [string]$BinDir = (Join-Path $env:LOCALAPPDATA "Programs\ELARA\bin"),
+    [string]$InstallDir = $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Programs\ELARA\app" } else { Join-Path $HOME "AppData/Local/Programs/ELARA/app" }),
+    [string]$BinDir = $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Programs\ELARA\bin" } else { Join-Path $HOME "AppData/Local/Programs/ELARA/bin" }),
     [switch]$Uninstall,
     [switch]$SkipSystemDeps,
     [string]$Branch = "main",
@@ -41,15 +41,57 @@ function Refresh-ProcessPath {
         (Join-Path $env:ProgramFiles "Git\\cmd"),
         (Join-Path $env:ProgramFiles "Git\\bin"),
         (Join-Path $env:LOCALAPPDATA "Programs\\Git\\cmd"),
-        (Join-Path $env:LOCALAPPDATA "Programs\\Python\\Python314"),
-        (Join-Path $env:LOCALAPPDATA "Programs\\Python\\Python314\\Scripts"),
-        (Join-Path $env:ProgramFiles "Python314"),
-        (Join-Path $env:ProgramFiles "Python314\\Scripts")
+        ((Get-ChildItem (Join-Path $env:LOCALAPPDATA "Programs\\Python") -Directory -Filter "Python3*" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName; Join-Path $_.FullName "Scripts" })),
+        ((Get-ChildItem $env:ProgramFiles -Directory -Filter "Python3*" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName; Join-Path $_.FullName "Scripts" }))
     ) | Where-Object { $_ -and (Test-Path $_) }
 
     $pathEntries = @($knownToolPaths) + @($machinePath -split ";") + @($userPath -split ";")
     $uniqueEntries = @($pathEntries | Where-Object { $_ } | Select-Object -Unique)
     $env:Path = $uniqueEntries -join ";"
+}
+
+function Ensure-OllamaLocalBrain {
+    param([string]$Model = "qwen2.5:1.5b")
+
+    $ollama = Get-Command ollama -ErrorAction SilentlyContinue
+    if (-not $ollama) {
+        if ($SkipSystemDeps) {
+            throw "Ollama is required for ELARA's local brain. Install Ollama manually, then rerun the installer."
+        }
+        $winget = Get-Command winget -ErrorAction SilentlyContinue
+        if (-not $winget) { throw "Ollama is required but winget is unavailable. Install Ollama from https://ollama.com/download, then rerun." }
+        Write-Host "Installing Ollama (ELARA local brain runtime)..."
+        & $winget.Source install --id Ollama.Ollama --exact --silent --accept-package-agreements --accept-source-agreements
+        if ($LASTEXITCODE -ne 0) { throw "Ollama installation failed. Install it from https://ollama.com/download and rerun." }
+        Refresh-ProcessPath
+        $ollama = Get-Command ollama -ErrorAction SilentlyContinue
+        if (-not $ollama) { throw "Ollama was installed but is not on PATH. Restart PowerShell and rerun the installer." }
+    }
+
+    $ready = $false
+    try { Invoke-RestMethod -Uri "http://127.0.0.1:11434/api/tags" -TimeoutSec 3 | Out-Null; $ready = $true } catch {}
+    if (-not $ready) {
+        Start-Process -FilePath $ollama.Source -ArgumentList "serve" -WindowStyle Hidden
+        for ($i = 0; $i -lt 30; $i++) {
+            Start-Sleep -Seconds 2
+            try { Invoke-RestMethod -Uri "http://127.0.0.1:11434/api/tags" -TimeoutSec 3 | Out-Null; $ready = $true; break } catch {}
+        }
+    }
+    if (-not $ready) { throw "Ollama did not start. Open Ollama, confirm localhost port 11434 is available, then rerun the installer." }
+
+    Write-Host "Downloading ELARA local model: $Model (this may take several minutes)..."
+    & $ollama.Source pull $Model
+    if ($LASTEXITCODE -ne 0) { throw "Model download failed. Check internet and disk space, then rerun; Ollama can resume the download." }
+
+    Write-Host "Testing ELARA local brain..."
+    $reply = & $ollama.Source run $Model "Reply with exactly: ELARA local brain ready." 2>&1
+    $replyText = ($reply -join " ").Trim()
+    # Models can paraphrase the requested phrase; a successful non-empty
+    # generation is the readiness signal, not exact wording.
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($replyText)) {
+        throw "Ollama model test failed or returned an empty response. Run 'ollama run $Model' to diagnose, then rerun the ELARA installer."
+    }
+    Write-Host "ELARA local brain verified: $Model"
 }
 
 function Ensure-WindowsDependency {
@@ -119,11 +161,25 @@ if ($Uninstall) {
     exit 0
 }
 Ensure-WindowsDependency -CommandName "git" -PackageId "Git.Git" -DisplayName "Git"
-Ensure-WindowsDependency -CommandName "python" -PackageId "Python.Python.3.14" -DisplayName "Python 3.14"
 $python = Get-Command python -ErrorAction SilentlyContinue
-if (-not $python) { throw "Python 3.14 is required. Install it from https://www.python.org/downloads/ and enable Add to PATH." }
-$version = & $python.Source -c "import sys; print(sys.version_info[0], sys.version_info[1], sep=chr(46))"
-if ($version -ne "3.14") { throw "ELARA currently requires Python 3.14; found Python $version." }
+$pythonIsSupported = $false
+if ($python) {
+    & $python.Source -c "import sys; raise SystemExit(0 if (3, 12, 3) <= sys.version_info < (4, 0) else 1)" 2>$null
+    $pythonIsSupported = ($LASTEXITCODE -eq 0)
+}
+if (-not $pythonIsSupported) {
+    if ($SkipSystemDeps) { throw "Python >= 3.12.3 is required. Install it manually or rerun without -SkipSystemDeps." }
+    $winget = Get-Command winget -ErrorAction SilentlyContinue
+    if (-not $winget) { throw "Python >= 3.12.3 is required. Install it from https://www.python.org/downloads/." }
+    Write-Host "Installing Python 3.12 (minimum supported version: 3.12.3)"
+    & $winget.Source install --id Python.Python.3.12 --exact --silent --accept-package-agreements --accept-source-agreements
+    if ($LASTEXITCODE -ne 0) { throw "winget could not install Python 3.12. Install Python >= 3.12.3 manually." }
+    Refresh-ProcessPath
+    $python = Get-Command python -ErrorAction SilentlyContinue
+    if (-not $python) { throw "Python was installed but is not available in PATH. Open a new PowerShell window and rerun." }
+    & $python.Source -c "import sys; raise SystemExit(0 if (3, 12, 3) <= sys.version_info < (4, 0) else 1)" 2>$null
+    if ($LASTEXITCODE -ne 0) { throw "Python >= 3.12.3 is required; the selected Python is still too old." }
+}
 if (-not $Yes) {
     $answer = Read-Host "Install ELARA into $InstallDir? [y/N]"
     if ($answer -notmatch '^[Yy]$') { exit 0 }
@@ -164,6 +220,8 @@ if ($WithVoice) {
         }
     }
 }
+
+Ensure-OllamaLocalBrain
 
 if ($WithVision) {
     & $venvPython -m pip install pytesseract

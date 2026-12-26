@@ -23,12 +23,14 @@ class ElaraSettings:
     app_name: str = "ELARA"
     log_level: str = "INFO"
 
-    default_provider: str = "ollama"
+    primary_provider: str = "ollama"
+    fallback_provider: str = ""
+    default_provider: str = "ollama"  # legacy alias
 
     ollama_url: str = "http://127.0.0.1:11434"
     ollama_timeout: int = 180
     magnitude_url: str = ""
-    default_model: str = ""
+    default_model: str = "qwen2.5:1.5b"
 
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
@@ -52,10 +54,9 @@ class ElaraSettings:
             environment=os.getenv("ELARA_ENV", "development"),
             app_name=os.getenv("ELARA_APP_NAME", "ELARA"),
             log_level=os.getenv("ELARA_LOG_LEVEL", "INFO"),
-            default_provider=os.getenv(
-                "ELARA_DEFAULT_PROVIDER",
-                "ollama",
-            ).strip().lower(),
+            primary_provider=os.getenv("ELARA_PRIMARY_PROVIDER", os.getenv("ELARA_DEFAULT_PROVIDER", "ollama")).strip().lower(),
+            fallback_provider=os.getenv("ELARA_FALLBACK_PROVIDER", "").strip().lower(),
+            default_provider=os.getenv("ELARA_DEFAULT_PROVIDER", "ollama").strip().lower(),
             ollama_url=os.getenv(
                 "ELARA_OLLAMA_URL",
                 "http://127.0.0.1:11434",
@@ -67,7 +68,7 @@ class ElaraSettings:
             ),
             default_model=os.getenv(
                 "ELARA_DEFAULT_MODEL",
-                "",
+                "qwen2.5:1.5b",
             ),
             gemini_api_key=os.getenv(
                 "GEMINI_API_KEY",

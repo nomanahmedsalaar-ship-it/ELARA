@@ -649,12 +649,16 @@
       this.renderVersion();
       const adminNav = $("#adminUsersNavItem");
       const providerNav = $("#adminProviderNavItem");
+      const guestModeNav = $("#adminGuestModeNavItem");
       if (adminNav) adminNav.hidden = auth?.role !== "admin";
       if (providerNav) providerNav.hidden = auth?.role !== "admin";
+      if (guestModeNav) guestModeNav.hidden = auth?.role !== "admin";
       this.bindAdminApprovalControls();
       if (auth?.role === "admin") {
         this.bindCentralProviderControls();
         this.loadCentralProviderStatus();
+        this.bindGuestModeControls();
+        this.loadGuestModeStatus();
       }
       this.bindGoogleDriveBackupControls();
       const query = new URLSearchParams(window.location.search);
@@ -729,10 +733,78 @@
         refresh.addEventListener("click", () => this.loadPendingUsers());
       }
     },
+    bindGuestModeControls() {
+      const toggle = $("#settingGuestMode");
+      const status = $("#guestModeStatus");
+      if (!toggle || toggle.dataset.bound) return;
+      toggle.dataset.bound = "1";
+      toggle.addEventListener("change", async () => {
+        const requested = toggle.checked;
+        toggle.disabled = true;
+        if (status) status.textContent = "Saving Guest Mode setting…";
+        try {
+          const result = await ELARA.setGuestMode(requested);
+          toggle.checked = Boolean(result.enabled);
+          if (status) status.textContent = result.enabled
+            ? "Guest Mode is ON. The login screen now offers an explicit guest option."
+            : "Guest Mode is OFF. New guest sessions and existing unlinked guest sessions are blocked.";
+          Toast.show(result.enabled ? "Guest Mode enabled." : "Guest Mode disabled.", "success");
+        } catch (err) {
+          toggle.checked = !requested;
+          if (status) status.textContent = "Guest Mode setting could not be saved: " + err.message;
+          Toast.show("Guest Mode update failed: " + err.message, "error");
+        } finally {
+          toggle.disabled = false;
+        }
+      });
+    },
+    async loadGuestModeStatus() {
+      const toggle = $("#settingGuestMode");
+      const status = $("#guestModeStatus");
+      if (!toggle) return;
+      toggle.disabled = true;
+      if (status) status.textContent = "Checking Guest Mode…";
+      try {
+        const result = await ELARA.getGuestMode();
+        toggle.checked = Boolean(result.enabled);
+        if (status) status.textContent = result.enabled
+          ? "Guest Mode is ON. Guests can choose to continue explicitly."
+          : "Guest Mode is OFF. This is the secure default.";
+      } catch (err) {
+        if (status) status.textContent = "Guest Mode status unavailable: " + err.message;
+      } finally {
+        toggle.disabled = false;
+      }
+    },
     bindCentralProviderControls() {
       const provider = $("#centralProviderName");
       const save = $("#btnSaveCentralProvider");
+      const test = $("#btnTestCentralProvider");
       if (!provider || !save) return;
+      const readConfig = () => {
+        const name = provider.value;
+        const apiKey = $("#centralProviderApiKey")?.value.trim() || "";
+        const baseUrl = $("#centralProviderBaseUrl")?.value.trim() || "";
+        const model = $("#centralProviderModel")?.value.trim() || "";
+        let config = {};
+        if (name === "gemini") {
+          if (!apiKey) throw new Error("Gemini API key zaroori hai.");
+          config = { api_key: apiKey };
+          if (model) config.model = model;
+        } else if (name === "freellm") {
+          if (!baseUrl || !model) throw new Error("FreeLLM ke liye Base URL aur Model dono zaroori hain.");
+          config = { base_url: baseUrl, model };
+          if (apiKey) config.api_key = apiKey;
+        } else if (name === "ollama") {
+          config = { url: baseUrl || "http://127.0.0.1:11434" };
+          if (!model) throw new Error("Ollama model name zaroori hai.");
+          config.model = model;
+        } else if (name === "magnitude") {
+          if (!baseUrl || !model) throw new Error("Magnitude ke liye URL aur Model dono zaroori hain.");
+          config = { url: baseUrl, model };
+        }
+        return { name, config };
+      };
       const updateFields = () => {
         const name = provider.value;
         const needsKey = name === "gemini" || name === "freellm";
@@ -742,9 +814,9 @@
         const modelGroup = $("#centralProviderModelGroup");
         if (keyGroup) keyGroup.hidden = !needsKey;
         if (urlGroup) urlGroup.hidden = !needsUrl;
-        if (modelGroup) modelGroup.hidden = name === "magnitude";
+        if (modelGroup) modelGroup.hidden = false;
         const url = $("#centralProviderBaseUrl");
-        if (url) url.placeholder = name === "ollama" ? "http://127.0.0.1:11434" : name === "freellm" ? "https://your-freellm-api" : "https://your-magnitude-server";
+        if (url) url.placeholder = name === "ollama" ? "http://127.0.0.1:11434" : name === "freellm" ? "https://your-openai-compatible-api/v1" : "https://your-magnitude-server";
       };
       if (!provider.dataset.bound) {
         provider.dataset.bound = "1";
@@ -754,29 +826,11 @@
       if (!save.dataset.bound) {
         save.dataset.bound = "1";
         save.addEventListener("click", async () => {
-          const name = provider.value;
-          const apiKey = $("#centralProviderApiKey")?.value.trim() || "";
-          const baseUrl = $("#centralProviderBaseUrl")?.value.trim() || "";
-          const model = $("#centralProviderModel")?.value.trim() || "";
-          let config = {};
-          if (name === "gemini") {
-            if (!apiKey) { Toast.show("Gemini API key zaroori hai.", "error"); return; }
-            config = { api_key: apiKey };
-            if (model) config.model = model;
-          } else if (name === "freellm") {
-            if (!baseUrl || !model) { Toast.show("FreeLLM ke liye Base URL aur Model dono zaroori hain.", "error"); return; }
-            config = { base_url: baseUrl, model };
-            if (apiKey) config.api_key = apiKey;
-          } else if (name === "ollama") {
-            config = { url: baseUrl || "http://127.0.0.1:11434" };
-            if (model) config.model = model;
-          } else if (name === "magnitude") {
-            if (!baseUrl) { Toast.show("Magnitude URL zaroori hai.", "error"); return; }
-            config = { url: baseUrl };
-          }
+          let selected;
+          try { selected = readConfig(); } catch (err) { Toast.show(err.message, "error"); return; }
           save.disabled = true;
           try {
-            await ELARA.put("/v1/admin/provider/" + encodeURIComponent(name), { body: { config } });
+            await ELARA.saveCentralProvider(selected.name, selected.config);
             const key = $("#centralProviderApiKey");
             if (key) key.value = "";
             Toast.show("Shared AI provider securely save ho gaya.", "success");
@@ -785,6 +839,29 @@
             Toast.show("Provider save nahi hua: " + err.message, "error");
           } finally {
             save.disabled = false;
+          }
+        });
+      }
+      if (test && !test.dataset.bound) {
+        test.dataset.bound = "1";
+        test.addEventListener("click", async () => {
+          let selected;
+          try { selected = readConfig(); } catch (err) { Toast.show(err.message, "error"); return; }
+          test.disabled = true;
+          const status = $("#centralProviderStatus");
+          if (status) status.textContent = "Testing live provider connection…";
+          try {
+            const result = await ELARA.post(
+              "/v1/admin/provider/" + encodeURIComponent(selected.name) + "/test",
+              { body: { config: selected.config } }
+            );
+            if (status) status.textContent = "Connection successful: " + result.provider + (result.model ? " / " + result.model : "") + ". Credentials were not saved.";
+            Toast.show("Provider connection successful. Ab Save shared provider karein.", "success");
+          } catch (err) {
+            if (status) status.textContent = "Connection failed. Check provider URL, model, credentials and network.";
+            Toast.show("Provider connection test fail: " + err.message, "error");
+          } finally {
+            test.disabled = false;
           }
         });
       }
@@ -798,7 +875,7 @@
         const providers = Array.isArray(result.configured_providers) ? result.configured_providers : [];
         status.textContent = providers.length
           ? "Configured provider(s): " + providers.join(", ") + ". Credentials are hidden."
-          : "No shared AI provider configured yet. Add one above before testing chat.";
+          : "No shared AI provider configured yet. Test and save a provider before using chat.";
       } catch (err) {
         status.textContent = err.status === 403
           ? "Administrator permission required."
@@ -1481,6 +1558,30 @@
     const beginGoogleLink = () => window.location.assign("/v1/auth/google/start");
     $("#menuLinkGoogle")?.addEventListener("click", beginGoogleLink);
     $("#menuLinkGoogleDesktop")?.addEventListener("click", beginGoogleLink);
+    const dialog = $("#guestRecoveryDialog");
+    const recoveryDisplay = $("#guestRecoveryDisplay");
+    const saved = $("#guestRecoverySaved");
+    const closeRecovery = $("#guestRecoveryClose");
+    const copyRecovery = $("#guestRecoveryCopy");
+    let recoveryCode = "";
+    saved?.addEventListener("change", () => {
+      if (closeRecovery) closeRecovery.disabled = !saved.checked;
+    });
+    closeRecovery?.addEventListener("click", () => {
+      if (saved.checked) dialog.close();
+    });
+    dialog?.addEventListener("cancel", event => {
+      if (!saved?.checked) event.preventDefault();
+    });
+    copyRecovery?.addEventListener("click", async () => {
+      if (!recoveryCode) return;
+      try {
+        await navigator.clipboard.writeText(recoveryCode);
+        Toast.show("Recovery code copied. Keep it private.", "success");
+      } catch (_) {
+        Toast.show("Copy unavailable. Select and copy the code manually.", "error");
+      }
+    });
     try {
       const currentIdentity = await ELARA.authCheck();
       const canLinkGoogle = currentIdentity?.identity_type === "guest";
@@ -1494,7 +1595,11 @@
         item?.addEventListener("click", async () => {
           try {
             const result = await ELARA.createGuestRecoveryCode();
-            window.prompt("Save this new recovery code securely. It replaces your previous code:", result.recovery_code);
+            recoveryCode = result.recovery_code;
+            if (recoveryDisplay) recoveryDisplay.textContent = recoveryCode;
+            if (saved) saved.checked = false;
+            if (closeRecovery) closeRecovery.disabled = true;
+            if (dialog && !dialog.open) dialog.showModal();
           } catch (err) {
             Toast.show("Could not create recovery code: " + err.message, "error");
           }

@@ -79,3 +79,81 @@ def test_central_provider_routes_are_admin_only_and_never_return_secrets(
     assert deleted.status_code == 200
     assert deleted.json()["deleted"] is True
     assert store.list_providers() == []
+
+
+
+def test_provider_connection_test_is_admin_only_and_does_not_save_or_expose_secrets(
+    tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    store = _store(tmp_path)
+    role = {"value": "reader"}
+    monkeypatch.setattr(
+        central_provider_routes,
+        "get_current_user",
+        lambda _request: _identity(role["value"]),
+    )
+
+    class FakeGemini:
+        def __init__(self, _settings):
+            pass
+
+        def generate(self, request):
+            assert "ELARA connection successful" in request.message
+            return SimpleNamespace(content="connected", provider="gemini")
+
+    monkeypatch.setattr(central_provider_routes, "GeminiProvider", FakeGemini)
+    app = FastAPI()
+    central_provider_routes.register_routes(app, store=store)
+    client = TestClient(app)
+    secret = "provider-secret-never-echo-this"
+    payload = {"config": {"api_key": secret, "model": "gemini-test-model"}}
+
+    denied = client.post("/v1/admin/provider/gemini/test", json=payload)
+    assert denied.status_code == 403
+    assert store.list_providers() == []
+
+    role["value"] = "admin"
+    tested = client.post("/v1/admin/provider/gemini/test", json=payload)
+    assert tested.status_code == 200
+    assert tested.json() == {
+        "provider": "gemini",
+        "connected": True,
+        "model": "gemini-test-model",
+        "secrets_exposed": False,
+    }
+    assert secret not in tested.text
+    assert store.list_providers() == []
+
+
+def test_provider_connection_failure_does_not_echo_provider_exception_or_secret(
+    tmp_path, monkeypatch
+):
+    store = _store(tmp_path)
+    monkeypatch.setattr(
+        central_provider_routes,
+        "get_current_user",
+        lambda _request: _identity("admin"),
+    )
+
+    class BrokenGemini:
+        def __init__(self, _settings):
+            pass
+
+        def generate(self, _request):
+            raise ValueError("authorization failed: leaked-provider-secret")
+
+    monkeypatch.setattr(central_provider_routes, "GeminiProvider", BrokenGemini)
+    app = FastAPI()
+    central_provider_routes.register_routes(app, store=store)
+    client = TestClient(app)
+    response = client.post(
+        "/v1/admin/provider/gemini/test",
+        json={"config": {"api_key": "leaked-provider-secret"}},
+    )
+
+    assert response.status_code == 502
+    assert "leaked-provider-secret" not in response.text
+    assert "authorization failed" not in response.text
+    assert store.list_providers() == []

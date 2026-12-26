@@ -237,13 +237,37 @@ class AccountProviderConfigStore:
             pass
 
         configured = self.list_providers(owner_id)
+        # Ollama is installed and provisioned by the ELARA installer, not by
+        # asking every household member to save a provider credential.
+        if base.default_model and "ollama" not in configured:
+            configured.append("ollama")
         if not configured:
-            raise ValueError("No AI provider is configured for this account")
-        selected = str(default_provider or base.default_provider or "").strip().lower()
+            raise ValueError("ELARA local brain is not installed; rerun the installer.")
+        selected = str(
+            default_provider or base.primary_provider or base.default_provider or "ollama"
+        ).strip().lower()
+        if not selected:
+            raise ValueError(
+                "No primary AI provider is selected. The household Admin must choose one."
+            )
+        if selected == "ollama" and not base.default_model:
+            raise ValueError("ELARA local brain model is missing; rerun the installer.")
         if selected not in configured:
-            selected = configured[0]
+            raise ValueError(
+                f"Selected primary AI provider is not configured: {selected}"
+            )
+
+        fallback = str(base.fallback_provider or "").strip().lower()
+        if fallback and fallback not in configured:
+            raise ValueError(
+                f"Selected fallback AI provider is not configured: {fallback}"
+            )
+        if fallback == selected:
+            raise ValueError("Primary and fallback AI providers must be different.")
 
         values: dict[str, Any] = {
+            "primary_provider": selected,
+            "fallback_provider": fallback,
             "default_provider": selected,
             "gemini_api_key": "",
             "freellm_base_url": "",
@@ -251,7 +275,8 @@ class AccountProviderConfigStore:
             "freellm_api_key": "",
             "magnitude_url": "",
             "ollama_url": "http://127.0.0.1:11434",
-            "default_model": "",
+            "default_model": base.default_model if selected == "ollama" else "",
+            "gemini_model": base.gemini_model,
             "memory_path": str(account_dir / "memories.json"),
         }
 
@@ -260,7 +285,7 @@ class AccountProviderConfigStore:
             if provider == "gemini":
                 values["gemini_api_key"] = config.get("api_key", "")
                 if config.get("model"):
-                    values["default_model"] = config["model"]
+                    values["gemini_model"] = config["model"]
             elif provider == "freellm":
                 values["freellm_base_url"] = config.get("base_url", "")
                 values["freellm_model"] = config.get("model", "")
@@ -269,7 +294,8 @@ class AccountProviderConfigStore:
                 values["magnitude_url"] = config.get("url", "")
             elif provider == "ollama":
                 values["ollama_url"] = config.get("url", values["ollama_url"])
-                values["default_model"] = config.get("model", values["default_model"])
+                if selected == "ollama":
+                    values["default_model"] = config.get("model", values["default_model"])
 
         whatsapp = replace(
             base.whatsapp,

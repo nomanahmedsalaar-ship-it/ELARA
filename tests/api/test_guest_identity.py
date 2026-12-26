@@ -10,11 +10,60 @@ from fastapi.testclient import TestClient
 from elara.api import auth_routes, google_auth_routes
 
 
-def _client() -> TestClient:
+def _client(enable_guest: bool = True) -> TestClient:
     app = FastAPI()
     auth_routes.register_routes(app)
-    return TestClient(app)
+    client = TestClient(app)
+    # Guest identity tests model a household whose verified Admin explicitly
+    # enabled Guest Mode; the opt-out test leaves the setting absent/default-off.
+    admin = auth_routes._get_or_create_google_user("guest-admin@example.com", "Guest Admin")
+    if enable_guest:
+        auth_routes._set_guest_mode_enabled(True, admin["email"])
+    return client
 
+
+
+def test_guest_mode_defaults_off_and_only_verified_admin_can_toggle_it(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELARA_JWT_SECRET", "test-guest-toggle-secret-that-is-long-enough")
+    monkeypatch.setattr(auth_routes, "_users_loaded", False)
+    monkeypatch.setattr(auth_routes, "_users", {})
+    client = _client(enable_guest=False)
+
+    status = client.get("/v1/auth/household-status")
+    assert status.status_code == 200
+    assert status.json() == {"admin_configured": True, "guest_mode_enabled": False}
+    assert client.post("/v1/auth/guest").status_code == 403
+
+    admin_token = auth_routes._create_access_token("guest-admin@example.com", "admin")
+    enabled = client.put(
+        "/v1/admin/guest-mode",
+        json={"enabled": True},
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert enabled.status_code == 200
+    assert enabled.json() == {"enabled": True}
+    started = client.post("/v1/auth/guest")
+    assert started.status_code == 201
+    guest_token = client.cookies.get("elara_access_token")
+
+    disabled = client.put(
+        "/v1/admin/guest-mode",
+        json={"enabled": False},
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert disabled.status_code == 200
+    assert disabled.json() == {"enabled": False}
+    assert client.get("/v1/auth/me").status_code == 401
+
+    reader = auth_routes._get_or_create_google_user("reader@example.com", "Reader")
+    reader_token = auth_routes._create_access_token(reader["email"], reader["role"])
+    denied = client.put(
+        "/v1/admin/guest-mode",
+        json={"enabled": True},
+        headers={"Authorization": f"Bearer {reader_token}"},
+    )
+    assert denied.status_code == 403
 
 def test_guest_can_start_without_google_and_identity_survives_request_restart(tmp_path, monkeypatch):
     monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
@@ -110,6 +159,7 @@ def test_google_otp_links_guest_without_changing_data_owner_id(tmp_path, monkeyp
     monkeypatch.setattr(auth_routes, "_users", {})
     google_user = auth_routes._get_or_create_google_user("owner@example.com", "Owner")
     assert google_user["account_status"] == "approved"
+    auth_routes._set_guest_mode_enabled(True, google_user["email"])
 
     app = FastAPI()
     auth_routes.register_routes(app)
@@ -181,7 +231,8 @@ def test_one_google_account_cannot_be_linked_to_two_guest_identities(tmp_path, m
     monkeypatch.setenv("ELARA_JWT_SECRET", "test-guest-link-secret-that-is-long-enough")
     monkeypatch.setattr(auth_routes, "_users_loaded", False)
     monkeypatch.setattr(auth_routes, "_users", {})
-    auth_routes._get_or_create_google_user("owner@example.com", "Owner")
+    google_user = auth_routes._get_or_create_google_user("owner@example.com", "Owner")
+    auth_routes._set_guest_mode_enabled(True, google_user["email"])
 
     app = FastAPI()
     auth_routes.register_routes(app)
@@ -289,7 +340,8 @@ def test_linked_google_guest_cannot_create_guest_recovery_code(tmp_path, monkeyp
     monkeypatch.setenv("ELARA_JWT_SECRET", "test-guest-recovery-secret-that-is-long-enough")
     monkeypatch.setattr(auth_routes, "_users_loaded", False)
     monkeypatch.setattr(auth_routes, "_users", {})
-    auth_routes._get_or_create_google_user("linked@example.com", "Linked")
+    linked_user = auth_routes._get_or_create_google_user("linked@example.com", "Linked")
+    auth_routes._set_guest_mode_enabled(True, linked_user["email"])
     app = FastAPI()
     auth_routes.register_routes(app)
     google_auth_routes.register_google_auth_routes(app)

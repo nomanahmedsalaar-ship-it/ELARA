@@ -23,7 +23,7 @@ REPO_NAME="ELARA"
 REPO_BRANCH="main"
 INSTALL_DIR="${ELARA_INSTALL_DIR:-$HOME/.local/opt/elara}"
 BIN_DIR="${ELARA_BIN_DIR:-$HOME/.local/bin}"
-PYTHON_MIN_VERSION="3.14"
+PYTHON_MIN_VERSION="3.12.3"
 GITHUB_RAW="https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/${REPO_BRANCH}"
 
 # Colors
@@ -185,19 +185,19 @@ find_python() {
     if [[ -n "${ELARA_PYTHON:-}" ]]; then
         candidate="$ELARA_PYTHON"
         command -v "$candidate" >/dev/null 2>&1 || die "Configured Python executable not found: $candidate"
-        "$candidate" -c 'import sys; raise SystemExit(0 if (3, 14) <= sys.version_info < (3, 15) else 1)' \
-            || die "Python $PYTHON_MIN_VERSION.x required; found: $("$candidate" --version 2>&1)"
+        "$candidate" -c 'import sys; raise SystemExit(0 if (3, 12, 3) <= sys.version_info < (4, 0) else 1)' \
+            || die "Python >= $PYTHON_MIN_VERSION required; found: $("$candidate" --version 2>&1)"
         PYTHON="$candidate"
     else
-        for candidate in python3.14 python3.13 python3.12 python3.11 python3.10 python3 python; do
+        for candidate in python3.15 python3.14 python3.13 python3.12 python3 python; do
             if command -v "$candidate" >/dev/null 2>&1 && \
-                "$candidate" -c 'import sys; raise SystemExit(0 if (3, 14) <= sys.version_info < (3, 15) else 1)' 2>/dev/null; then
+                "$candidate" -c 'import sys; raise SystemExit(0 if (3, 12, 3) <= sys.version_info < (4, 0) else 1)' 2>/dev/null; then
                 PYTHON="$candidate"
                 break
             fi
         done
     fi
-    [[ -n "${PYTHON:-}" ]] || die "Python $PYTHON_MIN_VERSION.x not found. Install Python $PYTHON_MIN_VERSION first."
+    [[ -n "${PYTHON:-}" ]] || die "Python >= $PYTHON_MIN_VERSION not found. Install Python $PYTHON_MIN_VERSION or newer."
     ok "Using Python: $("$PYTHON" --version 2>&1)"
 }
 
@@ -215,19 +215,19 @@ install_system_deps() {
     case "$PM" in
         apt)
             sudo apt-get update -qq
-            local packages=(git python3 python3-venv python3-pip build-essential libssl-dev libffi-dev python3-dev pkg-config)
+            local packages=(git curl python3 python3-venv python3-pip build-essential libssl-dev libffi-dev python3-dev pkg-config)
             [[ "$WITH_VISION" == true ]] && packages+=(tesseract-ocr)
             [[ "$WITH_VOICE" == true ]] && packages+=(libasound2-dev)
             sudo apt-get install -y -qq "${packages[@]}"
             ;;
         dnf)
-            local packages=(git python3 python3-pip gcc gcc-c++ make openssl-devel libffi-devel python3-devel pkgconfig)
+            local packages=(git curl python3 python3-pip gcc gcc-c++ make openssl-devel libffi-devel python3-devel pkgconfig)
             [[ "$WITH_VISION" == true ]] && packages+=(tesseract)
             [[ "$WITH_VOICE" == true ]] && packages+=(alsa-lib-devel)
             sudo dnf install -y "${packages[@]}"
             ;;
         pacman)
-            local packages=(git python python-pip base-devel openssl libffi pkgconf)
+            local packages=(git curl python python-pip base-devel openssl libffi pkgconf)
             [[ "$WITH_VISION" == true ]] && packages+=(tesseract)
             [[ "$WITH_VOICE" == true ]] && packages+=(alsa-lib)
             sudo pacman -S --noconfirm --needed "${packages[@]}"
@@ -239,7 +239,7 @@ install_system_deps() {
             brew install "${packages[@]}"
             ;;
         apk)
-            local packages=(git python3 py3-pip build-base openssl-dev libffi-dev python3-dev pkgconfig)
+            local packages=(git curl python3 py3-pip build-base openssl-dev libffi-dev python3-dev pkgconfig)
             [[ "$WITH_VISION" == true ]] && packages+=(tesseract-ocr)
             [[ "$WITH_VOICE" == true ]] && packages+=(alsa-lib-dev)
             apk add --no-cache "${packages[@]}"
@@ -317,6 +317,67 @@ install_optional_components() {
         done
         ok "Piper models downloaded to $model_dir"
     fi
+}
+
+install_local_brain() {
+    local model="${ELARA_LOCAL_MODEL:-qwen2.5:1.5b}"
+    local free_kb
+    free_kb="$(df -Pk "$HOME" | awk 'NR==2 {print $4}')"
+    if [[ -n "$free_kb" && "$free_kb" -lt 3145728 ]]; then
+        die "At least 3 GB free disk space is required for Ollama and ELARA's starter model. Free disk space and rerun."
+    fi
+
+    command -v curl >/dev/null 2>&1 || die "curl is required to verify and download the ELARA local brain."
+    mkdir -p "$HOME/.elara"
+
+    if ! command -v ollama >/dev/null 2>&1; then
+        log "Installing Ollama local AI runtime..."
+        case "$OS" in
+            linux)
+                command -v curl >/dev/null 2>&1 || die "curl is required to install Ollama."
+                curl -fsSL https://ollama.com/install.sh | sh
+                ;;
+            macos)
+                command -v brew >/dev/null 2>&1 || die "Install Homebrew, then rerun to install Ollama."
+                brew install ollama
+                ;;
+            *)
+                die "Automatic Ollama installation is not supported on this platform. Install Ollama manually and rerun."
+                ;;
+        esac
+    fi
+    command -v ollama >/dev/null 2>&1 || die "Ollama installation finished but its command is unavailable. Restart the terminal and rerun."
+
+    if ! curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
+        if [[ "$OS" == "linux" ]] && command -v systemctl >/dev/null 2>&1; then
+            sudo systemctl enable --now ollama || true
+        elif [[ "$OS" == "macos" ]] && command -v brew >/dev/null 2>&1; then
+            brew services start ollama || true
+        fi
+        if ! curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
+            nohup ollama serve >"$HOME/.elara/ollama.log" 2>&1 &
+        fi
+    fi
+
+    local ready=false
+    for _ in $(seq 1 30); do
+        if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
+            ready=true
+            break
+        fi
+        sleep 2
+    done
+    [[ "$ready" == true ]] || die "Ollama did not start on localhost:11434. Check $HOME/.elara/ollama.log and rerun."
+
+    log "Downloading ELARA local model: $model (download can take several minutes)..."
+    ollama pull "$model" || die "Model download failed. Check internet and disk space, then rerun; Ollama can resume the download."
+    log "Testing ELARA local brain..."
+    local reply
+    reply="$(ollama run "$model" "Reply with exactly: ELARA local brain ready." 2>&1)" || die "Ollama model test failed. Run 'ollama run $model' to diagnose, then rerun."
+    # Models may paraphrase the requested phrase; readiness means generation
+    # completed successfully and returned non-whitespace content.
+    [[ -n "${reply//[[:space:]]/}" ]] || die "Ollama returned an empty response. Check the model with 'ollama run $model', then rerun."
+    ok "ELARA local brain verified: $model"
 }
 
 verify_installation() {
@@ -499,6 +560,7 @@ main() {
     clone_repo
     create_venv
     install_elara
+    install_local_brain
     install_optional_components
     verify_installation
     setup_shell_integration

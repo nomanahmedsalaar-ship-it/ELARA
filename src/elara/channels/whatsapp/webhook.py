@@ -932,7 +932,11 @@ def _save_persisted_webhook_result(runtime, event_key: str, result: dict) -> Non
             directory = Path(audio_path.parent)
             fd, temporary = tempfile.mkstemp(prefix=".webhook-voice-", suffix=".tmp", dir=str(directory))
             try:
-                os.fchmod(fd, 0o600)
+                # POSIX supports descriptor-level mode changes. On Windows,
+                # mkstemp creates the file with the user's inherited ACL; avoid
+                # calling the POSIX-only fchmod API there.
+                if os.name == "posix":
+                    os.fchmod(fd, 0o600)
                 with os.fdopen(fd, "wb") as stream:
                     stream.write(audio_bytes)
                     stream.flush()

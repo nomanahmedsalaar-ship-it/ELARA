@@ -267,30 +267,38 @@ function Stage-SystemCheck {
 function Stage-DependencyCheck {
     Write-Step "STAGE 3: Dependency Check"
 
-    # Python 3.14
-    $pythonPath = (Check-Command "python3.14") ?? (Check-Command "python3") ?? (Check-Command "python")
+    # Python >= 3.12.3
+    $pythonPath = (Check-Command "python3.15") ?? (Check-Command "python3.14") ?? (Check-Command "python3.13") ?? (Check-Command "python3.12") ?? (Check-Command "python3") ?? (Check-Command "python")
+    $pythonSupported = $false
     if ($pythonPath) {
-        $pyVersion = & $pythonPath -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')" 2>$null
-        if ($pyVersion -and [version]$pyVersion -ge [version]"3.14") {
-            Write-Info "Python found: $pyVersion at $pythonPath"
-            $script:PythonCmd = $pythonPath
-            return
-        }
+        & $pythonPath -c "import sys; raise SystemExit(0 if (3, 12, 3) <= sys.version_info < (4, 0) else 1)" 2>$null
+        $pythonSupported = ($LASTEXITCODE -eq 0)
+    }
+    if ($pythonSupported) {
+        $pyVersion = & $pythonPath -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}')" 2>$null
+        Write-Info "Python found: $pyVersion at $pythonPath"
+        $script:PythonCmd = $pythonPath
+        return
     }
 
-    Write-Warn "Python 3.14+ not found"
+    Write-Warn "Python >= 3.12.3 not found"
     if ($AutoDeps) {
-        Write-Info "Installing Python 3.14 via winget..."
-        winget install -e --id Python.Python.3.14 --accept-source-agreements --accept-package-agreements
-        $pythonPath = Check-Command "python3.14"
+        Write-Info "Installing Python 3.12 via winget (minimum 3.12.3)..."
+        winget install -e --id Python.Python.3.12 --accept-source-agreements --accept-package-agreements
+        $pythonPath = (Check-Command "python3.12") ?? (Check-Command "python3") ?? (Check-Command "python")
         if ($pythonPath) {
-            $script:PythonCmd = $pythonPath
-            Write-Success "Python installed"
+            & $pythonPath -c "import sys; raise SystemExit(0 if (3, 12, 3) <= sys.version_info < (4, 0) else 1)" 2>$null
+            if ($LASTEXITCODE -eq 0) {
+                $script:PythonCmd = $pythonPath
+                Write-Success "Python installed"
+            } else {
+                Die "Installed Python is older than 3.12.3"
+            }
         } else {
-            Die "Failed to install Python 3.14"
+            Die "Failed to install Python 3.12"
         }
     } else {
-        Die "Python 3.14+ required. Use -AutoDeps to install automatically."
+        Die "Python >= 3.12.3 required. Use -AutoDeps to install automatically."
     }
 
     # .NET 8 (for Windows Service)

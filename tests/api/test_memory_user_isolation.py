@@ -294,6 +294,10 @@ def test_task_records_cannot_be_granted_as_memory_consent(tmp_path, monkeypatch)
 def test_unlinked_guest_cannot_access_private_memory(tmp_path, monkeypatch):
     monkeypatch.setenv("ELARA_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("ELARA_JWT_SECRET", "guest-memory-isolation-test-secret")
+    monkeypatch.setattr(auth_routes, "_users_loaded", False)
+    monkeypatch.setattr(auth_routes, "_users", {})
+    admin = auth_routes._get_or_create_google_user("guest-admin@example.com", "Guest Admin")
+    auth_routes._set_guest_mode_enabled(True, admin["email"])
     client = TestClient(app)
     created = client.post("/v1/auth/guest")
     assert created.status_code == 201
