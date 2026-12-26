@@ -51,6 +51,7 @@ def create_provider_router(settings: ElaraSettings) -> AIProviderRouter:
         "private_task",
         "agent_task",
         "voice_chat",
+        "normal_chat",
     )
     task_providers = {task: primary for task in task_types}
     fallback_providers = {task: fallback for task in task_types} if fallback else {}
