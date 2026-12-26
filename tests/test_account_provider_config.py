@@ -95,16 +95,16 @@ def test_account_settings_clear_environment_secrets_and_isolate_memory(tmp_path)
     )
 
     account_a = store.build_account_settings("a@example.com", base)
-    account_b_check = None
-    with pytest.raises(ValueError, match="No AI provider"):
-        account_b_check = store.build_account_settings("b@example.com", base)
+    account_b_check = store.build_account_settings("b@example.com", base)
 
     assert account_a.gemini_api_key == "account-a-key"
     assert account_a.freellm_api_key == ""
     assert account_a.memory_path != base.memory_path
     assert account_a.whatsapp.enabled is False
     assert account_a.whatsapp.allowed_jids == []
-    assert account_b_check is None
+    assert account_b_check.primary_provider == "ollama"
+    assert account_b_check.default_model == "qwen2.5:1.5b"
+    assert account_b_check.gemini_api_key == ""
 
 
 def test_create_account_core_uses_account_settings_and_distinct_factory(tmp_path):
@@ -121,7 +121,7 @@ def test_create_account_core_uses_account_settings_and_distinct_factory(tmp_path
 
     result = store.create_account_core(
         "a@example.com",
-        ElaraSettings(gemini_api_key="GLOBAL-SECRET"),
+        ElaraSettings(primary_provider="gemini", gemini_api_key="GLOBAL-SECRET"),
         core_factory=fake_core_factory,
     )
 
