@@ -7,33 +7,33 @@ def test_doctor_accepts_supported_python_314(monkeypatch):
     monkeypatch.setattr(
         doctor_cmd.sys,
         "version_info",
-        SimpleNamespace(major=3, minor=14, micro=10),
+        (3, 14, 10),
     )
 
     result = doctor_cmd._check_python_version()
 
     assert result["status"] == "OK"
-    assert ">= 3.14, < 3.15" in result["details"]
+    assert ">= 3.12.3, < 4" in result["details"]
 
 
 def test_doctor_rejects_python_315(monkeypatch):
     monkeypatch.setattr(
         doctor_cmd.sys,
         "version_info",
-        SimpleNamespace(major=3, minor=15, micro=0),
+        (3, 15, 0),
     )
 
     result = doctor_cmd._check_python_version()
 
     assert result["status"] == "FAIL"
-    assert "requires Python >= 3.14 and < 3.15" in result["details"]
+    assert "requires Python >= 3.12.3 and < 4" in result["details"]
 
 
-def test_doctor_rejects_python_below_314(monkeypatch):
+def test_doctor_rejects_python_below_3123(monkeypatch):
     monkeypatch.setattr(
         doctor_cmd.sys,
         "version_info",
-        SimpleNamespace(major=3, minor=13, micro=9),
+        (3, 12, 2),
     )
 
     result = doctor_cmd._check_python_version()
