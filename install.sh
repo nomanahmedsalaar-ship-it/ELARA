@@ -319,6 +319,62 @@ install_optional_components() {
     fi
 }
 
+install_local_brain() {
+    local model="${ELARA_LOCAL_MODEL:-qwen2.5:1.5b}"
+    local free_kb
+    free_kb="$(df -Pk "$HOME" | awk 'NR==2 {print $4}')"
+    if [[ -n "$free_kb" && "$free_kb" -lt 3145728 ]]; then
+        die "At least 3 GB free disk space is required for Ollama and ELARA's starter model. Free disk space and rerun."
+    fi
+
+    if ! command -v ollama >/dev/null 2>&1; then
+        log "Installing Ollama local AI runtime..."
+        case "$OS" in
+            linux)
+                command -v curl >/dev/null 2>&1 || die "curl is required to install Ollama."
+                curl -fsSL https://ollama.com/install.sh | sh
+                ;;
+            macos)
+                command -v brew >/dev/null 2>&1 || die "Install Homebrew, then rerun to install Ollama."
+                brew install ollama
+                ;;
+            *)
+                die "Automatic Ollama installation is not supported on this platform. Install Ollama manually and rerun."
+                ;;
+        esac
+    fi
+    command -v ollama >/dev/null 2>&1 || die "Ollama installation finished but its command is unavailable. Restart the terminal and rerun."
+
+    if ! curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
+        if [[ "$OS" == "linux" ]] && command -v systemctl >/dev/null 2>&1; then
+            sudo systemctl enable --now ollama || true
+        elif [[ "$OS" == "macos" ]] && command -v brew >/dev/null 2>&1; then
+            brew services start ollama || true
+        fi
+        if ! curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
+            nohup ollama serve >"$HOME/.elara/ollama.log" 2>&1 &
+        fi
+    fi
+
+    local ready=false
+    for _ in $(seq 1 30); do
+        if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
+            ready=true
+            break
+        fi
+        sleep 2
+    done
+    [[ "$ready" == true ]] || die "Ollama did not start on localhost:11434. Check $HOME/.elara/ollama.log and rerun."
+
+    log "Downloading ELARA local model: $model (download can take several minutes)..."
+    ollama pull "$model" || die "Model download failed. Check internet and disk space, then rerun; Ollama can resume the download."
+    log "Testing ELARA local brain..."
+    local reply
+    reply="$(ollama run "$model" "Reply with exactly: ELARA local brain ready." 2>&1)" || die "Ollama model test failed. Run 'ollama run $model' to diagnose, then rerun."
+    [[ "$reply" == *"ELARA local brain ready"* ]] || die "Ollama model responded unexpectedly. Check the model with 'ollama run $model', then rerun."
+    ok "ELARA local brain verified: $model"
+}
+
 verify_installation() {
     log "Verifying installation..."
     # shellcheck source=/dev/null
@@ -499,6 +555,7 @@ main() {
     clone_repo
     create_venv
     install_elara
+    install_local_brain
     install_optional_components
     verify_installation
     setup_shell_integration
