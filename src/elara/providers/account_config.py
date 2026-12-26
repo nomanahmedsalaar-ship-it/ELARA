@@ -239,11 +239,33 @@ class AccountProviderConfigStore:
         configured = self.list_providers(owner_id)
         if not configured:
             raise ValueError("No AI provider is configured for this account")
-        selected = str(default_provider or base.default_provider or "").strip().lower()
+        selected = str(
+            default_provider or base.primary_provider or base.default_provider or ""
+        ).strip().lower()
+        if not selected:
+            raise ValueError(
+                "No primary AI provider is selected. The household Admin must choose one."
+            )
+        if selected == "ollama":
+            raise ValueError(
+                "Ollama is a backup provider and cannot be selected as primary."
+            )
         if selected not in configured:
-            selected = configured[0]
+            raise ValueError(
+                f"Selected primary AI provider is not configured: {selected}"
+            )
+
+        fallback = str(base.fallback_provider or "").strip().lower()
+        if fallback and fallback not in configured:
+            raise ValueError(
+                f"Selected fallback AI provider is not configured: {fallback}"
+            )
+        if fallback == selected:
+            raise ValueError("Primary and fallback AI providers must be different.")
 
         values: dict[str, Any] = {
+            "primary_provider": selected,
+            "fallback_provider": fallback,
             "default_provider": selected,
             "gemini_api_key": "",
             "freellm_base_url": "",
