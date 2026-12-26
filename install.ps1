@@ -85,8 +85,11 @@ function Ensure-OllamaLocalBrain {
 
     Write-Host "Testing ELARA local brain..."
     $reply = & $ollama.Source run $Model "Reply with exactly: ELARA local brain ready." 2>&1
-    if ($LASTEXITCODE -ne 0 -or -not (($reply -join " ") -match "ELARA local brain ready")) {
-        throw "Ollama model test failed. Run 'ollama run $Model' to diagnose, then rerun the ELARA installer."
+    $replyText = ($reply -join " ").Trim()
+    # Models can paraphrase the requested phrase; a successful non-empty
+    # generation is the readiness signal, not exact wording.
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($replyText)) {
+        throw "Ollama model test failed or returned an empty response. Run 'ollama run $Model' to diagnose, then rerun the ELARA installer."
     }
     Write-Host "ELARA local brain verified: $Model"
 }
